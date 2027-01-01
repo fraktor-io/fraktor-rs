@@ -17,6 +17,8 @@ use workflows_domain::{
 
 #[path = "workflows/docs_deploy.rs"]
 mod docs_deploy;
+#[path = "workflows/itf_cache_publish.rs"]
+mod itf_cache_publish;
 #[path = "workflows/release_notes.rs"]
 mod release_notes;
 #[path = "workflows/replay_pool.rs"]

@@ -1,0 +1,273 @@
+# SPDX-License-Identifier: Apache-2.0
+name: ITF cache publish
+
+# Publishes the ITF traces of main (#4112) to an S3-compatible bucket and, as a
+# snapshot, to the public prerelease itf-cache-v1. Then it fetches them back into
+# empty directories and compares every byte with the checkout. The traces stay in
+# Git, and no required check reads what this workflow publishes.
+#
+# No job has both the write keys of the bucket and `contents: write`, and the job
+# that writes the release checks out nothing and runs no code of the repository.
+# The logs are public, so the bucket is never named: `xtask` leaves its address out
+# of every message, and the jobs mask it as well.
+on:
+  push:
+    branches: [main]
+    paths:
+      - itf-cache/manifests/**
+      # Pins the version of Quint, which is part of the name of the snapshot.
+      - package.json
+      - tools/xtask/xtask/src/itf_cache/**
+      - tools/xtask/itf-cache-domain/**
+      - .github/workflows/itf-cache-publish.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Runs never replace each other (#1217).
+concurrency:
+  group: >-
+    ${{ github.event_name == 'push' && format('itf-cache-publish-push-{0}', github.sha)
+      || format('itf-cache-publish-run-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  publish-s3:
+    name: Publish to the bucket
+    if: github.repository == 'fraktor-io/fraktor-rs' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, X64, fraktor-light]
+    # Holds the write keys and admits only main.
+    environment: itf-cache-publish
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            itf-cache
+            tools/xtask
+            tools/quint-shards-domain
+      - name: Install Rust toolchain
+        run: rustup toolchain install --no-self-update --profile minimal
+      # Built before any step that has a key.
+      - name: Build xtask
+        run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
+      # GitHub masks the secret as a whole, but not the host inside it.
+      - name: Mask the bucket address
+        shell: bash
+        env:
+          ENDPOINT: ${{ secrets.ITF_CACHE_S3_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$ENDPOINT" ]]; then
+            echo '::error::The repository secret ITF_CACHE_S3_ENDPOINT is not set' >&2
+            exit 1
+          fi
+          for url in "$ENDPOINT" "$(tr '[:upper:]' '[:lower:]' <<< "$ENDPOINT")"; do
+            authority="${url#*://}"
+            authority="${authority%%/*}"
+            host="$authority"
+            if [[ "$authority" =~ ^(.+):[0-9]+$ ]]; then host="${BASH_REMATCH[1]}"; fi
+            printf '::add-mask::%s\n' "$url" "$authority" "$host"
+          done
+      - name: Upload the missing blobs and the snapshot
+        env:
+          ITF_CACHE_S3_ENDPOINT: ${{ secrets.ITF_CACHE_S3_ENDPOINT }}
+          ITF_CACHE_S3_RW_ACCESS_KEY_ID: ${{ secrets.ITF_CACHE_S3_RW_ACCESS_KEY_ID }}
+          ITF_CACHE_S3_RW_SECRET_ACCESS_KEY: ${{ secrets.ITF_CACHE_S3_RW_SECRET_ACCESS_KEY }}
+        run: tools/xtask/target/debug/xtask itf-cache push --snapshot
+
+  # Runs the code of the repository without write access and hands over one file.
+  snapshot:
+    name: Build the snapshot
+    if: github.repository == 'fraktor-io/fraktor-rs' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            itf-cache
+            tools/xtask
+            tools/quint-shards-domain
+      - name: Install Rust toolchain
+        run: rustup toolchain install --no-self-update --profile minimal
+      - name: Build xtask
+        run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
+      # The file gets the name of the release asset, which holds the version of Quint and the
+      # SHA-256 of the manifests. The next job needs no other metadata.
+      - name: Write the snapshot under its asset name
+        shell: bash
+        env:
+          SNAPSHOT: ${{ runner.temp }}/snapshot
+        run: |
+          set -euo pipefail
+          mkdir "$SNAPSHOT"
+          tools/xtask/target/debug/xtask itf-cache push --snapshot-out "$SNAPSHOT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: itf-cache-snapshot
+          path: ${{ runner.temp }}/snapshot
+          if-no-files-found: error
+          # The snapshot is compressed already.
+          compression-level: 0
+          retention-days: 1
+
+  publish-mirror:
+    name: Publish to the public mirror
+    needs: snapshot
+    if: github.repository == 'fraktor-io/fraktor-rs' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    # An upload and the cleanup of another run never overlap, and no run is dropped.
+    concurrency:
+      group: itf-cache-publish-mirror
+      queue: max
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: itf-cache-v1
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: itf-cache-snapshot
+          path: ${{ runner.temp }}/snapshot
+      - name: Create the prerelease if it is absent
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            exit 0
+          fi
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title 'ITF trace cache' \
+            --notes 'Snapshots of the ITF traces for `xtask itf-cache fetch`. This is no release of fraktor-rs.'
+      # Equal manifests give an equal name, so an asset that exists is never replaced.
+      - name: Upload the snapshot unless the release has it
+        id: upload
+        shell: bash
+        env:
+          SNAPSHOT: ${{ runner.temp }}/snapshot
+        run: |
+          set -euo pipefail
+          files=("$SNAPSHOT"/*)
+          name="${files[0]##*/}"
+          if [[ ${#files[@]} -ne 1 || ! "$name" =~ ^itf-cache-quint-[0-9A-Za-z.-]+-[0-9a-f]{64}\.tar\.zst$ ]]; then
+            echo "::error::Expected one snapshot, got: ${files[*]##*/}" >&2
+            exit 1
+          fi
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq .id)"
+          assets="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$release/assets?per_page=100" \
+            --jq '.[] | [.name, .state, .id] | @tsv')"
+          while IFS=$'\t' read -r found state id; do
+            [[ "$found" == "$name" ]] || continue
+            if [[ "$state" == uploaded ]]; then
+              echo "$name is there already"
+              exit 0
+            fi
+            # An upload that broke off leaves an asset without content, which blocks the name.
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"
+          done <<< "$assets"
+          gh release upload "$RELEASE_TAG" "${files[0]}" --repo "$GITHUB_REPOSITORY"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+      - name: Delete all but the newest snapshots
+        if: steps.upload.outputs.release != ''
+        shell: bash
+        env:
+          RELEASE: ${{ steps.upload.outputs.release }}
+          KEEP: '300'
+        run: |
+          set -euo pipefail
+          assets="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE/assets?per_page=100" \
+            --jq '.[] | select(.name | startswith("itf-cache-quint-")) | [.created_at, .id, .name] | @tsv')"
+          sort -t $'\t' -k1,1r -k2,2nr <<< "$assets" | tail -n "+$((KEEP + 1))" |
+            while IFS=$'\t' read -r created id name; do
+              echo "Deleting $name of $created"
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"
+            done
+
+  round-trip-s3:
+    name: Fetch back from the bucket
+    needs: publish-s3
+    if: github.repository == 'fraktor-io/fraktor-rs' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, X64, fraktor-light]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            itf-cache
+            tools/xtask
+            tools/quint-shards-domain
+      - name: Install Rust toolchain
+        run: rustup toolchain install --no-self-update --profile minimal
+      - name: Build xtask
+        run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
+      # The shard only keeps the list of missing traces in the log short.
+      - name: A fetch without a source fails
+        run: tools/xtask/target/debug/xtask itf-cache round-trip --mode negative-control --shard 1/1000
+      # GitHub masks the secret as a whole, but not the host inside it.
+      - name: Mask the bucket address
+        shell: bash
+        env:
+          ENDPOINT: ${{ secrets.ITF_CACHE_S3_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$ENDPOINT" ]]; then
+            echo '::error::The repository secret ITF_CACHE_S3_ENDPOINT is not set' >&2
+            exit 1
+          fi
+          for url in "$ENDPOINT" "$(tr '[:upper:]' '[:lower:]' <<< "$ENDPOINT")"; do
+            authority="${url#*://}"
+            authority="${authority%%/*}"
+            host="$authority"
+            if [[ "$authority" =~ ^(.+):[0-9]+$ ]]; then host="${BASH_REMATCH[1]}"; fi
+            printf '::add-mask::%s\n' "$url" "$authority" "$host"
+          done
+      - name: Fetch every trace from the snapshot
+        env:
+          ITF_CACHE_S3_ENDPOINT: ${{ secrets.ITF_CACHE_S3_ENDPOINT }}
+          ITF_CACHE_S3_ACCESS_KEY_ID: ${{ secrets.ITF_CACHE_S3_ACCESS_KEY_ID }}
+          ITF_CACHE_S3_SECRET_ACCESS_KEY: ${{ secrets.ITF_CACHE_S3_SECRET_ACCESS_KEY }}
+        run: tools/xtask/target/debug/xtask itf-cache round-trip --mode s3-snapshot
+      - name: Fetch one of 30 traces as a blob
+        env:
+          ITF_CACHE_S3_ENDPOINT: ${{ secrets.ITF_CACHE_S3_ENDPOINT }}
+          ITF_CACHE_S3_ACCESS_KEY_ID: ${{ secrets.ITF_CACHE_S3_ACCESS_KEY_ID }}
+          ITF_CACHE_S3_SECRET_ACCESS_KEY: ${{ secrets.ITF_CACHE_S3_SECRET_ACCESS_KEY }}
+        run: tools/xtask/target/debug/xtask itf-cache round-trip --mode s3-blobs --shard 1/30
+
+  # What a pull request from a fork gets: no secret and no address of the bucket.
+  round-trip-mirror:
+    name: Fetch back from the public mirror
+    needs: publish-mirror
+    if: github.repository == 'fraktor-io/fraktor-rs' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            itf-cache
+            tools/xtask
+            tools/quint-shards-domain
+      - name: Install Rust toolchain
+        run: rustup toolchain install --no-self-update --profile minimal
+      - name: Build xtask
+        run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
+      - name: Fetch every trace from the mirror
+        run: tools/xtask/target/debug/xtask itf-cache round-trip --mode mirror

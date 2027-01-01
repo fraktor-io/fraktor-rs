@@ -44,6 +44,7 @@ mod claude_review;
 mod draft_ready;
 mod fast_gates_job;
 mod heavy_dispatch;
+mod itf_cache_publish;
 mod lint_jobs;
 mod matrix_plan;
 mod parity;
@@ -587,6 +588,9 @@ fn validate_workflow_files(ci: &Value, policy: &Policy) -> Check {
     }
     if name == "ci-success.yml" {
       ci_success::check_workflow(&doc)?;
+    }
+    if name == "itf-cache-publish.yml" {
+      itf_cache_publish::check(&doc)?;
     }
     if matches!(name, "lean-verify.yml" | "pr-readiness-tests.yml") {
       ci_success::check_tag(name, &doc)?;

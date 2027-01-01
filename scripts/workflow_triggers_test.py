@@ -48,6 +48,10 @@ A Docs CI merge group verifies its parents, diffs its head against
 `merge_group.base_sha`, runs the docs checks that diff selects, and Docs CI
 Gate judges their results (#637). The gate before #637, which judged only a
 fingerprint precondition, is replayed as the negative control.
+
+The mirror job of itf-cache-publish.yml runs against a stand-in `gh` (#4112). It
+sends no asset twice, deletes all but the newest 300, and the jobs that know the
+address of the bucket mask it with its bare host.
 """
 
 from __future__ import annotations
@@ -5126,6 +5130,173 @@ class IssueLabelerWorkflowSafety(unittest.TestCase):
     def test_non_main_checkout_does_not_pass(self):
         errors = self.mutated(lambda _, job: job["steps"][0]["with"].update({"ref": "HEAD"}))
         self.assertIn("label: checkout ref is not refs/heads/main", errors)
+
+
+# `gh` with one release in `state.json`. Like the real one, it shows one page of 100 assets without
+# `--paginate`, applies `--jq` to each page, and refuses a second asset of the same name.
+FAKE_GH = r"""#!/usr/bin/env python3
+import json, os, subprocess, sys
+from pathlib import Path
+path, args = Path(os.environ["GH_STATE"]), sys.argv[1:]
+state = json.loads(path.read_text())
+state["calls"].append(" ".join(args))
+option = lambda name: args[args.index(name) + 1]
+code = 0
+if args[:2] == ["release", "view"]:
+    code = 0 if state["release"] else 1
+elif args[:2] == ["release", "create"]:
+    state["release"] = {"id": 5, "prerelease": "--prerelease" in args}
+elif args[:2] == ["release", "upload"]:
+    name = Path(args[3]).name
+    if any(asset["name"] == name for asset in state["assets"]):
+        code = 1
+    else:
+        new = {"id": 9999, "name": name, "state": "uploaded", "created_at": "2027-06-01T00:00:00Z"}
+        state["assets"].insert(0, new)
+elif args[0] == "api" and "--method" in args:
+    number = int(args[-1].rsplit("/", 1)[1])
+    state["assets"] = [asset for asset in state["assets"] if asset["id"] != number]
+elif args[0] == "api":
+    target = next(arg for arg in args if arg.startswith("repos/"))
+    pages = [state["release"]]
+    if "/assets" in target:
+        pages = [state["assets"][at : at + 100] for at in range(0, max(len(state["assets"]), 1), 100)]
+        pages = pages if "--paginate" in args else pages[:1]
+    for page in pages:
+        subprocess.run(["jq", "-r", option("--jq")], input=json.dumps(page), text=True, check=True)
+path.write_text(json.dumps(state))
+sys.exit(code)
+"""
+PUBLISHED = "itf-cache-quint-0.35.0-" + "a" * 64 + ".tar.zst"
+
+
+def cached_asset(number: int, name: str | None = None, state: str = "uploaded") -> dict:
+    """The asset of generation `number`. A higher number is newer."""
+    created = f"2027-01-{1 + number // 1440:02}T{number // 60 % 24:02}:{number % 60:02}:00Z"
+    name = name or f"itf-cache-quint-0.35.0-{number:064x}.tar.zst"
+    return {"id": number, "name": name, "state": state, "created_at": created}
+
+
+class ItfCachePublish(unittest.TestCase):
+    """The jobs of itf-cache-publish.yml (#4112). `xtask check-workflows` pins who holds which secret."""
+
+    def setUp(self):
+        self.jobs = load("itf-cache-publish.yml")["jobs"]
+
+    def publish(self, assets: list[dict], release: bool = True, files: tuple[str, ...] = (PUBLISHED,)) -> dict:
+        """Runs the scripts of publish-mirror and returns the release afterwards."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "snapshot").mkdir()
+            for name in files:
+                (root / "snapshot" / name).write_bytes(b"zstd")
+            (root / "gh").write_text(FAKE_GH, encoding="utf-8")
+            (root / "gh").chmod(0o755)
+            found = {"id": 5, "prerelease": True} if release else None
+            (root / "state.json").write_text(json.dumps({"release": found, "assets": assets, "calls": []}))
+            env = {
+                **os.environ,
+                "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
+                "GH_STATE": str(root / "state.json"),
+                "GITHUB_REPOSITORY": REPOSITORY,
+                "GITHUB_SHA": PR_HEAD,
+                "GITHUB_OUTPUT": str(root / "output"),
+                "SNAPSHOT": str(root / "snapshot"),
+                "RELEASE_TAG": self.jobs["publish-mirror"]["env"]["RELEASE_TAG"],
+            }
+            (root / "output").touch()
+            ok = True
+            for step in self.jobs["publish-mirror"]["steps"][1:]:
+                output = (root / "output").read_text()
+                if "if" in step:
+                    self.assertEqual(step["if"], "steps.upload.outputs.release != ''")
+                    if not output:
+                        continue
+                    env |= {"RELEASE": output.strip().removeprefix("release="), "KEEP": step["env"]["KEEP"]}
+                run = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
+                if run.returncode != 0:
+                    ok = False
+                    break
+            return {**json.loads((root / "state.json").read_text()), "ok": ok}
+
+    def test_the_first_run_creates_the_prerelease(self):
+        after = self.publish([], release=False)
+        self.assertTrue(after["ok"] and after["release"]["prerelease"])
+        self.assertEqual([asset["name"] for asset in after["assets"]], [PUBLISHED])
+
+    def test_an_asset_that_exists_is_not_sent_again(self):
+        # Behind the first page, and with more than 300 others, which stay as well.
+        assets = [cached_asset(number) for number in range(1, 320)] + [cached_asset(0, PUBLISHED)]
+        after = self.publish(assets)
+        self.assertTrue(after["ok"])
+        self.assertEqual(after["assets"], assets)
+        self.assertFalse([call for call in after["calls"] if "upload" in call or "DELETE" in call])
+
+    def test_an_upload_that_broke_off_is_repeated(self):
+        after = self.publish([cached_asset(1, PUBLISHED, state="starter")])
+        self.assertTrue(after["ok"])
+        self.assertEqual([(a["id"], a["state"]) for a in after["assets"]], [(9999, "uploaded")])
+
+    def test_only_the_newest_300_snapshots_stay(self):
+        for before, deleted in ((298, []), (299, []), (300, [1]), (305, [6, 5, 4, 3, 2, 1])):
+            with self.subTest(before=before):
+                # The order of the list is not the order of their age.
+                assets = sorted((cached_asset(n) for n in range(1, before + 1)), key=lambda a: a["id"] * 7 % 311)
+                other = cached_asset(0, "itf-cache-latest.tar.zst")
+                after = self.publish([*assets, other])
+                self.assertTrue(after["ok"])
+                gone = [int(call.rsplit("/", 1)[1]) for call in after["calls"] if "DELETE" in call]
+                self.assertEqual(gone, deleted)
+                self.assertIn(PUBLISHED, [asset["name"] for asset in after["assets"]])
+                self.assertIn(other, after["assets"])
+
+    def test_an_unexpected_artifact_is_not_published(self):
+        for files in ((), (PUBLISHED, "x.tar.zst"), ("x.tar.zst",), (PUBLISHED.replace("a" * 64, "a" * 63),)):
+            with self.subTest(files=files):
+                after = self.publish([], files=files)
+                self.assertFalse(after["ok"])
+                self.assertEqual(after["assets"], [])
+
+    def test_the_address_and_its_bare_host_are_masked(self):
+        scripts = []
+        for job in ("publish-s3", "round-trip-s3"):
+            scripts += [step["run"] for step in self.jobs[job]["steps"] if "::add-mask::" in step.get("run", "")]
+        self.assertEqual(len(scripts), 2)
+        self.assertEqual(scripts[0], scripts[1])
+        for endpoint, masked in {
+            "http://Minio.Example:9000": {
+                *("http://Minio.Example:9000", "Minio.Example:9000", "Minio.Example"),
+                *("http://minio.example:9000", "minio.example:9000", "minio.example"),
+            },
+            "https://s3.example/": {"https://s3.example/", "s3.example"},
+            "http://[2001:db8::7]:9000": {"http://[2001:db8::7]:9000", "[2001:db8::7]:9000", "[2001:db8::7]"},
+        }.items():
+            with self.subTest(endpoint=endpoint):
+                env = {**os.environ, "ENDPOINT": endpoint}
+                lines = subprocess.check_output(["bash", "-e", "-c", scripts[0]], env=env, text=True).splitlines()
+                self.assertEqual({line.removeprefix("::add-mask::") for line in lines}, masked)
+                self.assertTrue(all(line.startswith("::add-mask::") for line in lines))
+        run = subprocess.run(["bash", "-e", "-c", scripts[0]], env={**os.environ, "ENDPOINT": ""}, capture_output=True)
+        self.assertEqual(run.returncode, 1)
+        self.assertIn(b"ITF_CACHE_S3_ENDPOINT is not set", run.stderr)
+
+    def test_only_main_of_this_repository_runs_a_job(self):
+        for name, job in self.jobs.items():
+            for event in ("push", "workflow_dispatch"):
+                with self.subTest(job=name, event=event):
+                    context = ci_context(event)
+                    self.assertTrue(evaluate(job["if"], context))
+                    self.assertFalse(evaluate(job["if"], ci_context(event, ref="refs/heads/topic")))
+                    context["github"]["repository"] = "fork/fraktor-rs"
+                    self.assertFalse(evaluate(job["if"], context))
+
+    def test_no_job_has_the_write_keys_and_the_release(self):
+        for name, job in self.jobs.items():
+            text = json.dumps(job)
+            with self.subTest(job=name):
+                self.assertEqual("secrets.ITF_CACHE_S3_RW_" in text, name == "publish-s3")
+                self.assertEqual(job["permissions"]["contents"] == "write", name == "publish-mirror")
+        self.assertNotIn("actions/checkout", json.dumps(self.jobs["publish-mirror"]))
 
 
 if __name__ == "__main__":

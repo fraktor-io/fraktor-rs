@@ -68,6 +68,8 @@ pub const CONTROL_PLANE: &[(&str, &str)] = &[
   ("draft-ready.yml", "promote"),
   ("merge-line.yml", "line"),
   ("mq-concurrency.yml", "tune"),
+  ("itf-cache-publish.yml", "publish-s3"),
+  ("itf-cache-publish.yml", "round-trip-s3"),
 ];
 /// The only triggers of a workflow with a `CONTROL_PLANE` job. All but `merge_group` run the
 /// workflow file of the default branch; `pull_request` and `pull_request_target` stay out.
@@ -331,6 +333,11 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
     "docs-deploy.yml",
     "${{ github.event_name == 'push' && format('docs-deploy-push-{0}', github.sha) || \
      format('docs-deploy-run-{0}', github.run_id) }}",
+  ),
+  (
+    "itf-cache-publish.yml",
+    "${{ github.event_name == 'push' && format('itf-cache-publish-push-{0}', github.sha) || \
+     format('itf-cache-publish-run-{0}', github.run_id) }}",
   ),
   (
     "lib-bump-version.yml",

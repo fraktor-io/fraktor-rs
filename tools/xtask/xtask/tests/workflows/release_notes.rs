@@ -75,6 +75,19 @@ fn a_nightly_releases_each_commit_once_and_leaves_the_tree_alone() {
   assert!(status.stdout.is_empty());
 }
 
+/// itf-cache-publish.yml puts a prerelease on this tag (#4112). It is no release of the workspace.
+#[test]
+fn the_tag_of_the_trace_cache_is_no_release() {
+  let root = repository(VERSIONED);
+  let root = root.path();
+  git(root, &["tag", "v0.1.0-nightly.20261227-00"]);
+  commit(root, "fix: one more");
+  let before = nightly(root, "2026122712");
+  assert_eq!(before.0, "v0.1.0-nightly.20261227-12\n");
+  git(root, &["tag", "itf-cache-v1"]);
+  assert_eq!(nightly(root, "2026122712"), before);
+}
+
 #[test]
 fn a_milestone_covers_every_commit_since_the_previous_milestone() {
   let root = repository(VERSIONED);
