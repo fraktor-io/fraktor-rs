@@ -3,6 +3,7 @@
     "tools/xtask/itf-cache-domain/src/*",
     "tools/xtask/xtask/src/itf_cache/*",
     "tools/xtask/specs/boundary/itf_cache_fetch_boundary.qnt",
+    "tools/xtask/specs/boundary/itf_cache_push_boundary.qnt",
     "tools/xtask/specs/boundary/itf_cache_size_cap_boundary.qnt",
     "tools/xtask/itf-cache-domain/specs/boundary/itf_cache_layout_boundary.qnt",
     "tools/xtask/itf-cache-domain/specs/boundary/itf_cache_mutant_guard_boundary.qnt",

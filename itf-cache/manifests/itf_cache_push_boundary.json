@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "itf_cache_push_boundary/emptyBucketTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_push_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_push_boundary/emptyBucketTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_push_boundary",
+      "test": "emptyBucketTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9532903175381fba3c8f0d99646441995b555ac195b986b36b66367a424e3e4",
+      "itf_json_hash": "9d432e9e9e88ccb29f8d54f71a9b5d864bdb0502412a3102d6258a82b0980e58"
+    },
+    "itf_cache_push_boundary/existingBlobTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_push_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_push_boundary/existingBlobTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_push_boundary",
+      "test": "existingBlobTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9532903175381fba3c8f0d99646441995b555ac195b986b36b66367a424e3e4",
+      "itf_json_hash": "aeb69d70848e8e315e382c84dd7504dbbf25f733c1a426b543c92b68e7f242d5"
+    },
+    "itf_cache_push_boundary/init": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_push_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_push_boundary/init.itf.json",
+      "kind": "run",
+      "main": "itf_cache_push_boundary",
+      "init": "init",
+      "seed": "0x4084",
+      "max_samples": 6,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "d9532903175381fba3c8f0d99646441995b555ac195b986b36b66367a424e3e4",
+      "itf_json_hash": "e6508f01670dfd68d2c052ca0f84ee5b6380b30615cc525e7006531d4061fdf9"
+    },
+    "itf_cache_push_boundary/refusedHeadTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_push_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_push_boundary/refusedHeadTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_push_boundary",
+      "test": "refusedHeadTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9532903175381fba3c8f0d99646441995b555ac195b986b36b66367a424e3e4",
+      "itf_json_hash": "0b48fa42092c956c434ab89064fdfc70718fbf6db23720f71805d0114fe6fed5"
+    },
+    "itf_cache_push_boundary/refusedProbeTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_push_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_push_boundary/refusedProbeTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_push_boundary",
+      "test": "refusedProbeTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9532903175381fba3c8f0d99646441995b555ac195b986b36b66367a424e3e4",
+      "itf_json_hash": "5e7a3f0a70e2e82e20757ad453645e91d29a5b0b7b04f48ae0f046110fe23654"
+    },
+    "itf_cache_push_boundary/refusedSnapshotTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_push_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_push_boundary/refusedSnapshotTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_push_boundary",
+      "test": "refusedSnapshotTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9532903175381fba3c8f0d99646441995b555ac195b986b36b66367a424e3e4",
+      "itf_json_hash": "c9a6337c780422589e74aabc38d4169727a79c96cc36a160b6ec54300d2103bc"
+    },
+    "itf_cache_push_boundary/refusedUploadTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_push_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_push_boundary/refusedUploadTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_push_boundary",
+      "test": "refusedUploadTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9532903175381fba3c8f0d99646441995b555ac195b986b36b66367a424e3e4",
+      "itf_json_hash": "60010fe38054f6885756a44ccce90b8f1e1e3f455b58e634fa35763891f549f1"
+    },
+    "itf_cache_push_boundary/repeatedPushTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_push_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_push_boundary/repeatedPushTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_push_boundary",
+      "test": "repeatedPushTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9532903175381fba3c8f0d99646441995b555ac195b986b36b66367a424e3e4",
+      "itf_json_hash": "44dfffb9c48645e9d53c465197e76b9cf803b8ce2dcea36ec61050c4063440a3"
+    },
+    "itf_cache_push_boundary/withoutSnapshotTest": {
+      "spec": "tools/xtask/specs/boundary/itf_cache_push_boundary.qnt",
+      "trace": "itf-cache/traces/itf_cache_push_boundary/withoutSnapshotTest.itf.json",
+      "kind": "test",
+      "main": "itf_cache_push_boundary",
+      "test": "withoutSnapshotTest",
+      "seed": "0x4084",
+      "max_samples": 1,
+      "qnt_closure_hash": "d9532903175381fba3c8f0d99646441995b555ac195b986b36b66367a424e3e4",
+      "itf_json_hash": "f4a49e11265b1f71c730ee4da5aaa2d9d20219d82228bad5a873b268c3752da1"
+    }
+  }
+}
