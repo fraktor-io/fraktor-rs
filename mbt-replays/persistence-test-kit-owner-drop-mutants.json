@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/kernel/specs/boundary/persistence_plugin_drop_boundary.qnt",
+  "source": "crates/persistence-typed/kernel/tests/owner_drop/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-testkit",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-typed-kernel",
+  "target": "durable_state_behavior_mbt_test",
+  "job": "quint",
+  "step": "Persistence typed durable state behavior MBT",
+  "test": "owner_drop::replay::results_and_policies_reject_each_broken_model"
+}

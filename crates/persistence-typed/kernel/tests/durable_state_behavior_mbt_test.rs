@@ -53,6 +53,11 @@ mod closure_drop {
   mod stage;
 }
 
+mod owner_drop {
+  mod replay;
+  mod stage;
+}
+
 mod test_kit_panic_drop {
   mod replay;
   mod stage;

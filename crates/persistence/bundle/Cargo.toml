@@ -40,6 +40,10 @@ fraktor-actor-kernel = { workspace = true }
 fraktor-persistence-port = { workspace = true }
 fraktor-persistence-testkit = { path = "../../persistence-testkit/bundle" }
 fraktor-testkit = { path = "../../actor-testkit/bundle" }
+fraktor-testkit-itf = { workspace = true }
+quint-connect = "0.1.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
 tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "time"] }
 
 [[test]]
@@ -55,6 +59,11 @@ required-features = ["config"]
 [[test]]
 name = "overrides_drop_spec"
 path = "tests/overrides_drop_spec.rs"
+required-features = ["config"]
+
+[[test]]
+name = "overrides_drop_mbt_test"
+path = "tests/overrides_drop/main.rs"
 required-features = ["config"]
 
 [[test]]

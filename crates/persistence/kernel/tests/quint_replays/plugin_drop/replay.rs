@@ -43,7 +43,7 @@ const RUNS: &[(&str, usize)] = &[
   ("setupIsUnusedTest", 2),
 ];
 
-const WALKS: Walks<'_> = Walks { edits: &[], step: "step", count: 40, steps: 9 };
+const WALKS: Walks<'_> = Walks { edits: &[], step: "pluginStep", count: 40, steps: 9 };
 
 /// Each walk also has its first state.
 const STATES_OF_WALKS: usize = WALKS.count * (WALKS.steps + 1);
@@ -135,14 +135,14 @@ const MUTANTS: &[Mutant<'_>] = &[
     name: "BugSecondPanicAborts",
     run: "systemEndsLastTest",
     edits: &[("{ ...s, gone: s.gone.union(parts) }", "{ ...s, gone: s.gone.union(parts), othersRun: parts.size() < 2 }")],
-    violates: ("systemGoesOnNow", "end"),
+    violates: ("systemGoesOnNow", "release"),
     diverges: "systemEndsLastTest step 5 End.othersRun: expected false, got true",
   },
   Mutant {
     name: "BugPanicLeavesTheRest",
     run: "setupIsUnusedTest",
     edits: &[("{ ...s, gone: s.gone.union(parts) }", "{ ...s, cutShort: s.cutShort.union(parts) }")],
-    violates: ("everyValueGoesOnceNow", "runActor"),
+    violates: ("everyValueGoesOnceNow", "release"),
     diverges: r#"setupIsUnusedTest step 1 Release.cutShort: expected [{"tag":"PluginFactories"},{"tag":"AdapterFactories"},{"tag":"Response"},{"tag":"StoreFactories"}], got []"#,
   },
   Mutant {
@@ -184,7 +184,7 @@ const MUTANTS: &[Mutant<'_>] = &[
     name: "BugPanicIsPublished",
     run: "nothingIsMadeTest",
     edits: &[("{ ...s, gone: s.gone.union(parts) }", "{ ...s, gone: s.gone.union(parts), errors: s.errors + parts.size() }")],
-    violates: ("onlyBehaviorIsAnErrorNow", "runActor"),
+    violates: ("onlyBehaviorIsAnErrorNow", "release"),
     diverges: "nothingIsMadeTest step 3 Release.errors: expected 4, got 0",
   },
 ];
