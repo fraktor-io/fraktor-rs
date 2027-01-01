@@ -20,6 +20,7 @@
 use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet};
 
+use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
   settings::{CoordinatedShutdownConfig, CoordinatedShutdownSettings, CoordinatedShutdownSettingsError},
   ClusterDowningReason, ShutdownPhaseConfig, UnknownReason,

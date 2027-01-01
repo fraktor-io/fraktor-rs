@@ -28,6 +28,7 @@ use fraktor_actor_port::sync::LockFactory;
 use crate::kernel::{
   actor::error::{ActorInitializationError, ActorKilledError},
   actor::supervision::{ActorError, CauseReadBusy, DeathPactError, FailureCause},
+  quiet_drop::QuietDrop,
   routing::AskTimeoutError,
   sync::{Arc, LockCell, SpinLockFactory},
 };
@@ -46,12 +47,15 @@ type Payload = Box<dyn Any + Send>;
 /// in a single slot that one reader takes it out of and puts it back into.
 /// That keeps the event `Send + Sync` and lets a type query answer even while
 /// the value is lent out.
+///
+/// The actor that fails, its parent, the restart and the event share the value, and the last one of
+/// them drops it in the middle of its work. So the value keeps the panic of that drop inside.
 #[derive(Clone)]
 pub(crate) enum ErrorCause {
   /// A payload that is `Send + Sync`, shared the way the logger shares a cause.
   Shared {
     /// The value.
-    value: Arc<dyn Any + Send + Sync>,
+    value: QuietDrop<Arc<dyn Any + Send + Sync>>,
     /// Whether the value was declared a
     /// [`NoStackTrace`](crate::kernel::actor::supervision::NoStackTrace).
     no_stack_trace: bool,
@@ -64,7 +68,7 @@ pub(crate) enum ErrorCause {
     type_id: TypeId,
     /// The slot the payload is kept in. It is empty only while one reader
     /// holds the value.
-    slot: Arc<LockCell<Option<Payload>>>,
+    slot: QuietDrop<Arc<LockCell<Option<Payload>>>>,
   },
   /// A value that was raised around another failure.
   Caused {
@@ -79,7 +83,7 @@ impl ErrorCause {
   /// Keeps `value` in [`Self::Shared`], without the mark of a
   /// [`NoStackTrace`](crate::kernel::actor::supervision::NoStackTrace).
   pub(crate) const fn shared_value(value: Arc<dyn Any + Send + Sync>) -> Self {
-    Self::Shared { value, no_stack_trace: false }
+    Self::Shared { value: QuietDrop::new(value), no_stack_trace: false }
   }
 
   /// Keeps `error` in [`Self::Shared`] directly without allocating or locking.
@@ -123,7 +127,7 @@ impl ErrorCause {
         let below = Self::own_cause(payload.as_ref()).cloned().map(FailureCause::from_actor_error);
         let captured = Self::Captured {
           type_id,
-          slot: Arc::new(LockCell::new(SpinLockFactory.new_lock(), "ErrorCause::slot", Some(payload))),
+          slot: QuietDrop::new(Arc::new(LockCell::new(SpinLockFactory.new_lock(), "ErrorCause::slot", Some(payload)))),
         };
         captured.with_below(below)
       },
@@ -296,7 +300,7 @@ impl ErrorCause {
         } else if let Some(text) = cause.downcast_ref::<String>() {
           Some(Box::new(text.clone()))
         } else {
-          Some(Box::new(cause))
+          Some(Box::new(Arc::clone(&cause)))
         }
       },
       | Self::Captured { slot, .. } => slot.with(Option::take),

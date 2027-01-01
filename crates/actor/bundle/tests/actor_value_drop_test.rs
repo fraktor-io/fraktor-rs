@@ -357,15 +357,19 @@ impl<const N: usize> Actor for WatchDone<N> {
   }
 }
 
-/// Stops `target`, whose end drops a value that panics with `panic`. Returns which of
-/// `dropped` were gone when the watcher heard of the end, behind the error that the system
-/// publishes for the panic.
+/// The text of the error that [`end_of`] publishes itself.
+const LAST_ERROR: &str = "the target has ended";
+
+/// Stops `target`, whose end drops a value that panics. Returns which of `dropped` were gone when
+/// the watcher heard of the end, and the errors that the system published until then.
+///
+/// The pool of `system` has one thread, so the run that ends the target is over before the watcher
+/// hears of it, and nothing that this run publishes comes behind [`LAST_ERROR`].
 fn end_of<const N: usize>(
   system: &mut ActorSystem,
   target: ActorRef,
   dropped: [Arc<AtomicBool>; N],
-  panic: &str,
-) -> [bool; N] {
+) -> ([bool; N], Vec<String>) {
   let errors = Arc::new(Mutex::new(Vec::new()));
   let collector_errors = Arc::clone(&errors);
   let collector = system.actor_of(Props::new(move || ErrorCollector { errors: Arc::clone(&collector_errors) }));
@@ -376,17 +380,20 @@ fn end_of<const N: usize>(
   watcher.tell(target, system.dead_letters());
   let seen = terminated.recv_timeout(soon()).expect("watcher receives Terminated despite Drop panic");
 
+  system.event_stream().publish(LogError::new(String::from("test"), 0, LAST_ERROR));
   let deadline = Instant::now() + soon();
-  while errors.lock().unwrap().iter().all(|msg: &String| !msg.contains(panic)) {
-    assert!(Instant::now() < deadline, "expected Error log for panicking destructor: {:?}", errors.lock().unwrap());
+  while errors.lock().unwrap().last().is_none_or(|text: &String| text != LAST_ERROR) {
+    assert!(Instant::now() < deadline, "the last error does not arrive: {:?}", errors.lock().unwrap());
     thread::sleep(dilated(Duration::from_millis(5)));
   }
-  seen
+  let mut published = errors.lock().unwrap().clone();
+  published.pop();
+  (seen, published)
 }
 
 #[test]
 fn panicking_destructor_publishes_error_drops_remaining_fields_and_notifies_watcher() {
-  let mut system = pooled_system("PanickingDropCatching", thread_pool(2));
+  let mut system = pooled_system("PanickingDropCatching", thread_pool(1));
   let stack_dropped = Arc::new(AtomicBool::new(false));
   let props_dropped = Arc::new(AtomicBool::new(false));
 
@@ -397,8 +404,9 @@ fn panicking_destructor_publishes_error_drops_remaining_fields_and_notifies_watc
     PanickingDropBehavior { stack_flag: Arc::clone(&s) }
   }));
 
-  let [saw_stack, saw_props] =
-    end_of(&mut system, target, [stack_dropped, props_dropped], "intentional destructor panic");
+  let ([saw_stack, saw_props], errors) = end_of(&mut system, target, [stack_dropped, props_dropped]);
+  assert_eq!(errors.len(), 1, "one panic publishes one error: {errors:?}");
+  assert!(errors[0].contains("intentional destructor panic"), "the error tells of the panic: {errors:?}");
   assert!(saw_stack, "behavior stack must still drop when behavior Drop panics");
   assert!(saw_props, "Props must still drop when behavior Drop panics");
 
@@ -456,9 +464,12 @@ impl Actor for FailureKeeper {
   }
 }
 
+/// Pekko publishes an error for `postStop` only, and clears the fields of the actor behind that
+/// `catch` (`FaultHandling.scala:254-257,273-274`). The child and the log share the failure, and
+/// nobody knows who drops it last.
 #[test]
-fn a_recorded_child_failure_that_panics_at_its_end_counts_as_a_failure_of_post_stop() {
-  let mut system = pooled_system("PanickingFailureCatching", thread_pool(2));
+fn a_recorded_child_failure_that_panics_at_its_end_publishes_no_error() {
+  let mut system = pooled_system("PanickingFailureCatching", thread_pool(1));
   let failure_dropped = Arc::new(AtomicBool::new(false));
   let props_dropped = Arc::new(AtomicBool::new(false));
 
@@ -469,8 +480,12 @@ fn a_recorded_child_failure_that_panics_at_its_end_counts_as_a_failure_of_post_s
     FailureKeeper { failure_dropped: Arc::clone(&failure) }
   }));
 
-  let gone = end_of(&mut system, target, [failure_dropped, props_dropped], "intentional panic of a recorded failure");
+  let (gone, errors) = end_of(&mut system, target, [failure_dropped, props_dropped]);
   assert_eq!(gone, [true, true], "whether the failure and the recipe are gone when the watcher hears of the end");
+  assert!(
+    errors.iter().all(|text| !text.contains("intentional panic of a recorded failure")),
+    "nobody hears of the panic of the failure: {errors:?}"
+  );
 
   drop(system.terminate_and_run());
 }

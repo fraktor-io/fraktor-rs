@@ -32,7 +32,7 @@ use fraktor_actor_port::{
 };
 use portable_atomic::{AtomicBool, Ordering};
 
-use super::{refused_task::execute_twice, LazyDispatcherPrerequisites};
+use super::{refused_task::execute_twice, LazyDispatcherPrerequisites, Refusal};
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, SchedulerTask, TaskExecutor, WeakScheduler};
 use crate::kernel::dispatch::{calling_thread::CallerExecutor, MessageDispatcherInterceptor, DEFAULT_SHUTDOWN_TIMEOUT};
 use crate::kernel::drop_one_by_one::DropOneByOne;
@@ -380,15 +380,12 @@ impl LazyDispatcherExecutor {
   /// # Errors
   ///
   /// As for [`execute`](Self::execute).
-  pub(crate) fn execute_reporting(
-    &self,
-    task: Runnable,
-    report: impl FnOnce(RejectedExecution),
-  ) -> Result<(), ExecutionFailure> {
+  pub(crate) fn execute_reporting(&self, task: Runnable, report: impl FnOnce(Refusal)) -> Result<(), ExecutionFailure> {
     // Only the drop of the dispatcher itself finds it gone. The task is refused
     // then, before it counts as an inhabitant that nothing would remove.
     let Some(target) = self.this.upgrade() else {
-      report(RejectedExecution::new(Runnable::new(|| {})));
+      let (task, refusal) = Refusal::split(RejectedExecution::new(task));
+      report(refusal);
       return Err(RejectedExecution::new(task).into());
     };
     self.attach();

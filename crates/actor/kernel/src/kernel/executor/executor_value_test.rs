@@ -101,11 +101,15 @@ mod remote_watch_test;
 mod router_mailbox_selection_mbt_test;
 mod started_head_leaves_mbt_test;
 mod started_head_leaves_test;
+#[cfg(feature = "test-support")]
+mod supervised_failure_drop_test;
 mod system_end_waits_mbt_test;
 mod system_guardian_mbt_test;
 mod tick_duration_warning_test;
 mod uncaught_rejection_filter_test;
 mod unnamed_child_names_test;
+#[cfg(feature = "test-support")]
+mod unreported_failure_drop_test;
 mod unstarted_abort_unwind_mbt_test;
 mod user_guardian_watch_test;
 mod waiting_run_test;

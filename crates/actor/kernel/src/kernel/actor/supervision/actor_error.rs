@@ -32,6 +32,7 @@ use fraktor_actor_port::PanicPayload;
 use crate::kernel::{
   actor::supervision::{ErrorCause, FailureCause, FailureDescriptions, NoStackTrace},
   execution_host::catch_unwind,
+  quiet_drop::QuietDrop,
   sync::Arc,
 };
 
@@ -466,8 +467,9 @@ impl ActorError {
     };
     let thrown = match self.thrown().downcast_ref::<PanicPayloadHolder>() {
       | Some(holder) => holder.cause.clone(),
-      | None => {
-        ErrorCause::Shared { value: Arc::clone(self.thrown_value()), no_stack_trace: self.vtable.no_stack_trace }
+      | None => ErrorCause::Shared {
+        value: QuietDrop::new(Arc::clone(self.thrown_value())),
+        no_stack_trace: self.vtable.no_stack_trace,
       },
     };
     thrown.with_below(below)

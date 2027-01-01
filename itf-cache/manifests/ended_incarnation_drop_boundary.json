@@ -11,8 +11,21 @@
       "max_samples": 300,
       "max_steps": 4,
       "mbt": true,
-      "qnt_closure_hash": "45cf274873e11a436c8db6e1cb450ee7e124b4765744f0c0368b7c13bdf419c4",
-      "itf_json_hash": "0cd7631a5bec03d2e7925f4e0916ed849d8c944efdb967204de31e7270004556"
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "07e15537c315048768aeead7601d1a176b271a4cc6784f81305046ea476e88e2"
+    },
+    "ended_incarnation_drop_boundary/mutantStepChildFailuresArePublished": {
+      "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
+      "trace": "itf-cache/traces/ended_incarnation_drop_boundary/mutantStepChildFailuresArePublished.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepChildFailuresArePublished",
+      "seed": "0x3871",
+      "max_samples": 160,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "4d049212e4b1fcf73a61120a989cf01c2159adce17f5d67b1417932a3d278ebd"
     },
     "ended_incarnation_drop_boundary/mutantStepDropReplacesHook": {
       "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
@@ -24,8 +37,8 @@
       "max_samples": 160,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "45cf274873e11a436c8db6e1cb450ee7e124b4765744f0c0368b7c13bdf419c4",
-      "itf_json_hash": "63c67ecb4311f87755e026742a0c62f1dbe71d8df02b46c525e754a9bb9babb6"
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "50841203be1cc1ab4295e1f898338d361ffddf813d79aea542c16b700a5799dc"
     },
     "ended_incarnation_drop_boundary/mutantStepDropReplacesHookPanic": {
       "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
@@ -37,8 +50,8 @@
       "max_samples": 160,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "45cf274873e11a436c8db6e1cb450ee7e124b4765744f0c0368b7c13bdf419c4",
-      "itf_json_hash": "e8548b0e34255cbf52b730c646159f824e07f5b56aee79a4396f137afa96f7fd"
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "59e074391b1c7b992da389effd75b022b3d28fb497a5c0679079f8bb11d50b1d"
     },
     "ended_incarnation_drop_boundary/mutantStepFailedMessageEscapes": {
       "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
@@ -50,8 +63,8 @@
       "max_samples": 160,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "45cf274873e11a436c8db6e1cb450ee7e124b4765744f0c0368b7c13bdf419c4",
-      "itf_json_hash": "af5a5f722482c9d8af949126072b5808129a790f1bb331c1bc5b22a80ab2903d"
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "60d2f8ebdc5d7f09c552c2388df3f88bc00bcac089ae04115c4edba93762e88a"
     },
     "ended_incarnation_drop_boundary/mutantStepFailedStartEscapes": {
       "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
@@ -63,8 +76,8 @@
       "max_samples": 160,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "45cf274873e11a436c8db6e1cb450ee7e124b4765744f0c0368b7c13bdf419c4",
-      "itf_json_hash": "7fb0099e7ec70c1a5e026e7da24cc80752b3657f580423d1b2417904c0d8cf36"
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "eb4b8b92942492dad3f16e0d9aaaee889882c6cdf270a35d8421052d2b6d3046"
     },
     "ended_incarnation_drop_boundary/mutantStepForcedEndKeepsStash": {
       "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
@@ -76,8 +89,8 @@
       "max_samples": 160,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "45cf274873e11a436c8db6e1cb450ee7e124b4765744f0c0368b7c13bdf419c4",
-      "itf_json_hash": "f1939baae116d39d76ca06030c810a4044410251b0eedd988fc263da1168b85f"
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "0e0dc79141d3984b2b5edd3833bafb76c4ad054de3356a4e5488e35a823170be"
     },
     "ended_incarnation_drop_boundary/mutantStepForcedEndRaisesDrop": {
       "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
@@ -89,8 +102,8 @@
       "max_samples": 160,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "45cf274873e11a436c8db6e1cb450ee7e124b4765744f0c0368b7c13bdf419c4",
-      "itf_json_hash": "b14913fedab4ae261ad9aa8029a82cba156dc35090247b4bba46ba605b0cb5c1"
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "53f8260512f9900c4b9f3bead6796d0d8a07a40c6adff53b97600700cdb64dd5"
     },
     "ended_incarnation_drop_boundary/mutantStepHookRunsBehindStuckTask": {
       "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
@@ -102,8 +115,8 @@
       "max_samples": 160,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "45cf274873e11a436c8db6e1cb450ee7e124b4765744f0c0368b7c13bdf419c4",
-      "itf_json_hash": "86582d55b6f376372d6cea00dd9035b60dfcdd7aed89fefba3684fc587b88a9d"
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "5135b8cb362c3e542b3bdd76935ff3df9580ecf456c193710821e9eff8163624"
     },
     "ended_incarnation_drop_boundary/mutantStepLateTimersStay": {
       "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
@@ -115,8 +128,8 @@
       "max_samples": 160,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "45cf274873e11a436c8db6e1cb450ee7e124b4765744f0c0368b7c13bdf419c4",
-      "itf_json_hash": "f08d78d99d57bdecae7cbc94b76cd7d59e39c2dd765b7ba9b05dc4abe644867a"
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "acad7b443bf0b5d768c98bd122f733a208b3908db88ca9765b826a5b9bf7bda9"
     },
     "ended_incarnation_drop_boundary/mutantStepOneCatcherForAll": {
       "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
@@ -128,8 +141,8 @@
       "max_samples": 160,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "45cf274873e11a436c8db6e1cb450ee7e124b4765744f0c0368b7c13bdf419c4",
-      "itf_json_hash": "8b645f42bd10aea68268dc3884be73c28436673d392825a59c71d982d0197efd"
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "763ecd3e4610bfdf5a36859cc3b95122da90b5b7f43604e7d9dcbfbd957aebab"
     },
     "ended_incarnation_drop_boundary/mutantStepRestartFailuresEscape": {
       "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
@@ -141,8 +154,8 @@
       "max_samples": 160,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "45cf274873e11a436c8db6e1cb450ee7e124b4765744f0c0368b7c13bdf419c4",
-      "itf_json_hash": "271dbdaebbcb4aa5b256b9caf5ecb8d97b1b4ed5900719a83f8ec15c7de6aabc"
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "f929dfa5b9b1809a7b3bf22aae3257c510d2be80648246265bfa8d0788c5007e"
     },
     "ended_incarnation_drop_boundary/mutantStepRestartStashEscapes": {
       "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
@@ -154,8 +167,8 @@
       "max_samples": 160,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "45cf274873e11a436c8db6e1cb450ee7e124b4765744f0c0368b7c13bdf419c4",
-      "itf_json_hash": "f6fd272f99b703a342978d3eea6744e433785e947815093122ae7b8567f2a6b0"
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "6d8c363691df9f70da5074148f6fadb8584dacc51c676e71f74b676798783c0a"
     },
     "ended_incarnation_drop_boundary/mutantStepStopTimersEscape": {
       "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
@@ -167,8 +180,8 @@
       "max_samples": 160,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "45cf274873e11a436c8db6e1cb450ee7e124b4765744f0c0368b7c13bdf419c4",
-      "itf_json_hash": "bba1ef192cf9e572646c417ebd18e6c5cb98652a14f39484baea735a66f95873"
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "9e397e0a9a151ef9eda796d86c492a101a3d77ee7c89a404126a5c3fce80f388"
     },
     "ended_incarnation_drop_boundary/mutantStepUnwindKeepsLateTimers": {
       "spec": "crates/actor/kernel/specs/boundary/ended_incarnation_drop_boundary.qnt",
@@ -180,8 +193,8 @@
       "max_samples": 160,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "45cf274873e11a436c8db6e1cb450ee7e124b4765744f0c0368b7c13bdf419c4",
-      "itf_json_hash": "485812abea457461bb14026e14c47dfd31308532658e63c9e90e4398cbde4926"
+      "qnt_closure_hash": "f7c5d558adc4e4ce328a0fcdf59d3bc1f9e0bbfb6e8dc4ea67835d06f9f612e1",
+      "itf_json_hash": "8845218b059bd9edf1930048800501ce3f639082b23a33f33bc0c57b11796770"
     }
   }
 }

@@ -355,7 +355,9 @@ impl InternalTaskExecutor {
       });
       let dispatched = {
         let _guard = ExecuteGuard(&in_execute);
-        matches!(catch_unwind(|| pool.execute_internal(ticket)), Ok(Ok(())))
+        // The task stays in the queue, so nobody reports why the pool did not take its ticket.
+        let handed_over = DropOneByOne(Some(catch_unwind(|| pool.execute_internal(ticket))));
+        matches!(*handed_over, Some(Ok(Ok(()))))
       };
       let inline = ran_inline.load(Ordering::Acquire);
       if !dispatched || inline {
@@ -388,14 +390,16 @@ impl TaskExecutor for InternalTaskExecutor {
     cause_type: &'static str,
     cause: Option<Box<dyn Any + Send>>,
   ) {
+    let mut cause = DropOneByOne(cause);
     if let Some(failures) = self.failures.upgrade() {
-      failures.report_failure_with_cause(message, cause_type, cause);
+      failures.report_failure_with_cause(message, cause_type, cause.take());
     }
   }
 
   fn report_task_failure(&self, message: Option<&str>, cause_type: &'static str, cause: Option<Box<dyn Any + Send>>) {
+    let mut cause = DropOneByOne(cause);
     if let Some(failures) = self.failures.upgrade() {
-      failures.report_task_failure(message, cause_type, cause);
+      failures.report_task_failure(message, cause_type, cause.take());
     }
   }
 }

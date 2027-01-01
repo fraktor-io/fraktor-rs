@@ -623,8 +623,9 @@ impl SharedTables {
       None
     };
     let rejected = Box::new(move |failure: Option<HandOverFailure>| {
+      let mut failure = DropOneByOne(failure);
       if let Some(gate) = gate.upgrade() {
-        Executor::lend(&gate, |executor| match failure {
+        Executor::lend(&gate, |executor| match failure.take() {
           | Some(HandOverFailure::RejectedTwice(refusal)) => executor.publish_rejected_registration(refusal),
           | Some(HandOverFailure::Kept(refused)) => executor.publish_kept_registration(refused),
           | None => {},

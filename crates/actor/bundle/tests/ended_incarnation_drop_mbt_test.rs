@@ -63,8 +63,18 @@ fn values_in(holder: Holder) -> usize {
   }
 }
 
+/// How many `Error`s tell of the drop of what `holder` keeps. The failure of a child is a value that
+/// the actor shares, so its drop publishes nothing (#3992).
+fn errors_of(holder: Holder) -> usize {
+  if holder == Holder::ChildFailures {
+    0
+  } else {
+    values_in(holder)
+  }
+}
+
 /// Ends an incarnation that keeps values in `holders`, and checks that each of them is gone with
-/// an `Error` of its own and that the rest of the system goes on.
+/// the `Error`s that it publishes and that the rest of the system goes on.
 fn end_with(ending: Ending, holders: &[Holder]) -> Incarnation {
   let mut incarnation = Incarnation::start(ending, None);
   // A failed start has ended the incarnation already.
@@ -74,7 +84,7 @@ fn end_with(ending: Ending, holders: &[Holder]) -> Incarnation {
   }
   for holder in holders {
     assert_eq!(incarnation.dropped(*holder), values_in(*holder), "{holder:?}: every value is gone once");
-    assert_eq!(incarnation.errors(*holder), values_in(*holder), "{holder:?}: every panic is published");
+    assert_eq!(incarnation.errors(*holder), errors_of(*holder), "{holder:?}: the panics that are published");
   }
   assert!(incarnation.others_run(), "the system goes on");
   incarnation
@@ -107,7 +117,7 @@ fn a_stop_drops_the_stash_under_the_catcher() {
 }
 
 #[test]
-fn a_stop_drops_recorded_child_failures_under_the_catcher() {
+fn a_stop_drops_recorded_child_failures_without_an_error() {
   assert_stopped(&end_with(Ending::Stop, &[Holder::ChildFailures]));
 }
 
@@ -127,7 +137,7 @@ fn a_restart_drops_the_stash_under_the_catcher() {
 }
 
 #[test]
-fn a_restart_drops_recorded_child_failures_under_the_catcher() {
+fn a_restart_drops_recorded_child_failures_without_an_error() {
   assert_restarted(&end_with(Ending::Restart, &[Holder::ChildFailures]));
 }
 
@@ -178,12 +188,13 @@ fn a_forced_end_drops_every_value_and_raises_nothing() {
 }
 
 #[test]
-fn a_replaced_child_failure_is_dropped_under_the_catcher() {
+fn a_replaced_child_failure_is_dropped_without_an_error() {
   let incarnation = Incarnation::start(Ending::Stop, None);
   incarnation.replace_child_failure();
   assert_eq!(incarnation.dropped(Holder::ChildFailures), 1, "the second failure is still recorded");
   incarnation.end();
-  assert_eq!(incarnation.errors(Holder::ChildFailures), 2, "every panic is published");
+  assert_eq!(incarnation.dropped(Holder::ChildFailures), 2, "both failures are gone");
+  assert_eq!(incarnation.errors(Holder::ChildFailures), 0, "nobody hears of them");
   assert_stopped(&incarnation);
 }
 
@@ -371,6 +382,7 @@ impl ReplayDriver for IncarnationDriver {
       | "mutantRestartFailuresEscape"
       | "mutantFailedMessageEscapes"
       | "mutantOneCatcherForAll"
+      | "mutantChildFailuresArePublished"
       | "mutantLateTimersStay"
       | "mutantDropReplacesHook"
       | "mutantHookRunsBehindStuckTask"
@@ -449,7 +461,7 @@ fn matches_the_spec(mode: ReplayMode) {
 type ExpectedDiff = (&'static str, &'static str, &'static str);
 
 fn rejects_each_mutant(mode: ReplayMode) {
-  let mutants: [(&str, &[ExpectedDiff]); 13] = [
+  let mutants: [(&str, &[ExpectedDiff]); 14] = [
     (
       "StopTimersEscape",
       &[
@@ -464,10 +476,7 @@ fn rejects_each_mutant(mode: ReplayMode) {
       "RestartStashEscapes",
       &[("errorsStash", "0", "2"), ("runsAgain", "false", "true"), ("othersRun", "false", "true")],
     ),
-    (
-      "RestartFailuresEscape",
-      &[("errorsChildFailures", "0", "2"), ("runsAgain", "false", "true"), ("othersRun", "false", "true")],
-    ),
+    ("RestartFailuresEscape", &[("runsAgain", "false", "true"), ("othersRun", "false", "true")]),
     (
       "FailedStartEscapes",
       &[("errorsTimers", "0", "2"), ("runsAgain", "false", "true"), ("othersRun", "false", "true")],
@@ -476,7 +485,8 @@ fn rejects_each_mutant(mode: ReplayMode) {
       "FailedMessageEscapes",
       &[("errorsFailedMessage", "0", "1"), ("runsAgain", "false", "true"), ("othersRun", "false", "true")],
     ),
-    ("OneCatcherForAll", &[("errorsChildFailures", "1", "2")]),
+    ("OneCatcherForAll", &[("errorsStash", "1", "2")]),
+    ("ChildFailuresArePublished", &[("errorsChildFailures", "2", "0")]),
     ("LateTimersStay", &[("droppedLateTimers", "0", "2"), ("errorsLateTimers", "0", "2")]),
     ("DropReplacesHook", &[("lastHooks", "0", "1")]),
     ("HookRunsBehindStuckTask", &[("lastHooks", "1", "0")]),

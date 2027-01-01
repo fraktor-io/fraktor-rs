@@ -15,6 +15,10 @@
 // next instance. A value that panics takes the place of no hook. A task that fails as it is
 // cancelled does, because `cancelAll` stands before the hook in the same `try`.
 //
+// The failure of a child publishes nothing as it is dropped (#3992). The child, its supervisor and
+// the log share that value, and nobody knows which of them drops it last. Pekko clears the fields
+// of an actor behind the `catch` that publishes (`FaultHandling.scala:254-257,273-274`).
+//
 // Two ends publish nothing. Without a failure catcher every panic is fatal, as an `Error` that is
 // not `NonFatal` is in Pekko. The caller gets the first one, and the system ends. A system that
 // its owner drops ends by force when an actor blocks it, and nobody gets a panic. Both still drop
@@ -98,9 +102,12 @@ module ended_incarnation_drop_rules {
       c.dropped.failedMessage == c.held.failedMessage,
     }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:254-274
+  pure def published(gone: Values): Values = { ...gone, childFailures: 0 }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:254-257
-  pure def everyPanicIsPublished(c: Contract): bool =
-    c.errors == (if (isCaught(c.ending)) c.dropped else NOTHING)
+  pure def everyOwnPanicIsPublished(c: Contract): bool =
+    c.errors == (if (isCaught(c.ending)) published(c.dropped) else NOTHING)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:353-359
   pure def firstPanicGoesOn(c: Contract): bool =
@@ -128,7 +135,7 @@ module ended_incarnation_drop_rules {
   // fraktor-added: all seven rules together.
   pure def contractHolds(c: Contract): bool = and {
     nothingStaysBehind(c),
-    everyPanicIsPublished(c),
+    everyOwnPanicIsPublished(c),
     firstPanicGoesOn(c),
     onlyCancelReplacesHook(c),
     stopIsTold(c),
@@ -205,7 +212,7 @@ module ended_incarnation_drop_boundary {
 
   // fraktor-added: drops each value of `gone` under the catcher on its own.
   pure def released(s: State, gone: Values): State =
-    { ...s, dropped: gone, errors: gone, cancelErrors: cancelFailures(s.tasks, gone) }
+    { ...s, dropped: gone, errors: published(gone), cancelErrors: cancelFailures(s.tasks, gone) }
 
   // fraktor-added: everybody who has to hear of the end does, or the next incarnation runs.
   pure def finished(s: State): State = match s.ending {
@@ -355,8 +362,14 @@ module ended_incarnation_drop_boundary {
 
   // fraktor-added: negative control, one run of the catcher drops all values and tells of one panic.
   action mutantOneCatcherForAll: bool = all {
+    runsWithOnly(state, Stash),
+    state' = { ...ended(state), errors: { ...NOTHING, stash: 1 } },
+  }
+
+  // fraktor-added: negative control, an actor publishes the drop of a failure that it shares (#3992).
+  action mutantChildFailuresArePublished: bool = all {
     runsWithOnly(state, ChildFailures),
-    state' = { ...ended(state), errors: { ...NOTHING, childFailures: 1 } },
+    state' = { ...ended(state), errors: state.held },
   }
 
   // fraktor-added: negative control, the timers of the last hook outlive the incarnation.
@@ -425,6 +438,9 @@ module ended_incarnation_drop_boundary {
   // fraktor-added: walks that may take `mutantOneCatcherForAll`.
   action mutantStepOneCatcherForAll: bool = any { stepWithOne, mutantOneCatcherForAll }
 
+  // fraktor-added: walks that may take `mutantChildFailuresArePublished`.
+  action mutantStepChildFailuresArePublished: bool = any { stepWithOne, mutantChildFailuresArePublished }
+
   // fraktor-added: walks that may take `mutantLateTimersStay`.
   action mutantStepLateTimersStay: bool = any { stepWithOne, mutantLateTimersStay }
 
@@ -469,7 +485,7 @@ module ended_incarnation_drop_boundary {
     .then(startWith(Restart, Cancellable))
     .then(holdIn(HOLDERS))
     .then(end)
-    .expect(state.dropped == valuesIn(HOLDERS) and state.errors == state.dropped)
+    .expect(state.dropped == valuesIn(HOLDERS) and state.errors == published(state.dropped))
     .expect(state.runsAgain and state.lastHooks == 1 and invariant)
 
   // fraktor-added: a failed start drops the timers that it started, and the next start succeeds.
@@ -542,12 +558,19 @@ module ended_incarnation_drop_boundary {
     .then(mutantFailedMessageEscapes)
     .expect(not(nextIncarnationRuns(view(state))) and not(invariant))
 
-  // fraktor-added: negative control breaks `everyPanicIsPublished`.
+  // fraktor-added: negative control breaks `everyOwnPanicIsPublished`.
   run mutantOneCatcherForAllTest = init
     .then(startWith(Stop, Cancellable))
-    .then(holdIn(Set(ChildFailures)))
+    .then(holdIn(Set(Stash)))
     .then(mutantOneCatcherForAll)
-    .expect(not(everyPanicIsPublished(view(state))) and not(invariant))
+    .expect(not(everyOwnPanicIsPublished(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `everyOwnPanicIsPublished` by a failure that is shared.
+  run mutantChildFailuresArePublishedTest = init
+    .then(startWith(Stop, Cancellable))
+    .then(holdIn(Set(ChildFailures)))
+    .then(mutantChildFailuresArePublished)
+    .expect(not(everyOwnPanicIsPublished(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `nothingStaysBehind`.
   run mutantLateTimersStayTest = init
