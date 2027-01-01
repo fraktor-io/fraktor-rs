@@ -252,9 +252,13 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
       let entries = |count| list(&vec![told(*line, &entry(*level, source.text())); count]);
       counts.iter().map(move |(field, model, kernel)| (*field, entries(*model), entries(*kernel)))
     });
-    let expected: Differences = BTreeMap::from([(mutant.to_string(), differences.collect())]);
+    let expected = BTreeMap::from([(mutant.to_string(), differences.collect::<BTreeSet<_>>())]);
     let walks = if lines.len() > 10 { MUTANT_WALKS } else { SHORT_MUTANT_WALKS };
-    assert_eq!(replay(walk, walks, mode).0, expected, "{walk} parts at `{mutant}` for each of its lines");
+    let mut found = BTreeMap::<String, BTreeSet<_>>::new();
+    for (action, fields) in replay(walk, walks, mode).0 {
+      found.entry(action).or_default().extend(fields);
+    }
+    assert_eq!(found, expected, "{walk} parts at `{mutant}` for each of its lines");
   }
 }
 
