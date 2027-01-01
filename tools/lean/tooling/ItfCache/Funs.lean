@@ -21,6 +21,24 @@ set_option maxRecDepth 2048
 
 namespace itf_cache_domain
 
+/-- [itf_cache_domain::fetch_source::source_verdict]:
+    Source: 'itf-cache-domain/src/fetch_source.rs', lines 35:0-47:1
+    Visibility: public -/
+def fetch_source.source_verdict
+  (facts : fetch_source.SourceFacts) : Result fetch_source.SourceVerdict := do
+  if facts.already_local
+  then ok fetch_source.SourceVerdict.NoOp
+  else
+    if facts.offline
+    then ok fetch_source.SourceVerdict.FailMissing
+    else
+      if facts.s3_available
+      then ok fetch_source.SourceVerdict.FetchS3
+      else
+        if facts.mirror_available
+        then ok fetch_source.SourceVerdict.FetchMirror
+        else ok fetch_source.SourceVerdict.FailMissing
+
 /-- [itf_cache_domain::layout::TRACE_ROOT]
     Source: 'itf-cache-domain/src/layout.rs', lines 61:0-61:47 -/
 @[global_simps, irreducible]
@@ -32,7 +50,7 @@ def layout.TRACE_ROOT : Slice Std.U8 :=
       ])
 
 /-- [itf_cache_domain::matches_at]: loop 0:
-    Source: 'itf-cache-domain/src/lib.rs', lines 587:2-594:1 -/
+    Source: 'itf-cache-domain/src/lib.rs', lines 591:2-598:1 -/
 @[rust_loop]
 def matches_at_loop
   (bytes : Slice Std.U8) («at» : Std.Usize) (word : Slice Std.U8)
@@ -53,7 +71,7 @@ def matches_at_loop
 partial_fixpoint
 
 /-- [itf_cache_domain::matches_at]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 582:0-594:1 -/
+    Source: 'itf-cache-domain/src/lib.rs', lines 586:0-598:1 -/
 def matches_at
   (bytes : Slice Std.U8) («at» : Std.Usize) (word : Slice Std.U8) :
   Result Bool
@@ -70,7 +88,7 @@ def matches_at
     else matches_at_loop bytes «at» word 0#usize
 
 /-- [itf_cache_domain::SEPARATOR]
-    Source: 'itf-cache-domain/src/lib.rs', lines 547:0-547:27 -/
+    Source: 'itf-cache-domain/src/lib.rs', lines 551:0-551:27 -/
 @[global_simps, irreducible] def SEPARATOR : Std.U8 := 47#u8
 
 /-- [itf_cache_domain::layout::is_directory_at]:
@@ -140,18 +158,18 @@ def layout.layout_verdict
               else ok layout.LayoutVerdict.Valid
 
 /-- [itf_cache_domain::SCHEMA_VERSION]
-    Source: 'itf-cache-domain/src/lib.rs', lines 27:0-27:34
+    Source: 'itf-cache-domain/src/lib.rs', lines 31:0-31:34
     Visibility: public -/
 @[global_simps, irreducible] def SCHEMA_VERSION : Std.U32 := 1#u32
 
 /-- [itf_cache_domain::validate_schema_version]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 363:0-365:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 367:0-369:1
     Visibility: public -/
 def validate_schema_version (found : Std.U32) : Result Bool := do
   ok (found = SCHEMA_VERSION)
 
 /-- [itf_cache_domain::schema_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 368:0-405:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 372:0-409:1
     Visibility: public -/
 def schema_verdict
   (facts : SchemaFacts) (require_hashes : Bool) : Result SchemaVerdict := do
@@ -199,7 +217,7 @@ def schema_verdict
   else ok SchemaVerdict.InvalidEntryId
 
 /-- [itf_cache_domain::closure_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 408:0-418:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 412:0-422:1
     Visibility: public -/
 def closure_verdict (obs : ClosureObservation) : Result ClosureVerdict := do
   match obs with
@@ -212,7 +230,7 @@ def closure_verdict (obs : ClosureObservation) : Result ClosureVerdict := do
   | ClosureObservation.Unreadable => ok ClosureVerdict.UnreadableQnt
 
 /-- [itf_cache_domain::trace_structure_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 422:0-452:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 426:0-456:1
     Visibility: public -/
 def trace_structure_verdict
   (facts : TraceStructureFacts) : Result TraceStructureVerdict := do
@@ -255,7 +273,7 @@ def trace_structure_verdict
   else ok TraceStructureVerdict.MissingTrace
 
 /-- [itf_cache_domain::entry_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 455:0-467:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 459:0-471:1
     Visibility: public -/
 def entry_verdict
   (schema : SchemaFacts) (closure : ClosureObservation)
@@ -309,7 +327,7 @@ def entry_verdict
     ok (EntryVerdict.SchemaFailed SchemaVerdict.InvalidItfHash)
 
 /-- [itf_cache_domain::coverage_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 471:0-492:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 475:0-496:1
     Visibility: public -/
 def coverage_verdict
   (facts : CoverageFacts) (require_full_coverage : Bool) :
@@ -344,7 +362,7 @@ def coverage_verdict
   else ok CoverageVerdict.NotRequired
 
 /-- [itf_cache_domain::manifest_gate_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 495:0-516:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 499:0-520:1
     Visibility: public -/
 def manifest_gate_verdict
   (schema_version : Std.U32) (entry_issue_count : Std.U32)
@@ -375,14 +393,14 @@ def manifest_gate_verdict
   else ok ManifestVerdict.InvalidSchemaVersion
 
 /-- [itf_cache_domain::MUTANT_SEGMENT]
-    Source: 'itf-cache-domain/src/lib.rs', lines 548:0-548:40 -/
+    Source: 'itf-cache-domain/src/lib.rs', lines 552:0-552:40 -/
 @[global_simps, irreducible]
 def MUTANT_SEGMENT : Slice Std.U8 :=
   Array.to_slice
     (Array.make 6#usize [ 109#u8, 117#u8, 116#u8, 97#u8, 110#u8, 116#u8 ])
 
 /-- [itf_cache_domain::INVARIANT_MUTANT_SEGMENT]
-    Source: 'itf-cache-domain/src/lib.rs', lines 549:0-549:60 -/
+    Source: 'itf-cache-domain/src/lib.rs', lines 553:0-553:60 -/
 @[global_simps, irreducible]
 def INVARIANT_MUTANT_SEGMENT : Slice Std.U8 :=
   Array.to_slice
@@ -392,7 +410,7 @@ def INVARIANT_MUTANT_SEGMENT : Slice Std.U8 :=
       ])
 
 /-- [itf_cache_domain::REJECTS_EACH_MUTANT]
-    Source: 'itf-cache-domain/src/lib.rs', lines 550:0-550:60 -/
+    Source: 'itf-cache-domain/src/lib.rs', lines 554:0-554:60 -/
 @[global_simps, irreducible]
 def REJECTS_EACH_MUTANT : Slice Std.U8 :=
   Array.to_slice
@@ -403,7 +421,7 @@ def REJECTS_EACH_MUTANT : Slice Std.U8 :=
       ])
 
 /-- [itf_cache_domain::is_segment_at]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 597:0-603:1 -/
+    Source: 'itf-cache-domain/src/lib.rs', lines 601:0-607:1 -/
 def is_segment_at
   (bytes : Slice Std.U8) («at» : Std.Usize) (word : Slice Std.U8) :
   Result Bool
@@ -421,7 +439,7 @@ def is_segment_at
   else ok false
 
 /-- [itf_cache_domain::marks_mutant_at]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 571:0-579:1 -/
+    Source: 'itf-cache-domain/src/lib.rs', lines 575:0-583:1 -/
 def marks_mutant_at
   (entry_id : Slice Std.U8) («at» : Std.Usize) (segment_start : Bool) :
   Result Bool
@@ -439,7 +457,7 @@ def marks_mutant_at
     else ok false
 
 /-- [itf_cache_domain::is_mutant_entry_bytes]: loop 0:
-    Source: 'itf-cache-domain/src/lib.rs', lines 559:2-567:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 563:2-571:1
     Visibility: public -/
 @[rust_loop]
 def is_mutant_entry_bytes_loop
@@ -460,14 +478,14 @@ def is_mutant_entry_bytes_loop
 partial_fixpoint
 
 /-- [itf_cache_domain::is_mutant_entry_bytes]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 556:0-567:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 560:0-571:1
     Visibility: public -/
 @[reducible]
 def is_mutant_entry_bytes (entry_id : Slice Std.U8) : Result Bool := do
   is_mutant_entry_bytes_loop entry_id true 0#usize
 
 /-- [itf_cache_domain::mutant_generate_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 608:0-631:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 612:0-635:1
     Visibility: public -/
 def mutant_generate_verdict
   (facts : MutantGenerateFacts) : Result MutantGenerateVerdict := do
@@ -515,7 +533,7 @@ def mutant_generate_verdict
       else ok MutantGenerateVerdict.GenerateBaseline
 
 /-- [itf_cache_domain::mutant_divergence_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 635:0-641:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 639:0-645:1
     Visibility: public -/
 def mutant_divergence_verdict
   (facts : MutantDivergenceFacts) : Result MutantDivergenceVerdict := do
@@ -527,7 +545,7 @@ def mutant_divergence_verdict
   else ok MutantDivergenceVerdict.Ok
 
 /-- [itf_cache_domain::mutant_edit_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 645:0-668:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 649:0-672:1
     Visibility: public -/
 def mutant_edit_verdict
   (facts : MutantEditFacts) : Result MutantEditVerdict := do
@@ -554,7 +572,7 @@ def mutant_edit_verdict
       else ok MutantEditVerdict.InvalidTargetPath
 
 /-- [itf_cache_domain::mutant_edit_list_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 671:0-679:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 675:0-683:1
     Visibility: public -/
 def mutant_edit_list_verdict
   (has_edits : Bool) (closure_changed : Bool) :

@@ -443,8 +443,13 @@ pub(crate) fn compute_sha256_hex(bytes: &[u8]) -> String {
 /// Compute deterministic domain-separated SHA-256 over a sorted map of `(repo_rel_path ->
 /// raw_bytes)`.
 pub(crate) fn compute_qnt_closure_hash(files: &BTreeMap<String, Vec<u8>>) -> String {
+  compute_framed_hash(CLOSURE_DOMAIN_TAG, files)
+}
+
+/// Compute the SHA-256 over `tag` and the length-prefixed paths and contents of `files`.
+pub(crate) fn compute_framed_hash(tag: &[u8], files: &BTreeMap<String, Vec<u8>>) -> String {
   let mut hasher = Sha256::new();
-  hasher.update(CLOSURE_DOMAIN_TAG);
+  hasher.update(tag);
   hasher.update((files.len() as u64).to_be_bytes());
   for (path, bytes) in files {
     hasher.update((path.len() as u64).to_be_bytes());

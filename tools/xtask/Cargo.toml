@@ -179,6 +179,8 @@ quint-connect = "=0.1.2"
 spec-kind-domain = { path = "spec-kind-domain" }
 quint-shards-domain = { path = "../quint-shards-domain" }
 serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
 tempfile = "3"
 veil-domain = { path = "veil-domain" }
 wasm-deps-domain = { path = "wasm-deps-domain" }
@@ -188,6 +190,7 @@ xtask-domain = { path = "xtask-domain" }
 selection-scope-domain = { path = "selection-scope-domain" }
 tools-check-domain = { path = "tools-check-domain" }
 wasm32-check-domain = { path = "wasm32-check-domain" }
+zstd = { version = "0.13.3", default-features = false }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = "0.2"
@@ -200,3 +203,11 @@ unused_dependencies = "deny"
 
 [lints]
 workspace = true
+
+# `xtask itf-cache` hashes and compresses over 1 GB of traces, also in the debug build that the
+# gates run. Unoptimized, a snapshot takes minutes (#4084).
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.zstd-sys]
+opt-level = 3

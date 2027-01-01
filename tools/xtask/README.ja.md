@@ -166,6 +166,19 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 ## ITF トレースのキャッシュ
 
 - `xtask itf-cache size-cap [--root <dir>] [--base <git-ref> | --no-base] [--write-lock]`: `itf-cache/traces/` の `.itf.json` のうち、圧縮前の JSON が 1 MiB（1,048,576 バイト）を超え、`docs/verification/itf-cache-size-cap.lock` に `<パス> <最大バイト数>` の行がないものを失敗にする（#4084）。行はトレースの大きさの上限になり、トレースがなくなるか 1 MiB 以内になったら消す。base の commit は `mbt-replay-policy` と同じで、それと比べて行の追加も上限の引き上げも認めない。そのため、一覧を書き換えて通すことはできない。実行のたびに行ごとの `warning[itf-cache-size-cap]` を出し、GitHub Actions では行数を `::warning` の注釈でも示す。トレースを小さくしたら `--write-lock` で一覧を書き直す。規則は `itf-cache-domain::size_cap_verdict` と `ratchet_verdict` で、`tools/lean/tooling/ItfCache/SizeCap.lean` で証明する。`tests/itf_cache_size_cap.rs` は Git のリポジトリで CLI を試験する。
+- `xtask itf-cache fetch [--root <dir>] [--offline] [--endpoint <url>] [--bucket <name>] [--mirror-url <url>] [--shard <K>/<N>]`: マニフェストにあって手元にないトレースを取得する（#4084）。すべてのトレースが手元にあり、SHA-256 がマニフェストと一致すれば、何も送信しない。足りなければ、まず S3 のバケットに問い合わせる。条件は、エンドポイントと認証情報があり、`GET <endpoint>/minio/health/live` が 5 秒以内に応答することである。それでも足りない分はミラーから取る。足りないトレースが 256 個以上なら、blob より先にバケットのスナップショットを試す。どのトレースも `itf_json_hash` と照合してから、1 回の操作でファイルを置き換える。内容が違えば `[HASH_MISMATCH]` のエラーにし、ほかの取得元には問い合わせない。`--shard` はパスの順に `N` 個おきに選ぶ。`replay-pool` のシャードとは対応しない。
+- `xtask itf-cache push [--root <dir>] [--endpoint <url>] [--bucket <name>] [--snapshot] [--snapshot-out <path>]`: バケットにない blob を読み書き用の認証情報で送る。`--snapshot` を付けるとスナップショットも送る。`--snapshot-out` はスナップショットをファイルに書く（リリースの添付ファイルなどに使う）。`--snapshot` がなければ何も送信せず、エンドポイントも認証情報も要らない。マニフェストと異なるトレースは送らない。
+- オブジェクト: `v1/blobs/<itf_json_hash>.itf.json.zst` は 1 つのトレースで、`v1/snapshots/quint-<version>/<manifests_sha256>.tar.zst` は全トレースを `<itf_json_hash>.itf.json` の名前で収める。`<version>` は `package.json` で固定した版で、`<manifests_sha256>` は `itf-cache/manifests/*.json` のパスと内容から計算する。マニフェストが同じなら、スナップショットもバイト単位で同じになる。
+- 通信には `curl` を使う。取得元の順は `itf-cache-domain::source_verdict` で、`tools/lean/tooling/ItfCache/FetchSource.lean` で証明する。`tests/itf_cache_remote.rs` は、署名を毎回検査するローカルのサーバーに対して両方のコマンドを試験する。
+
+| 変数（空は未設定とみなす） | 既定値 |
+|---|---|
+| `ITF_CACHE_S3_ENDPOINT` | なし。`fetch` はバケットを使わず、`push` はエラーになる |
+| `ITF_CACHE_S3_BUCKET` | `fraktor-itf-cache` |
+| `ITF_CACHE_S3_REGION` | `us-east-1` |
+| `ITF_CACHE_S3_ACCESS_KEY_ID`、`ITF_CACHE_S3_SECRET_ACCESS_KEY`（`fetch`） | なし。バケットを使わない |
+| `ITF_CACHE_S3_RW_ACCESS_KEY_ID`、`ITF_CACHE_S3_RW_SECRET_ACCESS_KEY`（`push`） | なし。エラーになる |
+| `ITF_CACHE_MIRROR_URL`（`{quint_version}` と `{manifests_sha256}` は置き換わる） | `https://github.com/fraktor-io/fraktor-rs/releases/download/itf-cache-v1/itf-cache-quint-{quint_version}-{manifests_sha256}.tar.zst` |
 
 ## クラスタの crate の境界
 

@@ -166,6 +166,19 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 ## ITF Trace Cache
 
 - `xtask itf-cache size-cap [--root <dir>] [--base <git-ref> | --no-base] [--write-lock]`: fails on every `.itf.json` under `itf-cache/traces/` above 1 MiB (1,048,576 bytes) of uncompressed JSON that has no row `<path> <max-bytes>` in `docs/verification/itf-cache-size-cap.lock` (#4084). A row goes when its trace is gone or within the cap, and bounds its trace until then. Compared with the base commit, which is the one of `mbt-replay-policy`, no row is new and no ceiling rises, so a pull request cannot edit the lockfile to pass. Every row prints `warning[itf-cache-size-cap]`, and their number is a `::warning` annotation in GitHub Actions. `--write-lock` writes the rows of the current traces after one has become smaller. The rules are `itf-cache-domain::size_cap_verdict` and `ratchet_verdict`, proven in `tools/lean/tooling/ItfCache/SizeCap.lean`; `tests/itf_cache_size_cap.rs` tests the CLI in a Git repository.
+- `xtask itf-cache fetch [--root <dir>] [--offline] [--endpoint <url>] [--bucket <name>] [--mirror-url <url>] [--shard <K>/<N>]`: downloads the traces that the manifests name and the checkout lacks (#4084). It sends nothing when every trace is local with the SHA-256 of its manifest. Otherwise it asks the S3 bucket, if it has an endpoint and credentials and `GET <endpoint>/minio/health/live` answers within 5 seconds, and then the mirror for what is still missing. From 256 missing traces on, it tries the snapshot of the bucket before the blobs. Each trace is checked against `itf_json_hash` before it replaces a file in one step. Other content is the error `[HASH_MISMATCH]`, and no other source is asked then. `--shard` takes every `N`th trace in the order of the paths; it does not follow the shards of `replay-pool`.
+- `xtask itf-cache push [--root <dir>] [--endpoint <url>] [--bucket <name>] [--snapshot] [--snapshot-out <path>]`: uploads the blobs that the bucket does not have, with the read-write credentials, and with `--snapshot` the snapshot as well. `--snapshot-out` writes the snapshot to a file, for example for a release asset; without `--snapshot` it uploads nothing and needs no endpoint and no credentials. A trace that differs from its manifest is never uploaded.
+- Objects: `v1/blobs/<itf_json_hash>.itf.json.zst` is one trace, and `v1/snapshots/quint-<version>/<manifests_sha256>.tar.zst` holds all of them as `<itf_json_hash>.itf.json`. `<version>` is the pin in `package.json`, and `<manifests_sha256>` covers the paths and contents of `itf-cache/manifests/*.json`. Equal manifests give equal archives.
+- Requests go through `curl`. The order of the sources is `itf-cache-domain::source_verdict`, proven in `tools/lean/tooling/ItfCache/FetchSource.lean`; `tests/itf_cache_remote.rs` runs both commands against a local server that checks every signature.
+
+| Variable (empty counts as unset) | Default |
+|---|---|
+| `ITF_CACHE_S3_ENDPOINT` | none: `fetch` skips the bucket, and `push` is an error |
+| `ITF_CACHE_S3_BUCKET` | `fraktor-itf-cache` |
+| `ITF_CACHE_S3_REGION` | `us-east-1` |
+| `ITF_CACHE_S3_ACCESS_KEY_ID`, `ITF_CACHE_S3_SECRET_ACCESS_KEY` (`fetch`) | none, which skips the bucket |
+| `ITF_CACHE_S3_RW_ACCESS_KEY_ID`, `ITF_CACHE_S3_RW_SECRET_ACCESS_KEY` (`push`) | none, which is an error |
+| `ITF_CACHE_MIRROR_URL`, with `{quint_version}` and `{manifests_sha256}` filled in | `https://github.com/fraktor-io/fraktor-rs/releases/download/itf-cache-v1/itf-cache-quint-{quint_version}-{manifests_sha256}.tar.zst` |
 
 ## Cluster Crate Boundary
 
