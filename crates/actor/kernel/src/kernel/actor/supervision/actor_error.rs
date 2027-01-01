@@ -34,6 +34,7 @@ use crate::kernel::{
   execution_host::{catch_unwind, DropBoth},
   quiet_drop::QuietDrop,
   sync::Arc,
+  user_value::UserValue,
 };
 
 #[cfg(test)]
@@ -407,6 +408,18 @@ impl ActorError {
   /// for a panic payload that no system has described.
   pub(crate) fn text(&self) -> Option<String> {
     (!self.is_undescribed_panic()).then(|| self.to_string())
+  }
+
+  /// Returns the text, the type name and the value of this failure, as
+  /// `TaskExecutor::report_failure_with_cause` takes them.
+  ///
+  /// The `Display` of the user may panic, as `getMessage` may throw
+  /// (`AbstractDispatcher.scala:58-64`). That panic goes on. This failure drops meanwhile, and the
+  /// panic of its `Drop` stays inside, because two panics at once end the process (#4148).
+  pub(crate) fn into_parts(self) -> (Option<String>, &'static str, PanicPayload) {
+    let error = UserValue::new(self);
+    let (message, cause_type) = (error.text(), error.cause_type());
+    (message, cause_type, Box::new(error.into_inner()))
   }
 
   /// Returns the Rust type name of the concrete failure value

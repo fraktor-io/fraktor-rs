@@ -54,7 +54,7 @@ pub(super) fn settle_reported<R: IntoCallbackResult<()>>(context: &dyn TaskExecu
 
 fn describe(failure: Result<ActorError, PanicPayload>) -> (Option<String>, &'static str, PanicPayload) {
   match failure {
-    | Ok(error) => (error.text(), error.cause_type(), Box::new(error)),
+    | Ok(error) => error.into_parts(),
     | Err(payload) => {
       let (cause_type, message) = describe_panic_payload(payload.as_ref());
       (message, cause_type, payload)

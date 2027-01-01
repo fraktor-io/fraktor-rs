@@ -19,7 +19,7 @@
 use std::{cell::RefCell, fmt, mem, rc::Rc, result};
 
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
-use quint_connect::{Driver, Result, State, Step};
+use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
 /// The first difference of each trace. `quint-connect` reads the traces in the
@@ -156,6 +156,10 @@ where
   D::State: Clone,
 {
   type State = WatchedState<D::State>;
+
+  fn config() -> Config {
+    <D as Driver>::config()
+  }
 
   fn step(&mut self, step: &Step) -> Result {
     {
