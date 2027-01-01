@@ -23,7 +23,7 @@
 //
 // An actor is the exception to the silence about a drop. Its error is a value that it is done with,
 // and the log hears of every panic in the drop of such a value (2026-12-31, #3907). This is a second
-// event, behind the report. When the panic of a handler leaves the report, the drop stays silent.
+// event, behind the report. No panic of a handler leaves the report of an actor (#4013).
 //
 // Each handler panics once. The report of a refusal at the sender then works, as it does in Pekko
 // for a handler that fails for the first report only.
@@ -121,7 +121,7 @@ module failure_report_drop_rules {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:747-750
   pure def cellCatches(reporter: Reporter, handler: Handler): bool =
-    isActor(reporter) and handler == Subscriber
+    isActor(reporter) and (handler == Subscriber or handler == Sink)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-148
   pure def sendCatches(reporter: Reporter): bool = reporter == RefusedMailbox
@@ -161,9 +161,8 @@ module failure_report_drop_rules {
   // them has panicked (#3986). Besides an actor, every other reporter keeps it inside without a word.
   pure def logsDrop(reporter: Reporter, dropPanics: bool): bool = reporter == EventStream and dropPanics
 
-  // fraktor-added: whether an actor tells the log of the panic in the drop of its error (#3907). The
-  // panic of the sink leaves the actor before.
-  pure def tellsOfDrop(c: Contract): bool = isActor(c.reporter) and c.dropPanics and c.handler != Sink
+  // fraktor-added: whether an actor tells the log of the panic in the drop of its error (#3907).
+  pure def tellsOfDrop(c: Contract): bool = isActor(c.reporter) and c.dropPanics
 
   // fraktor-added: how many events the report brings to the log. A refusal is reported twice, and
   // so is the failure of each of two tasks, unless the panic of a handler ends the reporter before.
@@ -293,7 +292,9 @@ module failure_report_drop_boundary {
   // fraktor-added: the sink of the system gets the event behind the subscribers.
   pure def handedToSink(s: State, handler: Handler): State =
     if (s.raised != NoPanic or not(hasSink(s.reporter))) s
-    else { ...s, sunk: s.sunk + 1, raised: if (handler == Sink) ByHandler else NoPanic }
+    else if (handler == Sink and not(cellCatches(s.reporter, handler)))
+      { ...s, sunk: s.sunk + 1, raised: ByHandler }
+    else { ...s, sunk: s.sunk + 1 }
 
   // fraktor-added: one event goes to the log, where `handler` panics.
   pure def logged(s: State, handler: Handler): State =
@@ -356,6 +357,18 @@ module failure_report_drop_boundary {
     failWith(failure)
   }
 
+  // fraktor-added: any of the failures whose drop panics.
+  action failLoudly: bool = {
+    nondet failure = CASES.filter(c => c.dropPanics).oneOf()
+    failWith(failure)
+  }
+
+  // fraktor-added: any of the failures whose drop does not panic.
+  action failQuietly: bool = {
+    nondet failure = CASES.filter(c => not(c.dropPanics)).oneOf()
+    failWith(failure)
+  }
+
   // fraktor-added: any of the failures that a warning is about, which `failAny` rarely picks.
   action failWarning: bool = {
     nondet failure = CASES.filter(c => c.reporter == PublishedWarning).oneOf()
@@ -394,6 +407,13 @@ module failure_report_drop_boundary {
 
   // fraktor-added: next-state relation of the model.
   action step: bool = any { failAny, report, rest }
+
+  // fraktor-added: the walks of `step` whose failure panics as it drops. The replay takes them and
+  // the quiet ones apart, because the walks for every report do not fit one cached file of 1 MiB.
+  action stepOfLoudDrops: bool = any { failLoudly, report, rest }
+
+  // fraktor-added: the walks of `step` whose failure drops without a panic.
+  action stepOfQuietDrops: bool = any { failQuietly, report, rest }
 
   // fraktor-added: negative control, the panic of the drop meets that of the handler (#3960).
   action mutantPanicsMeet: bool = all {
@@ -539,10 +559,10 @@ module failure_report_drop_boundary {
     .expect(state.raised == NoPanic and state.received == 2 and state.sunk == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-111
-  run restartRaisesPanicOfSinkTest = init
+  run restartKeepsPanicOfSinkTest = init
     .then(failWith({ reporter: RestartedActor, handler: Sink, dropPanics: true }))
     .then(report)
-    .expect(state.raised == ByHandler and state.received == 1 and state.sunk == 1)
+    .expect(state.raised == NoPanic and state.received == 2 and state.sunk == 2)
     .expect(state.dropped == 1 and invariant)
 
   // fraktor-added: an actor logs the panic in the drop of its error (#3907).
@@ -551,6 +571,12 @@ module failure_report_drop_boundary {
     .then(report)
     .expect(state.raised == NoPanic and state.received == 2 and state.sunk == 2)
     .expect(state.dropped == 1 and invariant)
+
+  // fraktor-added: the sink is one more part of the log of the cell (#4013).
+  run cellKeepsPanicOfSinkTest = init
+    .then(failWith({ reporter: StoppedActor, handler: Sink, dropPanics: true }))
+    .then(report)
+    .expect(state.raised == NoPanic and state.received == 2 and state.sunk == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:188-205
   run closeRunsBothTasksTest = init

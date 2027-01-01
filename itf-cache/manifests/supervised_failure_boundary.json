@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "supervised_failure_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/supervised_failure_boundary.qnt",
+      "trace": "itf-cache/traces/supervised_failure_boundary/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x4013",
+      "max_samples": 370,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "c4c3164008615c016618d7e8c57121aba50a0360a65d3ec380cdc8365d527513",
+      "itf_json_hash": "63a6305a9f540266c43579fabd0e5851ef2396fe980dc4febcbde30915863ba3"
+    },
+    "supervised_failure_boundary/mutantStepDropFailsActor": {
+      "spec": "crates/actor/kernel/specs/boundary/supervised_failure_boundary.qnt",
+      "trace": "itf-cache/traces/supervised_failure_boundary/mutantStepDropFailsActor.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepDropFailsActor",
+      "seed": "0x4013",
+      "max_samples": 60,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "c4c3164008615c016618d7e8c57121aba50a0360a65d3ec380cdc8365d527513",
+      "itf_json_hash": "671241c5e2dd92bf1d8cd0409238f86bd4d85ddda28868f4c1d6d42397f3857b"
+    },
+    "supervised_failure_boundary/mutantStepFailureStays": {
+      "spec": "crates/actor/kernel/specs/boundary/supervised_failure_boundary.qnt",
+      "trace": "itf-cache/traces/supervised_failure_boundary/mutantStepFailureStays.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepFailureStays",
+      "seed": "0x4013",
+      "max_samples": 60,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "c4c3164008615c016618d7e8c57121aba50a0360a65d3ec380cdc8365d527513",
+      "itf_json_hash": "22240a3349dd4e3d8fe5a1fb1a6e25cb386bb37da6c3109a21687d0d12f14fa5"
+    },
+    "supervised_failure_boundary/mutantStepKeptDropEndsSystem": {
+      "spec": "crates/actor/kernel/specs/boundary/supervised_failure_boundary.qnt",
+      "trace": "itf-cache/traces/supervised_failure_boundary/mutantStepKeptDropEndsSystem.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepKeptDropEndsSystem",
+      "seed": "0x4013",
+      "max_samples": 60,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "c4c3164008615c016618d7e8c57121aba50a0360a65d3ec380cdc8365d527513",
+      "itf_json_hash": "691448ba86c8314cb1254bbe7b9d781a94da26fa19f9ae470dc1994e201d00e4"
+    },
+    "supervised_failure_boundary/mutantStepPanicsAbort": {
+      "spec": "crates/actor/kernel/specs/boundary/supervised_failure_boundary.qnt",
+      "trace": "itf-cache/traces/supervised_failure_boundary/mutantStepPanicsAbort.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepPanicsAbort",
+      "seed": "0x4013",
+      "max_samples": 60,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "c4c3164008615c016618d7e8c57121aba50a0360a65d3ec380cdc8365d527513",
+      "itf_json_hash": "940f5fecd8935952ae604cb971dd6b0534cfaeaa5d0b388eaca67f79769d5dfd"
+    },
+    "supervised_failure_boundary/mutantStepReturnedDropEndsSystem": {
+      "spec": "crates/actor/kernel/specs/boundary/supervised_failure_boundary.qnt",
+      "trace": "itf-cache/traces/supervised_failure_boundary/mutantStepReturnedDropEndsSystem.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepReturnedDropEndsSystem",
+      "seed": "0x4013",
+      "max_samples": 60,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "c4c3164008615c016618d7e8c57121aba50a0360a65d3ec380cdc8365d527513",
+      "itf_json_hash": "dfecebb84fbb745638f98e29fcaf874c5c41cf306b1256c5cf5661ecc5276856"
+    },
+    "supervised_failure_boundary/mutantStepSinkFailsSupervisor": {
+      "spec": "crates/actor/kernel/specs/boundary/supervised_failure_boundary.qnt",
+      "trace": "itf-cache/traces/supervised_failure_boundary/mutantStepSinkFailsSupervisor.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepSinkFailsSupervisor",
+      "seed": "0x4013",
+      "max_samples": 60,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "c4c3164008615c016618d7e8c57121aba50a0360a65d3ec380cdc8365d527513",
+      "itf_json_hash": "fde0e5abd4f5052a33155c538d7d85d1b5cda14d4b5a4d534f854683c2faa9c9"
+    },
+    "supervised_failure_boundary/mutantStepSinkMissesEvent": {
+      "spec": "crates/actor/kernel/specs/boundary/supervised_failure_boundary.qnt",
+      "trace": "itf-cache/traces/supervised_failure_boundary/mutantStepSinkMissesEvent.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepSinkMissesEvent",
+      "seed": "0x4013",
+      "max_samples": 60,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "c4c3164008615c016618d7e8c57121aba50a0360a65d3ec380cdc8365d527513",
+      "itf_json_hash": "5284df7e77b74ca35ee091d942db4c269de34be2bfd0098d482c5ac58715cafa"
+    },
+    "supervised_failure_boundary/mutantStepThrownDropEndsSystem": {
+      "spec": "crates/actor/kernel/specs/boundary/supervised_failure_boundary.qnt",
+      "trace": "itf-cache/traces/supervised_failure_boundary/mutantStepThrownDropEndsSystem.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepThrownDropEndsSystem",
+      "seed": "0x4013",
+      "max_samples": 60,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "c4c3164008615c016618d7e8c57121aba50a0360a65d3ec380cdc8365d527513",
+      "itf_json_hash": "0541651d05b4f51ab407a680452ec2258fbb275caedf1794fa1003f05c5b513b"
+    }
+  }
+}

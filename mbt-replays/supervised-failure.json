@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/supervised_failure_boundary.qnt",
+  "source": "crates/actor/bundle/tests/supervised_failure_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "supervised-failure-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "supervised_failure_mbt_test",
+  "test": "supervised_failure_matches_quint_spec",
+  "job": "quint",
+  "step": "Supervised failure MBT"
+}
