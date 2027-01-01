@@ -32,7 +32,8 @@ mod tests;
 /// (`event/slf4j/Slf4jLogger.scala:92-158`).
 ///
 /// Every logger and test kit that stands for `Slf4jLogger` reads an event through
-/// this, so that they agree on its name, message, throwable and context.
+/// this, so that they agree on its name, message and throwable. The context is the
+/// one of a classic logger.
 #[derive(Clone, Copy)]
 pub struct Slf4jRecord<'a> {
   event: &'a dyn LogEvent,
