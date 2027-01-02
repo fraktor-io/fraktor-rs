@@ -206,7 +206,7 @@ fn zipfian_accuracy(mut increment: impl FnMut(&str), frequency: impl Fn(&str) ->
 
 // FrequencySketch specification cases.
 
-// "increment counters"
+// FrequencySketch must: increment counters
 #[test]
 fn frequency_sketch_increment_counters() {
   let mut sketch = sketch(FrequencySketchSettings::default());
@@ -222,7 +222,7 @@ fn frequency_sketch_increment_counters() {
   assert_eq!(sketch.size(), 6); // total number of increments
 }
 
-// "increment counters to max value"
+// FrequencySketch must: increment counters to max value
 #[test]
 fn frequency_sketch_increment_counters_to_max_value() {
   // default of 4 bit counters, max value = 15
@@ -234,7 +234,7 @@ fn frequency_sketch_increment_counters_to_max_value() {
   assert_eq!(sketch.size(), 15); // total number of increments
 }
 
-// "reset counters when reset size is reached"
+// FrequencySketch must: reset counters when reset size is reached
 #[test]
 fn frequency_sketch_reset_counters_when_reset_size_is_reached() {
   let mut sketch = sketch(FrequencySketchSettings { reset_multiplier: 10.0, ..Default::default() });
@@ -278,7 +278,7 @@ fn frequency_sketch_reset_counters_when_reset_size_is_reached() {
   assert!(halved(&frequencies3, &frequencies4) >= 999 - 4);
 }
 
-// "compare frequencies for more popular items with reasonable accuracy"
+// FrequencySketch must: compare frequencies for more popular items with reasonable accuracy
 #[test]
 fn frequency_sketch_compare_frequencies_for_more_popular_items_with_reasonable_accuracy() {
   let mut sketch = sketch(FrequencySketchSettings { reset_multiplier: 10.0, ..Default::default() });
@@ -298,7 +298,7 @@ fn frequency_sketch_compare_frequencies_for_more_popular_items_with_reasonable_a
   }
 }
 
-// "compare frequencies for random zipfian distribution with reasonable accuracy"
+// FrequencySketch must: compare frequencies for random zipfian distribution with reasonable accuracy
 #[test]
 fn frequency_sketch_compare_frequencies_for_random_zipfian_distribution_with_reasonable_accuracy() {
   let sketch = RefCell::new(sketch(FrequencySketchSettings::default()));
@@ -307,7 +307,7 @@ fn frequency_sketch_compare_frequencies_for_random_zipfian_distribution_with_rea
   assert!(accuracy > 0.95, "accuracy {accuracy}"); // note: depends on the hash collisions, and random distribution
 }
 
-// "allow counter size to be configured as 2 bits"
+// FrequencySketch must: allow counter size to be configured as 2 bits
 #[test]
 fn frequency_sketch_allow_counter_size_to_be_configured_as_2_bits() {
   let mut sketch = sketch(FrequencySketchSettings { counter_bits: 2, reset_multiplier: 1.0, ..Default::default() });
@@ -340,7 +340,7 @@ fn frequency_sketch_allow_counter_size_to_be_configured_as_2_bits() {
   assert!(sketch.size() <= 100 / 2);
 }
 
-// "allow counter size to be configured as 8 bits"
+// FrequencySketch must: allow counter size to be configured as 8 bits
 #[test]
 fn frequency_sketch_allow_counter_size_to_be_configured_as_8_bits() {
   let mut sketch = sketch(FrequencySketchSettings { counter_bits: 8, ..Default::default() });
@@ -373,7 +373,7 @@ fn frequency_sketch_allow_counter_size_to_be_configured_as_8_bits() {
   assert!(sketch.size() <= 1000 / 2);
 }
 
-// "allow counter size to be configured as 16 bits"
+// FrequencySketch must: allow counter size to be configured as 16 bits
 #[test]
 fn frequency_sketch_allow_counter_size_to_be_configured_as_16_bits() {
   let mut sketch = sketch(FrequencySketchSettings { counter_bits: 16, reset_multiplier: 1000.0, ..Default::default() });
@@ -406,7 +406,7 @@ fn frequency_sketch_allow_counter_size_to_be_configured_as_16_bits() {
   assert!(sketch.size() <= 100_000 / 2);
 }
 
-// "allow counter size to be configured as 32 bits"
+// FrequencySketch must: allow counter size to be configured as 32 bits
 #[test]
 fn frequency_sketch_allow_counter_size_to_be_configured_as_32_bits() {
   let mut sketch = sketch(FrequencySketchSettings { counter_bits: 32, ..Default::default() });
@@ -434,7 +434,7 @@ fn frequency_sketch_allow_counter_size_to_be_configured_as_32_bits() {
   assert!(sketch.size() <= 1000 / 2);
 }
 
-// "allow counter size to be configured as 64 bits"
+// FrequencySketch must: allow counter size to be configured as 64 bits
 #[test]
 fn frequency_sketch_allow_counter_size_to_be_configured_as_64_bits() {
   let mut sketch = sketch(FrequencySketchSettings { counter_bits: 64, ..Default::default() });
@@ -462,7 +462,7 @@ fn frequency_sketch_allow_counter_size_to_be_configured_as_64_bits() {
   assert!(sketch.size() <= 1000 / 2);
 }
 
-// "allow depth to be configured"
+// FrequencySketch must: allow depth to be configured
 #[test]
 fn frequency_sketch_allow_depth_to_be_configured() {
   // different depths uses different number of hash functions
@@ -478,7 +478,7 @@ fn frequency_sketch_allow_depth_to_be_configured() {
   assert_eq!(sketch.frequency("bar"), 2);
 }
 
-// "reject capacity that would cause width to overflow Int"
+// FrequencySketch must: reject capacity that would cause width to overflow Int
 #[test]
 fn frequency_sketch_reject_capacity_that_would_cause_width_to_overflow_int() {
   // capacity > 536,870,912 with default widthMultiplier=4: ceilingPowerOfTwo gives 2^30=1073741824, times 4 overflows
@@ -488,7 +488,7 @@ fn frequency_sketch_reject_capacity_that_would_cause_width_to_overflow_int() {
   );
 }
 
-// "reject capacity that would cause width to overflow Int with custom widthMultiplier"
+// FrequencySketch must: reject capacity that would cause width to overflow Int with custom widthMultiplier
 #[test]
 fn frequency_sketch_reject_capacity_that_would_cause_width_to_overflow_int_with_custom_width_multiplier() {
   assert_eq!(
@@ -500,7 +500,7 @@ fn frequency_sketch_reject_capacity_that_would_cause_width_to_overflow_int_with_
 
 // FastFrequencySketch specification cases.
 
-// "increment counters"
+// FastFrequencySketch must: increment counters
 #[test]
 fn fast_frequency_sketch_increment_counters() {
   let mut sketch = fast_sketch(FastFrequencySketchSettings::default());
@@ -516,7 +516,7 @@ fn fast_frequency_sketch_increment_counters() {
   assert_eq!(sketch.size(), 6); // total number of increments
 }
 
-// "increment counters to max value"
+// FastFrequencySketch must: increment counters to max value
 #[test]
 fn fast_frequency_sketch_increment_counters_to_max_value() {
   let mut sketch = fast_sketch(FastFrequencySketchSettings::default());
@@ -527,7 +527,7 @@ fn fast_frequency_sketch_increment_counters_to_max_value() {
   assert_eq!(sketch.size(), 15); // total number of increments
 }
 
-// "reset counters when reset size is reached"
+// FastFrequencySketch must: reset counters when reset size is reached
 #[test]
 fn fast_frequency_sketch_reset_counters_when_reset_size_is_reached() {
   let mut sketch = fast_sketch(FastFrequencySketchSettings { reset_multiplier: 10.0, ..Default::default() });
@@ -571,7 +571,7 @@ fn fast_frequency_sketch_reset_counters_when_reset_size_is_reached() {
   assert!(halved(&frequencies3, &frequencies4) >= 999 - 4);
 }
 
-// "compare frequencies for more popular items with reasonable accuracy"
+// FastFrequencySketch must: compare frequencies for more popular items with reasonable accuracy
 #[test]
 fn fast_frequency_sketch_compare_frequencies_for_more_popular_items_with_reasonable_accuracy() {
   let mut sketch = fast_sketch(FastFrequencySketchSettings { reset_multiplier: 10.0, ..Default::default() });
@@ -591,7 +591,7 @@ fn fast_frequency_sketch_compare_frequencies_for_more_popular_items_with_reasona
   }
 }
 
-// "compare frequencies for random zipfian distribution with reasonable accuracy"
+// FastFrequencySketch must: compare frequencies for random zipfian distribution with reasonable accuracy
 #[test]
 fn fast_frequency_sketch_compare_frequencies_for_random_zipfian_distribution_with_reasonable_accuracy() {
   let sketch = RefCell::new(fast_sketch(FastFrequencySketchSettings::default()));
@@ -600,7 +600,7 @@ fn fast_frequency_sketch_compare_frequencies_for_random_zipfian_distribution_wit
   assert!(accuracy > 0.95, "accuracy {accuracy}"); // note: depends on the hash collisions, and random distribution
 }
 
-// "reject capacity that would cause width to overflow Int"
+// FastFrequencySketch must: reject capacity that would cause width to overflow Int
 #[test]
 fn fast_frequency_sketch_reject_capacity_that_would_cause_width_to_overflow_int() {
   // capacity > 536,870,912 with default widthMultiplier=4: ceilingPowerOfTwo gives 2^30=1073741824, times 4 overflows
@@ -610,7 +610,7 @@ fn fast_frequency_sketch_reject_capacity_that_would_cause_width_to_overflow_int(
   );
 }
 
-// "reject capacity that would cause width to overflow Int with custom widthMultiplier"
+// FastFrequencySketch must: reject capacity that would cause width to overflow Int with custom widthMultiplier
 #[test]
 fn fast_frequency_sketch_reject_capacity_that_would_cause_width_to_overflow_int_with_custom_width_multiplier() {
   assert_eq!(
