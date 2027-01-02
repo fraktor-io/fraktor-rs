@@ -190,6 +190,9 @@ GitHub Actions のキャッシュ上限はリポジトリあたり 10 GiB です
 **共有 `sccache` の試行**:
 `ci.yml` の `check-lints`・`check-lints-build`・`kernel-no-std`・`no-std-reentry` は、セルフホストランナーと同じ LAN にある S3 バケットを使う `sccache` を通してコンパイルします（`.github/actions/sccache-s3`）。このアクションがキャッシュを有効にするのは、セルフホストランナー上で、2 つの `SCCACHE_S3_*` シークレットと `sccache` のバイナリがあり、エンドポイントが応答し、サーバーが起動したときだけです。それ以外（フォークの PR、GitHub ホストランナー、エンドポイントに届かない場合）は、通知を出して `RUSTC_WRAPPER` を設定せず、これまでどおりビルドします。認証情報が渡るのはサーバーを起動するステップだけです。`main-pr-ci.yml` は 2 つのシークレットを名前で指定して渡します。有効なときは `sccache --show-stats` をログとサマリーに出します。`sccache` は `clippy-driver` をキャッシュしないため、`cargo clippy` で速くなるのは依存クレートだけです。`xtask check-workflows` が、この試行を 4 つのジョブに限定します。
 
+**キャッシュからの ITF トレースの取得（#4112）**:
+`ci.yml` の `check-tests-workspace`・`merge-group-tests`・`itf-mbt`・`kernel-no-std` は、最初のテストの前に `.github/actions/itf-cache-fetch` を呼びます。その中の `xtask itf-cache fetch` は、手元のトレースのハッシュを確かめ、checkout にないものだけをダウンロードします。トレースが Git にある間はすべて手元で見つかるため、通信しません。足りないトレースは S3 互換のバケットから取得します。バケットが応答しないときと、フォークの PR のようにシークレットがないときは、プレリリース `itf-cache-v1` から取得します。どこにもないトレースがあれば、ジョブは失敗します。`main-pr-ci.yml` は、アドレスと 2 つの読み取り専用の鍵を名前で指定して渡します（`ITF_CACHE_S3_ENDPOINT`・`ITF_CACHE_S3_ACCESS_KEY_ID`・`ITF_CACHE_S3_SECRET_ACCESS_KEY`）。アクションは、シークレットを持つステップより前に `xtask` をビルドし、取得の前にアドレスとホスト名だけの形をマスクします。`itf-cache-verify` はこれまでどおりコミット済みのトレースを検証し、取得はしません。`xtask check-workflows` が、アクションと呼び出し元とシークレットを固定し、`ci.yml` と `main-pr-ci.yml` にバケットの書き込み用の鍵があれば拒否します。
+
 セルフホストランナーでは、`lean-verify.yml` の `Lean proofs` ジョブはまずランナーのホストが読み取り専用で `/opt/lean-layer1/<key>` に置く Lean Layer 1 を探します。キー（アーキテクチャ、Aeneas の固定値、`lean-toolchain` と `lake-manifest.json` から作る）と中身のダイジェストがどちらも一致したときだけそれを使い、そうでなければこれまでどおり Layer 1 のキャッシュを復元します（#1336）。
 
 `lean-verify.yml` の `Lean proofs` ジョブは `LEAN_NUM_THREADS` を cgroup の CPU 割り当ての整数部に合わせ、割り当てがなければ設定しません（#1336）。
@@ -275,7 +278,7 @@ Quint Net は、失敗したジョブと理由ごとに 1 件の Issue を作り
 | `Lean Clean Kernel Check` | Not reported | キャッシュなしの週次監査。壊れた証明は `Lean Verify` が先に知らせる。#2235 で承認された範囲に入っていない。 |
 | `Per-crate isolated check` | Not reported | フィーチャー統合の夜間監査。#2235 で承認された範囲に入っていないので、Actions の画面で確認する。 |
 | `Quint Net` | Not reported | 自分の失敗は報告できない。`sweep` は毎回、実行と Issue を読み直す。 |
-| `ITF cache publish` | Not reported | トレースが Git にある間は、公開したトレースを読むチェックがない（#4112）。取得するジョブができたら報告の対象にする。 |
+| `ITF cache publish` | Not reported | トレースを取得するジョブは、Git にあるトレースをすべて手元で見つけ、何もダウンロードしない（#4112）。トレースを Git から外したら報告の対象にする。 |
 
 ほかのワークフローは、Pull Request かリリースのタグのため、または人や別のワークフローが起動したときだけ動き、結果はその場所に出ます。`main` で自動的に動くワークフローが、報告の対象にもこの表にも無ければ、`quint_net_test.rs` が失敗します。
 
