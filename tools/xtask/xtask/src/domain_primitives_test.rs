@@ -59,3 +59,41 @@ fn resolves_tools_crate_from_nearest_cargo_toml_and_errors_when_unresolvable() {
   let err = rust_declares_type(dir.path(), "tools/orphan/src/foo.rs", "orphan::foo::Foo", &empty).unwrap_err();
   assert!(err.contains("no Cargo.toml found"), "{err}");
 }
+
+/// The expected values are those of `fnmatch.fnmatchcase`, with which `scripts/lean_verify_ci.py`
+/// selects the targets.
+#[test]
+fn a_glob_matches_what_fnmatchcase_matches() {
+  let cases: [(&str, &[&str], &[&str]); 22] = [
+    ("[a-z]", &["m", "a", "z"], &["M", "-", ""]),
+    ("[!0-9]", &["a"], &["5", "", "ab"]),
+    ("[abc]x", &["bx"], &["dx", "x"]),
+    ("[]a]", &["]", "a"], &["[]a]", "b"]),
+    ("[!]a]", &["b"], &["]", "a"]),
+    ("[a-]", &["a", "-"], &["b"]),
+    ("[-a]", &["-", "a"], &["b"]),
+    ("[!-a]", &["b"], &["-", "a"]),
+    ("[a-c-e]", &["b", "-", "e"], &["d"]),
+    ("[z-a]", &[], &["z", "a", "-"]),
+    ("[^a]", &["^", "a"], &["b"]),
+    ("[a*?]", &["*", "?"], &["b"]),
+    ("a[b", &["a[b"], &["ab"]),
+    ("[", &["["], &["a"]),
+    ("[]", &["[]"], &["a"]),
+    ("[!]", &["[!]"], &["a"]),
+    ("[a-z", &["[a-z"], &["m"]),
+    ("[*", &["[", "[ab"], &["a"]),
+    ("Foo[0-9]*.lean", &["Foo1.lean", "Foo12/Proofs.lean"], &["FooA.lean"]),
+    ("*[0-9].lean", &["a1b2.lean"], &["a1b.lean"]),
+    ("?[!/]*", &["ab"], &["a/b", "a"]),
+    ("*a", &["*ba"], &["*b"]),
+  ];
+  for (pattern, matching, other) in cases {
+    for text in matching {
+      assert!(lean_targets::glob_matches(pattern, text), "{pattern} matches {text:?}");
+    }
+    for text in other {
+      assert!(!lean_targets::glob_matches(pattern, text), "{pattern} does not match {text:?}");
+    }
+  }
+}
