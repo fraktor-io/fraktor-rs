@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::{
   },
   event::EventClass,
   message::Message,
-  serialization::{SerializationErrorKind, SerializationExtension},
+  serialization::{SerializationError, SerializationErrorKind, SerializationExtension},
 };
 use fraktor_remote_kernel::kernel::serialization::remote_deployment::{
   DaemonMsgCreate, DaemonMsgCreateSerializer, RemoteDeploymentAllowList, RemoteDeploymentError,
@@ -58,6 +58,17 @@ fn assert_created(node: &mut Node, class_name: &str) {
   let args: Vec<_> = read.props().args().iter().map(Message::downcast_ref::<MarkerArg>).collect();
   assert_eq!(args, [Some(&MarkerArg(String::from("payload")))]);
   assert_eq!((read.path(), read.supervisor()), ("foo", sent.supervisor()));
+}
+
+/// The text of `NotAllowedClassRemoteDeploymentAttemptException` (`RemoteDaemon.scala:318-322`), which has
+/// the class itself, and so `class` before its name.
+fn assert_not_allowed(error: &SerializationError) {
+  assert_eq!(error.kind(), SerializationErrorKind::Other);
+  let text = format!(
+    "Attempted to deploy Actor class: [class {NOT_ALLOWED_ACTOR}], which is not allowed, allowed classes: \
+     [{ALLOWED_CANONICAL}]"
+  );
+  assert!(error.to_string().contains(&text), "{error}");
 }
 
 /// Lines 93-109.
@@ -110,8 +121,7 @@ fn daemon_msg_create_for_a_class_that_is_not_listed_is_refused() {
   let mut node = enabled();
   let sent = create(&mut node, NOT_ALLOWED_ACTOR);
   let error = node.read(&node.write(&sent)).err().expect("the class is not listed");
-  assert_eq!(error.kind(), SerializationErrorKind::Other);
-  assert!(error.to_string().contains("NotAllowedActor"), "{error}");
+  assert_not_allowed(&error);
 }
 
 /// Lines 147-155.
@@ -119,7 +129,8 @@ fn daemon_msg_create_for_a_class_that_is_not_listed_is_refused() {
 fn daemon_msg_create_of_a_refused_class_leaves_the_arguments_unread() {
   let mut node = enabled();
   let sent = create(&mut node, NOT_ALLOWED_ACTOR);
-  assert!(node.read(&node.write(&sent)).is_err());
+  let error = node.read(&node.write(&sent)).err().expect("the class is not listed");
+  assert_not_allowed(&error);
   assert_eq!(node.reads(), 0);
 }
 

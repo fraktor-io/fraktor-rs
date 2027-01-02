@@ -290,7 +290,7 @@ impl DaemonHost {
   fn refusal(line: &str) -> Option<Outcome> {
     if line.starts_with("debug: does not accept deployments (untrusted) for [") {
       Some(Outcome::RefusedUntrusted)
-    } else if line.contains("is not white-listed! Target path: [") {
+    } else if line.contains(&format!("but class [class {OTHER_CLASS}] is not white-listed! Target path: [")) {
       Some(Outcome::RefusedClass)
     } else if line.starts_with("debug: remote path does not match path from message [") {
       Some(Outcome::RefusedPath)

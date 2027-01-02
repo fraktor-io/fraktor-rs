@@ -74,7 +74,11 @@ impl Display for RemoteDeploymentError {
         write!(formatter, "No actor factory is registered for class [{class_name}]")
       },
       | Self::NotAllowed { class_name, allowed_class_names } => {
-        write!(formatter, "Attempted to deploy Actor class: [{class_name}], which is not allowed, allowed classes: [")?;
+        // Pekko interpolates the `Class`, not its name (`RemoteDaemon.scala:321`), which prints `class <name>`.
+        write!(
+          formatter,
+          "Attempted to deploy Actor class: [class {class_name}], which is not allowed, allowed classes: ["
+        )?;
         for (index, allowed) in allowed_class_names.iter().enumerate() {
           write!(formatter, "{}{allowed}", if index == 0 { "" } else { ", " })?;
         }
