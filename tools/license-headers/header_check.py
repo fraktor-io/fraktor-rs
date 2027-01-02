@@ -17,7 +17,8 @@ from header_core import (
     valid_expression,
 )
 from origin_decisions import MANIFEST_COLUMNS, apply_decisions, manifest_errors, read_manifest
-from original_apache import is_self_authored_row, original_apache, read_evidence
+from origin_verdict import row_reserves
+from original_apache import original_apache, read_evidence
 
 HINT_APPLY = (
     "Hint: run `python3 tools/license-headers/license_headers.py --apply --kind pekko --source <upstream-path> <path>` "
@@ -116,8 +117,7 @@ def _check_crates_files(crates_rs, ext_map, manifest_by_path, decided, read_file
         try:
             text = read_file(rel)
             if rel in evidence:
-                row = manifest_by_path.get(rel)
-                if rel in ext_map or (row is not None and not is_self_authored_row(row)):
+                if rel in ext_map or row_reserves(manifest_by_path.get(rel)):
                     raise HeaderError("origin-conflict", "existing attribution takes precedence")
                 if original_apache(text, evidence[rel]) != text:
                     raise HeaderError("missing-spdx", "missing original Apache-2.0 line")

@@ -12,6 +12,8 @@ fn affected_paths() {
     ("crates/a/src/deep/new file.rs", "public-api license hygiene aislop"),
     ("crates/a/specs/model.qnt", "public-api python hygiene"),
     ("tools/license-headers/header_check.py", "python license aislop"),
+    ("tools/xtask/check-domain/src/license_origin.rs", "public-api python license hygiene aislop"),
+    ("tools/xtask/xtask/src/license_origin.rs", "public-api python license hygiene aislop"),
     ("docs/design/issue-206-known-exceptions.md", "ledger license"),
     ("ledger/nodes.yaml", "ledger"),
     ("docs/baseline/v2.0.0-port-targets.tsv", "ledger"),

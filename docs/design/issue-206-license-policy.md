@@ -404,10 +404,17 @@ reports `original-header-lost` when a change removes it or puts a Pekko header i
 
 #### Lightbend notices: evidence and ASF-only upstream files (#4168)
 
-- **No Lightbend notice without evidence.** `--apply --kind pekko` without `--source` refuses a file
-  whose text, or ported module root, does not name Pekko (`origin-unproven`). The changed-origin gate
+- **No Lightbend notice without explicit evidence.** Three things count: text in the file that names
+  Pekko, a row for the file in `ledger/nodes.yaml`, and a module root with a port marker or a `Mirrors`
+  line. Words such as `upstream`, `the original` or `corresponding to`, and a file or type with the name of an upstream
+  one, are guesses and do not count. `--apply --kind pekko` without `--source` refuses a file without
+  such evidence (`origin-unproven`); it does not read the ledger. The changed-origin gate
   reports `unproven-notice` when a change adds a Lightbend notice to such a file. It does not look at
-  files that had the notice in the base commit.
+  files that had the notice in the base commit. A guess still keeps an existing notice, as the rules
+  above and below say.
+- **Spelling.** A line that names Lightbend or Typesafe counts as a Lightbend notice, whatever its case,
+  punctuation, copyright sign or years. A line that names another holder too is never removed.
+  `Copyright EPFL and Lightbend, Inc.` is the notice of the Scala library, a third party for Pekko.
 - **ASF-only upstream files.** Some upstream files carry the ASF notice alone. `--apply --kind pekko
   --source <upstream-path>` replaces a Lightbend notice by theirs. The tool and the gate allow this only
   when the body names its upstream files by path or by `org.apache.pekko` name, none of them carries a Lightbend copyright in the pinned
@@ -420,6 +427,9 @@ reports `original-header-lost` when a change removes it or puts a Pekko header i
   and `表示のハッシュ` of that row in the same change.
 - Both replacements read `ledger/nodes.yaml` and the Pekko checkout: run the tool with
   `uv run --with pyyaml` and `--pekko <checkout>`.
+- **Where the rules live.** The Python scripts collect the facts, and `xtask license-origin` gives the
+  verdict. Its rules are `check_domain::license_origin`, proven in `tools/lean/tooling/LicenseOrigin.lean`.
+  Without a verdict the scripts fail; they have no rules of their own to fall back to.
 
 When regenerating the origin manifest, the classifier validates the evidence ledger as policy data.
 Its upstream comparisons do not create a source attribution row.

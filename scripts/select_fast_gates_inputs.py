@@ -53,9 +53,11 @@ GATE_INPUTS = {
     ),
     "python": (
         "ledger/tools/*",
+        "tools/xtask/check-domain/src/license_origin.rs",
         "tools/xtask/check-domain/src/proof_part.rs",
         "tools/xtask/ledger-scala-cases-domain/*",
         "tools/xtask/xtask/src/ledger_scala_cases.rs",
+        "tools/xtask/xtask/src/license_origin.rs",
         "tools/xtask/xtask/src/main.rs",
         "tools/xtask/xtask/Cargo.toml",
         "tools/xtask/Cargo.lock",
@@ -195,7 +197,15 @@ GATE_INPUTS = {
         "tools/xtask/Cargo.lock",
         "tools/xtask/xtask/tests/ledger_scala_cases_corpus.rs",
     ),
-    "license": ("crates/*.rs", "tools/license-headers/*", "docs/design/issue-206-*", "scripts/baseline_renames.py"),
+    "license": (
+        "crates/*.rs",
+        "tools/license-headers/*",
+        "docs/design/issue-206-*",
+        "scripts/baseline_renames.py",
+        # The verdicts of xtask that the two checks ask for (#4168).
+        "tools/xtask/check-domain/src/license_origin.rs",
+        "tools/xtask/xtask/src/license_origin.rs",
+    ),
     "hygiene": (
         "Cargo.toml",
         "tools/xtask/Cargo.lock",

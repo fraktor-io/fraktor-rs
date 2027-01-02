@@ -13,8 +13,9 @@ PR が同じ一覧を書き換えて毎回食い違う（#1416）。そこで、
   また、本文が指す原典のどれにも Lightbend の表示が無ければ、その原典の ASF だけの表示へ直してよい（#4168）。
   base の版は、base での path とモジュールの根、base の台帳（ledger/nodes.yaml）と一覧で判定する。同じ変更で
   台帳や一覧の行を消しても、替えても、base の根拠は残る。原典を名指ししないファイルは、根の原典も見る。
-- Lightbend の表示を新しく付けたファイル：本文か、移植元が確かなモジュールの根に Pekko の根拠があること
-  （unproven-notice、#4168）。base から Lightbend の表示があったファイルは見ない。
+- Lightbend の表示を新しく付けたファイル：本文が Pekko を名指しするか、台帳に行があるか、移植元が確かな
+  モジュールの根があること（unproven-notice、#4168）。「upstream」などの語や、原典と同じ名前だけでは足りない。
+  base から Lightbend の表示があったファイルは見ない。
 - 自作のファイル：base にあったプロジェクトのヘッダー（IDEO PLUS LLC / The Fraktor Project Authors）を
   消したり、原典の表示へ替えたりしない（original-header-lost、#3532）。
 - 新しいファイル：分類スクリプトが Pekko 由来と判定し、第三者の表示を求めるなら、ヘッダーに
@@ -27,7 +28,8 @@ PR が同じ一覧を書き換えて毎回食い違う（#1416）。そこで、
   ディレクトリを移したファイル（`Cargo.toml` の `[package].name` とクレート内相対パスが同じもの、
   #2184）の行は、path だけを新しい path に書き換えてよい（他の列はそのまま）。
 
-帰属の判定の規則は分類スクリプト（案 B の引き継ぎ）と同じものを使う。上に書いたもののほかに例外の仕組みは無い。
+根拠は分類スクリプト（案 B の引き継ぎ）と同じ規則で集め、Lightbend の表示を付けてよいか・直してよいかは
+`xtask license-origin` が判定する（origin_verdict.py）。上に書いたもののほかに例外の仕組みは無い。
 落ちたら直すか、表示を替える正当な理由があるならレビュー担当経由でオーナーに上げて決めてもらう。
 
 使い方（リポジトリのルートで）:
@@ -52,8 +54,8 @@ from baseline_renames import crate_move_map, moved_crate_source, pure_renames  #
 from header_check import _check_c6  # noqa: E402
 from header_core import EXTERNAL_EXPRESSIONS, SPDX_APACHE, HeaderError, header_notice_lines, parse_header  # noqa: E402
 from origin_decisions import DECISIONS_DEFAULT, load_decisions  # noqa: E402
-from original_apache import has_project_header, is_self_authored_row, original_apache, read_evidence  # noqa: E402
-from provenance import Provenance, carries_lightbend  # noqa: E402
+from original_apache import has_project_header, original_apache, read_evidence  # noqa: E402
+from provenance import Provenance  # noqa: E402
 from source_tree import MANIFEST, Tree, Version, manifest_rows  # noqa: E402
 
 ZERO_SHA = "0" * 40
@@ -188,11 +190,9 @@ def lost_notice_errors(repo, base, changes, provenance):
             reason = ""
             both = [Version(pred, shown, base_tree), provenance.working(new, current)]
             if is_reviewed_original(current, evidence.get(new)):
-                row = base_tree.manifest.get(pred)
-                reserved = row is not None and not is_self_authored_row(row)
-                if not reserved and provenance.may_leave_pekko(both, before):
+                if provenance.may_leave_pekko(both, before):
                     continue
-            elif after and carries_lightbend(before) and not carries_lightbend(after):
+            else:
                 refusal = provenance.lightbend_refusal(both, before, after)
                 if refusal is None:
                     continue
@@ -203,13 +203,16 @@ def lost_notice_errors(repo, base, changes, provenance):
 
 def unproven_notice_errors(repo, base, changes, provenance):
     """base に無かった Lightbend の表示を、Pekko の根拠の無いファイルへ付けていないか（#4168）。"""
-    return [
-        f"unproven-notice {new}: Pekko の根拠が無いファイルに Lightbend の表示を付けた"
-        for new, current, versions in base_versions(repo, base, changes)
-        if carries_lightbend(notice_lines(current))
-        and not any(carries_lightbend(notice_lines(shown)) for _pred, shown in versions)
-        and not provenance.is_derived(provenance.working(new, current))
-    ]
+    errors = []
+    for new, current, versions in base_versions(repo, base, changes):
+        after = notice_lines(current)
+        shown = [notice_lines(text) or () for _pred, text in versions]
+        if not after or after in shown:
+            continue
+        verdict = provenance.gain_verdict(provenance.working(new, current), after, sum(shown, ()))
+        if verdict != "accepted":
+            errors.append(f"unproven-notice {new}: Pekko の根拠が無いファイルに Lightbend の表示を付けた")
+    return errors
 
 
 def added_row_errors(repo, base):

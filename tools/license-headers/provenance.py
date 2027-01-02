@@ -1,42 +1,39 @@
-"""Which Pekko evidence a Rust file has, and which notice changes that evidence allows (#4168).
+"""Which Pekko evidence a Rust file has (#4168).
 
 `license_headers.py` asks before it replaces a header, and `check_changed_origins.py` asks the same
 questions about the files that a change touches. Only the gate asks for evidence in the body when an
 author names a Lightbend upstream file with `--source`.
+
+This module collects the facts. Which notice changes they allow is decided by
+`check_domain::license_origin`, which `origin_verdict.py` asks.
 """
 
-import re
 from contextlib import ExitStack
 from pathlib import Path
 
 from header_core import DEFAULT_PEKKO_NOTICE_LINES, strip_header_for_scan
-from notice_render import render_pekko_notice_lines
-from origin_evidence import classify, evidence_path
-from origin_pekko import COPYRIGHT, LIGHTBEND_NOTICE, PekkoIndex, source_files, third_party_evidence
+from notice_render import leading_blocks, render_pekko_notice_lines
+from origin_evidence import classify, evidence_path, pekko_mentioned
+from origin_pekko import PekkoIndex, source_files, third_party_evidence
+from origin_verdict import COPYRIGHT_LINE, ask, line_facts, names_lightbend, row_fact
 from source_tree import LEDGER, Tree, Version
 
 DERIVED = "Pekko 由来"
 # A file without evidence of its own inherits only from a module root that was ported for certain.
 INHERITED_KINDS = frozenset({"移植マーカー", "Ported from", "Port of", "Mirrors"})
-# Any Lightbend or Typesafe copyright in an upstream file, in whatever wording.
-UPSTREAM_LIGHTBEND = re.compile(r"Copyright[^\n]*(?:Lightbend|Typesafe)")
+EQUAL_NAME_KINDS = frozenset({"原典同名", "原典同名（型名）", "原典同名（型名・大文字小文字を区別しない）"})
 ASF_NOTICE = "Licensed to the Apache Software Foundation (ASF)"
 NO_INDEX = PekkoIndex(paths=frozenset(), stems={}, types={}, folded={}, notices={})
 
 
-def carries_lightbend(notice):
-    return any(LIGHTBEND_NOTICE.search(line) for line in notice or ())
-
-
-def only_lightbend_copyrights(notice):
-    """Whether Lightbend is the one copyright holder that the notice names."""
-    return carries_lightbend(notice) and all(LIGHTBEND_NOTICE.search(line) for line in notice if COPYRIGHT.search(line))
-
-
-def drops_only_lightbend(before, after):
-    """Whether `after` keeps each line of `before` except the Lightbend line and the ASF text that Pekko puts above it."""
-    kept = set(after) | set(DEFAULT_PEKKO_NOTICE_LINES)
-    return all(line in kept or LIGHTBEND_NOTICE.search(line) for line in before)
+REFUSALS = {
+    "no-lightbend-before": "the file has another notice, and only a wrong Lightbend one is replaced",
+    "no-asf-notice": "the new notice is none, or one under a Lightbend copyright of other years",
+    "other-notice-lost": "the change drops a notice other than the Lightbend one",
+    "lightbend-source": "the upstream file {source} is not under the ASF notice alone",
+    "no-named-source": "the file names no upstream file; cite the path of its source",
+    "other-source": "the notice is not the one of the upstream file that the file names",
+}
 
 
 def module_root(rel):
@@ -44,18 +41,32 @@ def module_root(rel):
     return None if rel.endswith("_test.rs") else str(Path(rel).parent) + ".rs"
 
 
-def has_text_evidence(repo, rel, text):
-    """Whether the words of the file, or of its module root, name Pekko. Needs no upstream checkout.
+def evidence_fact(rel, body, ledger, pekko):
+    """The strongest evidence of the file itself, as `check_domain::license_origin::Evidence` names it.
 
-    Accepts less than `Provenance.is_derived`, which also compares names with the upstream tree.
+    `classify` reports the first kind that it finds, and that may be a generic word of a file that also
+    names Pekko or has a row in the ledger. So both are looked up here.
     """
-    if classify(rel, strip_header_for_scan(text), "crates", {}, NO_INDEX)[0] == DERIVED:
-        return True
-    root = module_root(rel)
-    if root is None or not (repo / root).is_file():
-        return False
-    body = strip_header_for_scan((repo / root).read_text(encoding="utf-8", errors="replace"))
-    return classify(root, body, "crates", {}, NO_INDEX)[1] in INHERITED_KINDS
+    verdict, kind, *_rest = classify(rel, body, "crates", ledger, pekko)
+    if kind in INHERITED_KINDS:
+        return "port-marker"
+    if rel in ledger:
+        return "ledger"
+    if pekko_mentioned(body):
+        return "names-pekko"
+    if verdict != DERIVED:
+        return "nothing"
+    return "equal-name" if kind in EQUAL_NAME_KINDS else "generic-words"
+
+
+def origin_fact(version, ledger, pekko):
+    """The evidence of a version, and of the module root that its tree has."""
+    root = module_root(version.rel)
+    root_text = None if root is None else version.tree.read(root)
+    own = evidence_fact(version.rel, strip_header_for_scan(version.text), ledger, pekko)
+    if root_text is None:
+        return {"own": own, "root": "nothing"}
+    return {"own": own, "root": evidence_fact(root, strip_header_for_scan(root_text), ledger, pekko)}
 
 
 class Provenance:
@@ -151,8 +162,27 @@ class Provenance:
         return (self._open().tree / source).read_text(encoding="utf-8", errors="replace")
 
     def _is_asf_only(self, source):
+        """Whether the upstream file has the ASF notice, and no copyright of Lightbend in any spelling."""
         text = self._upstream(source)
-        return ASF_NOTICE in text and not UPSTREAM_LIGHTBEND.search(text)
+        signed = [line for line in text.splitlines() if COPYRIGHT_LINE.search(line.casefold())]
+        return ASF_NOTICE in text and not any(map(names_lightbend, [*signed, *leading_blocks(text)]))
+
+    def _origin(self, version):
+        return origin_fact(version, version.tree.ledger, self._open())
+
+    def gain_verdict(self, version, now, before):
+        """Whether the file may have the notice `now`, when `before` has the lines of its predecessors."""
+        facts = {"now": line_facts(now), "before": line_facts(before)}
+        verdict = ask("gain", **facts, origin=None)
+        return ask("gain", **facts, origin=self._origin(version)) if verdict == "read-origin" else verdict
+
+    def default_notice_verdict(self, version, before):
+        """Whether the tool may give the file the default notice. Needs no upstream checkout and no ledger.
+
+        So it finds no equal names, and a file that only the ledger ties to Pekko needs `--source`.
+        """
+        facts = {"now": line_facts(DEFAULT_PEKKO_NOTICE_LINES), "before": line_facts(before)}
+        return ask("gain", **facts, origin=origin_fact(version, {}, NO_INDEX))
 
     def lightbend_refusal(self, versions, before, after):
         """Why the notice `before` may not lose its Lightbend line and become `after`, or None if it may.
@@ -164,24 +194,35 @@ class Provenance:
         A guess from an equal name can only refuse: every ASF-only file has the same notice, so nothing
         else would show that the guess is wrong.
         """
-        if not drops_only_lightbend(before, after):
-            return "the change drops a notice other than the Lightbend one"
-        for version in versions:
-            for source in self._possible_sources(version):
-                if not self._is_asf_only(source):
-                    return f"the upstream file {source} is not under the ASF notice alone"
-        sources = self._named_sources(versions[-1])
-        if not sources:
-            return "the file names no upstream file; cite the path of its source"
-        rendered = [render_pekko_notice_lines(names, (), self._upstream, None) for names in [sources, *zip(sources)]]
-        return None if after in rendered else "the notice is not the one of the upstream file that the file names"
+        facts = {"before": line_facts(before, after), "now": line_facts(after)}
+        verdict, source = ask("swap", **facts, sources=None), None
+        if verdict == "read-sources":
+            possible = [path for version in versions for path in self._possible_sources(version)]
+            source = next((path for path in possible if not self._is_asf_only(path)), None)
+            named = self._named_sources(versions[-1])
+            notices = [
+                render_pekko_notice_lines(names, (), self._upstream, None) for names in [named, *zip(named)] if names
+            ]
+            read = {"lightbend": source is not None, "named": bool(named), "rendered": after in notices}
+            verdict = ask("swap", **facts, sources=read)
+        return None if verdict == "accepted" else REFUSALS[verdict].format(source=source)
 
     def may_leave_pekko(self, versions, before):
         """Whether a reviewed original may lose the notice `before` (#3532, and #4168 for other years).
 
-        Each version brings the module root and the ledger of its own tree, so that evidence of the base
-        commit stays when the same change removes it there.
+        `versions` are the one of the base commit, if there is one, and the current one. Each brings the
+        module root, ledger and frozen manifest of its own tree, so that evidence of the base commit stays
+        when the same change removes it there.
         """
-        if before == DEFAULT_PEKKO_NOTICE_LINES:
-            return True
-        return only_lightbend_copyrights(before) and not any(self.is_derived(version) for version in versions)
+        *base, now = versions
+        first = versions[0]
+        facts = {
+            "row": row_fact(first.tree.manifest.get(first.rel)),
+            "default_notice": before == DEFAULT_PEKKO_NOTICE_LINES,
+            "before": line_facts(before),
+        }
+        verdict = ask("original", **facts, versions=None)
+        if verdict == "read-origin":
+            read = {"base": self._origin(base[0]) if base else None, "now": self._origin(now)}
+            verdict = ask("original", **facts, versions=read)
+        return verdict == "accepted"

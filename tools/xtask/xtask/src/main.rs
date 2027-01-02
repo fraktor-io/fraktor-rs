@@ -32,6 +32,7 @@ mod lean_layout;
 mod lean_lint;
 mod lean_lock;
 mod ledger_scala_cases;
+mod license_origin;
 mod light_check;
 mod matrix_plan;
 mod mbt_fidelity;
@@ -209,6 +210,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     | "mbt-fidelity" => Some(mbt_fidelity::execute(args).map_err(|e| eprintln!("{e}")).ok()),
     | "mbt-manifest" => Some(mbt_manifest::execute(args).map_err(|e| eprintln!("{e}")).ok()),
     | "mbt-negative" => Some(mbt_negative::execute(args).map_err(|e| eprintln!("{e}")).ok()),
+    | "license-origin" => Some(exit_on_err(license_origin::execute(rest))),
     | "mbt-proof-part" => Some(exit_on_err(mbt_proof_part::execute(rest))),
     | "mbt-replay-policy" => Some(exit_on_err(mbt_replay_policy::execute(rest))),
     | "mbt-trace-evidence" => Some(mbt_trace_evidence::execute(rest).map_err(|e| eprintln!("{e}")).ok()),

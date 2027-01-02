@@ -191,6 +191,10 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 - `xtask mbt-proof-part`: `proof_part_of` を持つ仕様を、`scripts/check_mbt_gate.py` のために判定します（#3212）。標準入力から仕様ごとの事実を並べた JSON 配列を読み、仕様ごとに 1 つの JSON オブジェクトを出力します。中身は `exempt`、`findings`、独自の状態を持ち込む import の位置です。事実の形式が正しくなければ終了コード 1 で終わります。規則は `check-domain::proof_part` にあり、`tools/lean/tooling/ProofPart.lean` で証明しています。条件は設計書の[第 4.3 節](../../docs/design/mbt-definition-and-gate.ja.md)にあります。
 
+## ライセンス表示の出どころ
+
+- `xtask license-origin < question.json`: Rust のファイルが原典の表示を新しく付けてよいか、失ってよいか、残すべきかを、`tools/license-headers` のために判定します（#4168）。標準入力から、質問 1 つとその事実を JSON オブジェクトで読み、判定を JSON の文字列で出力します。質問は `row`、`gain`、`original`、`swap` の 4 つです。まだ読んでいない事実は `null` にできます。その事実で判定が決まるときは `read-origin` か `read-sources` を返します。事実の形式が正しくなければ終了コード 1 で終わります。規則は `check-domain::license_origin` にあり、`tools/lean/tooling/LicenseOrigin.lean` で証明しています。条件は[ライセンスの方針](../../docs/design/issue-206-license-policy.ja.md)にあります。
+
 ## 製品コードの衛生
 
 - `xtask src-hygiene [--root DIR]`: `cargo metadata --no-deps --offline` から `crates/` 配下の全ワークスペース製品クレートを解決し、`crates/` 配下に未登録の `Cargo.toml` がある場合や検査対象ファイルが 0 件のクレートがある場合はフェイルクローズで終了します。非テスト `src/` に対する `review-comment`・`let-underscore`・`allow-dead-or-unused`・`cfg-attr-allow-dead-or-unused` と、kernel テストを含む kernel ファイルに対する `kernel-names-adaptor` を検査します（#279, #931, #2184）。`scripts/check_fast_gates.sh` の `hygiene` ゲートで実行されます。

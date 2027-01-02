@@ -1,0 +1,15 @@
+-- SPDX-License-Identifier: Apache-2.0
+import LicenseOrigin
+
+#print axioms check_domain.license_origin.gain_accepted_iff
+#print axioms check_domain.license_origin.gain_read_iff
+#print axioms check_domain.license_origin.gain_unproven_iff
+#print axioms check_domain.license_origin.guess_gains_nothing
+#print axioms check_domain.license_origin.row_reserves_iff
+#print axioms check_domain.license_origin.reserved_iff
+#print axioms check_domain.license_origin.original_accepted_iff
+#print axioms check_domain.license_origin.original_read_iff
+#print axioms check_domain.license_origin.base_evidence_stays
+#print axioms check_domain.license_origin.swap_accepted_iff
+#print axioms check_domain.license_origin.swap_read_iff
+#print axioms check_domain.license_origin.shared_line_stays

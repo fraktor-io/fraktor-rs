@@ -191,6 +191,10 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 
 - `xtask mbt-proof-part`: judges the specs with `proof_part_of` for `scripts/check_mbt_gate.py` (#3212). It reads a JSON array with the facts of each spec from standard input and prints one JSON object for each: `exempt`, the `findings`, and the positions of the imports that bring state of their own. It exits 1 on malformed facts. The rules are `check-domain::proof_part`, proven in `tools/lean/tooling/ProofPart.lean`. The conditions are in [Section 4.3](../../docs/design/mbt-definition-and-gate.md) of the design.
 
+## License Origins
+
+- `xtask license-origin < question.json`: decides for `tools/license-headers` whether a Rust file may gain, lose, or keep an upstream notice (#4168). It reads one question with its facts as a JSON object from standard input and prints the verdict as a JSON string. The questions are `row`, `gain`, `original`, and `swap`. The caller may leave facts that it has not read yet as `null`; the verdict then is `read-origin` or `read-sources` if they decide. It exits 1 on malformed facts. The rules are `check-domain::license_origin`, proven in `tools/lean/tooling/LicenseOrigin.lean`. The conditions are in [the license policy](../../docs/design/issue-206-license-policy.md).
+
 ## Production Code Hygiene
 
 - `xtask src-hygiene [--root DIR]`: resolves every workspace product crate under `crates/` from `cargo metadata --no-deps --offline`, fails closed if any `Cargo.toml` under `crates/` is not a workspace member or if any product crate yields zero checked files, and checks non-test `src/` files for `review-comment`, `let-underscore`, `allow-dead-or-unused`, and `cfg-attr-allow-dead-or-unused`, plus `kernel-names-adaptor` across kernel files including kernel tests (#279, #931, #2184). `scripts/check_fast_gates.sh` runs it in the `hygiene` gate.

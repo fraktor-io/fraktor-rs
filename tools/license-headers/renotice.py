@@ -10,10 +10,9 @@ from header_core import (
     remove_header,
 )
 from original_apache import original_apache
-from provenance import carries_lightbend, has_text_evidence
 
 UNPROVEN = (
-    "nothing in the file ties it to Pekko, so it gets no Lightbend notice. Original code: add a row to "
+    "nothing in the file says that Pekko is its source, so it gets no Lightbend notice. Original code: add a row to "
     "docs/design/original-apache.tsv and use --kind original-apache. A port: name its upstream file with --source"
 )
 
@@ -35,12 +34,7 @@ def renoticed_text(provenance, rel, text, notice_lines):
     before = header_notice_lines(parsed)
     if parsed.state != "APACHE" or before == notice_lines:
         return text
-    if not carries_lightbend(before):
-        refusal = "the file has another notice, and only a wrong Lightbend one is replaced"
-    elif carries_lightbend(notice_lines):
-        refusal = "--source names an upstream file under a Lightbend copyright of other years"
-    else:
-        refusal = provenance.lightbend_refusal([provenance.working(rel, text)], before, notice_lines)
+    refusal = provenance.lightbend_refusal([provenance.working(rel, text)], before, notice_lines)
     if refusal:
         raise HeaderError("notice-conflict", refusal)
     return remove_header(text)[0]
@@ -50,8 +44,10 @@ def pekko_text(provenance, rel, text, notice_lines, allowed):
     if notice_lines is not None:
         text = renoticed_text(provenance, rel, text, notice_lines)
     new_text = apply_header(text, "pekko", notice_lines=notice_lines, allowed_external=allowed)
-    if notice_lines is None and new_text != text and not has_text_evidence(provenance.repo, rel, text):
-        raise HeaderError("origin-unproven", UNPROVEN)
+    if notice_lines is None and new_text != text:
+        before = header_notice_lines(parse_header(text, allowed_external=allowed))
+        if provenance.default_notice_verdict(provenance.working(rel, text), before) != "accepted":
+            raise HeaderError("origin-unproven", UNPROVEN)
     return new_text
 
 
