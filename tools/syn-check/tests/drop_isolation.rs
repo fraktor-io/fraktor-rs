@@ -18,8 +18,12 @@ const KIT_ROW: &str = "testkit-assertion-drop crates/demo-testkit/bundle/src/inb
 const STAGE: &str = "crates/demo/kernel/src/stage.rs";
 const STAGE_ROW: &str = "drop-isolated-local crates/demo/kernel/src/stage.rs";
 
-/// The issue of each `drop-isolated-local` row, whatever its crate group is.
-const LOCAL_BURN_DOWN: &str = "#4157";
+const OPERATOR: &str = "crates/stream/kernel/src/kernel/operators/stage.rs";
+const PAIR: &str = "crates/demo/kernel/src/pair.rs";
+
+/// The rules whose rows name one issue, whatever the crate group is.
+const ONE_ISSUE: [&str; 3] = ["drop-isolated-local", "drop-isolated-functions", "drop-isolated-unwind"];
+const BURN_DOWN: &str = "#4157";
 
 struct Sandbox(PathBuf);
 
@@ -69,11 +73,22 @@ impl Sandbox {
     self
   }
 
+  /// Gives the candidate a file with this text.
+  fn text(self, path: &str, text: &str) -> Self {
+    let path = self.0.join("candidate").join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+    self
+  }
+
   fn run(&self, args: &[&str], github: Option<&str>) -> process::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_syn-check"));
     command
       .current_dir(self.0.join("candidate"))
-      .args(["--rules", "drop-isolated-field,testkit-assertion-drop,drop-isolated-local"])
+      .args([
+        "--rules",
+        "drop-isolated-field,testkit-assertion-drop,drop-isolated-local,drop-isolated-functions,drop-isolated-unwind",
+      ])
       .args(args);
     command.env_remove("GITHUB_ACTIONS");
     if let Some(value) = github {
@@ -308,6 +323,48 @@ fn the_rows_of_the_local_rule_follow_the_same_ratchet() {
   );
 }
 
+/// The row of a comparison whose caller has the catcher does not cover the same file without that catcher (#4178).
+#[test]
+fn a_row_does_not_hide_a_caller_that_loses_its_catcher() {
+  let with_catcher = "impl<K: PartialEq> Stage<K> {\n  fn is_new(&self, key: &K) -> bool { *key != self.current }\n  fn on_push(&self) { StreamError::catching(|| self.is_new(&key)); }\n}\n";
+  let without_catcher = with_catcher.replace("StreamError::catching(|| self.is_new(&key))", "self.is_new(&key)");
+  let lock = format!("drop-isolated-local {OPERATOR} 1 #4157\n");
+  let judged = |text: &str| Sandbox::new(Some(&lock), Some(&lock)).text(OPERATOR, text).judged();
+  let compares = "`!=` of `is_new` is not written inside a catcher, and the `PartialEq` of the user can panic";
+  let calls = "`is_new` of `on_push` is not called inside a catcher, and the `PartialEq` of the user in it can panic";
+  let covered = vec![format!("{OPERATOR}: {compares} (tracked in #4157)")];
+  assert_eq!(judged(with_catcher), (Some(0), vec![], covered, String::new()));
+  let note = "(2 findings, the lock has 1)";
+  let growth = vec![format!("{OPERATOR}: {compares} {note}"), format!("{OPERATOR}: {calls} {note}")];
+  assert_eq!(judged(&without_catcher), (Some(1), growth, vec![], String::new()));
+}
+
+/// The rows of `drop-isolated-functions` and `drop-isolated-unwind` stand behind the others.
+#[test]
+fn the_rows_of_the_side_by_side_and_the_unwind_rule_follow_the_same_ratchet() {
+  let functions = "struct Pair {\n  f: Box<dyn Fn()>,\n  g: Box<dyn Fn()>,\n}\n";
+  let unwinds = "fn run(f: impl FnOnce(), g: impl FnOnce()) {\n  resume_unwind(failure);\n}\n";
+  for (rule, two) in [("drop-isolated-functions", functions), ("drop-isolated-unwind", unwinds)] {
+    let row = |count: u32| format!("{rule} {PAIR} {count} {BURN_DOWN}\n");
+    let judged = |base: &str, candidate: &str, text: &str| {
+      let (code, errors, warnings, _) = Sandbox::new(Some(base), Some(candidate)).text(PAIR, text).judged();
+      (code, errors.len(), warnings.len(), errors.into_iter().find(|error| error.starts_with(LOCK)))
+    };
+    let at_lock = |problem: &str| Some(format!("{LOCK}: row `{PAIR} {problem}"));
+    assert_eq!(judged(&row(2), &row(2), two), (Some(0), 0, 2, None), "{rule}: clean");
+    assert_eq!(judged("# header\n", "# header\n", two), (Some(1), 2, 1, None), "{rule}: overflow");
+    assert_eq!(judged(&row(1), &row(1), two), (Some(1), 2, 0, None), "{rule}: growth");
+    let stale = at_lock("2` has no finding left");
+    assert_eq!(judged(&row(2), &row(2), "struct Pair;\n"), (Some(1), 1, 0, stale), "{rule}: stale");
+    let raised = at_lock("2` is above the 1 of the base lock");
+    assert_eq!(judged(&row(1), &row(2), two), (Some(1), 1, 2, raised), "{rule}: raised");
+    let annotated = Sandbox::new(Some(&row(2)), Some(&row(2))).text(PAIR, two);
+    let args = ["--cohesion-base-lock", "../base/tools/syn-check/cohesion.lock", "crates"];
+    let annotation = format!("::warning title={rule}::{LOCK}: 2 findings are left\n");
+    assert_eq!(String::from_utf8(annotated.run(&args, Some("true")).stderr).unwrap(), annotation);
+  }
+}
+
 #[test]
 fn a_malformed_row_stops_the_run() {
   for bad in [
@@ -350,8 +407,8 @@ fn each_row_names_the_burn_down_issue_of_its_crate_group() {
   for own in OWN_LOCK.lines().filter(|line| !line.starts_with('#')) {
     let fields: Vec<&str> = own.split(' ').collect();
     let group = Path::new(fields[1]).iter().nth(1).unwrap().to_str().unwrap();
-    if fields[0] == "drop-isolated-local" {
-      assert_eq!(fields[3], LOCAL_BURN_DOWN, "{own}");
+    if ONE_ISSUE.contains(&fields[0]) {
+      assert_eq!(fields[3], BURN_DOWN, "{own}");
       continue;
     }
     let issue = match group.split('-').next().unwrap() {

@@ -29,7 +29,7 @@ fn findings(path: &str, source: &str) -> Vec<(usize, String)> {
   report.violations.into_iter().map(|found| (found.position.line, found.message)).collect()
 }
 
-/// The findings in `source` as `<name> <operation>`, and as the operator alone for a comparison.
+/// The findings in `source` as `<name> <operation>`, and as `<operator or callee> in <function>` for a comparison.
 fn named(path: &str, source: &str) -> Vec<String> {
   let short = |message: &str| {
     let quoted: Vec<&str> = message.split('`').skip(1).step_by(2).collect();
@@ -192,16 +192,40 @@ impl<T: Send + 'static, K: PartialEq + Send + 'static> InHandler for GroupedAdja
   }
 }
 "#;
-  assert_eq!(named(OPERATOR, before), ["!= in starts_new_group"]);
+  assert_eq!(named(OPERATOR, before), ["!= in starts_new_group", "starts_new_group in on_push"]);
   let after = before
     .replace("-> bool", "-> Result<bool, StreamError>")
     .replace("current != key ||", "StreamError::catching(|| current != key)? ||")
     .replace("self.starts_new_group(&key, cost) {", "self.starts_new_group(&key, cost)? {");
   assert_eq!(named(OPERATOR, &after), NOTHING);
-  // #4152 catches the panic around the call. The rule reads no callers, so its comparison stays a finding.
+  // #4152 catches the panic around the call. That ends the finding at the call, and the comparison stays one.
   let around_the_call = before
     .replace("self.starts_new_group(&key, cost) {", "StreamError::catching(|| self.starts_new_group(&key, cost))? {");
   assert_eq!(named(OPERATOR, &around_the_call), ["!= in starts_new_group"]);
+  // Without that catcher the call is a finding again, so the two forms never look the same.
+  let without_the_catcher = around_the_call
+    .replace("StreamError::catching(|| self.starts_new_group(&key, cost))? {", "self.starts_new_group(&key, cost) {");
+  assert_eq!(named(OPERATOR, &without_the_catcher), ["!= in starts_new_group", "starts_new_group in on_push"]);
+}
+
+#[test]
+fn a_call_counts_when_the_function_of_the_same_file_compares_outside_a_catcher() {
+  let call = |callee: &str, body: &str| {
+    named(OPERATOR, &format!("{callee}\nimpl<K: PartialEq> Stage<K> {{ fn run(&self) {{ {body}; }} }}\n"))
+  };
+  let compares = "fn is_new<K: PartialEq>(a: &K, b: &K) -> bool { a != b }";
+  for body in ["is_new(a, b)", "self.is_new(a)", "Self::is_new(a, b)", "debug_assert!(is_new(a, b))"] {
+    assert_eq!(call(compares, body), ["!= in is_new", "is_new in run"], "{body}");
+  }
+  for body in ["StreamError::catching(|| is_new(a, b))", "catch_unwind(|| self.is_new(a))", "other(a, b)", "f(is_new)"]
+  {
+    assert_eq!(call(compares, body), ["!= in is_new"], "{body}");
+  }
+  let catches = "fn is_new<K: PartialEq>(a: &K, b: &K) -> bool { StreamError::catching(|| a != b) }";
+  let plain = "fn is_new(a: u64, b: u64) -> bool { a != b }";
+  for callee in [catches, plain, ""] {
+    assert_eq!(call(callee, "is_new(a, b)"), NOTHING, "{callee}");
+  }
 }
 
 #[test]

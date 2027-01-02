@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The functions of a file and the parameters that own a value of the user, for the drop isolation rules.
+use syn::{
+  Block, File, FnArg, GenericParam, Generics, Ident, ImplItem, ItemFn, ItemImpl, ItemTrait, Pat, PatType, Signature,
+  Token, TraitItem, Type, TypeParamBound, WherePredicate,
+  punctuated::Punctuated,
+  visit::{self, Visit},
+};
+
+use crate::rules::drop_isolated_field::{TypeParams, bound_names, type_arguments};
+
+/// Traits whose `impl Trait` is code of the user, or hands out values of the user.
+const CODE: [&str; 4] = ["Fn", "FnMut", "FnOnce", "Future"];
+const ITERATORS: [&str; 2] = ["IntoIterator", "Iterator"];
+
+/// The traits of a function of the user.
+pub(super) const FUNCTIONS: [&str; 3] = ["Fn", "FnMut", "FnOnce"];
+
+/// A type parameter with one of these bounds is a plain value: it has no `Drop`, or stands for a text or a number.
+const PLAIN_BOUNDS: [&str; 4] = ["Copy", "Into", "AsRef", "TryInto"];
+
+/// One function with a body.
+pub(super) struct Function<'a> {
+  /// The generics of the function and of the block around it.
+  generics: Vec<&'a Generics>,
+  pub(super) sig: &'a Signature,
+  pub(super) block: &'a Block,
+}
+
+impl<'a> Function<'a> {
+  /// Calls `check` with each function in `file` that has a body.
+  pub(super) fn each(file: &'a File, check: impl FnMut(&Function<'a>)) {
+    Functions { check }.visit_file(file);
+  }
+
+  /// Whether a type parameter in scope has one of `bounds`.
+  pub(super) fn has_param_bounded_by(&self, bounds: &[&str]) -> bool {
+    let mut params = self.generics.iter().flat_map(|generics| generics.type_params());
+    params.any(|param| self.is_bounded(&param.ident, bounds))
+  }
+
+  /// The type parameters in scope that may stand for a value of the user.
+  pub(super) fn scope(&self) -> TypeParams<'a> {
+    TypeParams::of(self.generics.iter().copied()).without(|name| self.is_bounded(name, &PLAIN_BOUNDS))
+  }
+
+  /// The parameters whose written type owns a user value outside a guard.
+  pub(super) fn user_params(&self) -> impl Iterator<Item = &'a PatType> {
+    let scope = self.scope();
+    self.sig.inputs.iter().filter_map(move |input| by_value(input, &scope))
+  }
+
+  /// Whether the written type of `param` is a function of the user, or `impl` of one.
+  pub(super) fn is_function(&self, param: &PatType) -> bool {
+    match &*param.ty {
+      | Type::ImplTrait(ty) => names_function(&ty.bounds),
+      | Type::Path(ty) => ty.path.get_ident().is_some_and(|name| self.is_bounded(name, &FUNCTIONS)),
+      | _ => false,
+    }
+  }
+
+  fn is_bounded(&self, name: &Ident, bounds: &[&str]) -> bool {
+    self.generics.iter().any(|generics| is_bounded(generics, name, bounds))
+  }
+}
+
+/// The name of a parameter, or `_` for another pattern.
+pub(super) fn param_name(param: &PatType) -> String {
+  match &*param.pat {
+    | Pat::Ident(pat) => pat.ident.to_string(),
+    | _ => "_".to_string(),
+  }
+}
+
+pub(super) fn names_function(bounds: &Punctuated<TypeParamBound, Token![+]>) -> bool {
+  bound_names(bounds).any(|bound| FUNCTIONS.iter().any(|function| bound.ident == function))
+}
+
+/// Whether the type parameter `name` has one of `bounds`, behind the parameter or in the `where` clause.
+pub(super) fn is_bounded(generics: &Generics, name: &Ident, bounds: &[&str]) -> bool {
+  let names_one = |written: &Punctuated<TypeParamBound, Token![+]>| {
+    bound_names(written).any(|bound| bounds.iter().any(|known| bound.ident == known))
+  };
+  generics
+    .params
+    .iter()
+    .any(|param| matches!(param, GenericParam::Type(ty) if ty.ident == *name && names_one(&ty.bounds)))
+    || generics.where_clause.iter().flat_map(|clause| &clause.predicates).any(|predicate| match predicate {
+      | WherePredicate::Type(predicate) => {
+        matches!(&predicate.bounded_ty, Type::Path(ty) if ty.path.is_ident(name)) && names_one(&predicate.bounds)
+      },
+      | _ => false,
+    })
+}
+
+fn by_value<'a>(input: &'a FnArg, scope: &TypeParams<'_>) -> Option<&'a PatType> {
+  let FnArg::Typed(param) = input else { return None };
+  let owns = match &*param.ty {
+    | Type::ImplTrait(ty) => bound_names(&ty.bounds).any(|bound| {
+      CODE.iter().any(|code| bound.ident == code)
+        || ITERATORS.iter().any(|iterator| bound.ident == iterator)
+          && type_arguments(bound).into_iter().any(|item| scope.holds_payload(item))
+    }),
+    | ty => scope.holds_payload(ty),
+  };
+  owns.then_some(param)
+}
+
+struct Functions<F> {
+  check: F,
+}
+
+impl<'ast, F: FnMut(&Function<'ast>)> Visit<'ast> for Functions<F> {
+  fn visit_item_fn(&mut self, item: &'ast ItemFn) {
+    (self.check)(&Function { generics: vec![&item.sig.generics], sig: &item.sig, block: &item.block });
+    visit::visit_item_fn(self, item);
+  }
+
+  fn visit_item_impl(&mut self, item: &'ast ItemImpl) {
+    for function in &item.items {
+      if let ImplItem::Fn(function) = function {
+        let generics = vec![&item.generics, &function.sig.generics];
+        (self.check)(&Function { generics, sig: &function.sig, block: &function.block });
+      }
+    }
+    visit::visit_item_impl(self, item);
+  }
+
+  fn visit_item_trait(&mut self, item: &'ast ItemTrait) {
+    for function in &item.items {
+      if let TraitItem::Fn(function) = function
+        && let Some(block) = &function.default
+      {
+        (self.check)(&Function { generics: vec![&item.generics, &function.sig.generics], sig: &function.sig, block });
+      }
+    }
+    visit::visit_item_trait(self, item);
+  }
+}

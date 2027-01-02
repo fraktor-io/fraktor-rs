@@ -1,0 +1,94 @@
+//! Each marked line has one finding for each name.
+
+type Notify = Arc<dyn Fn(u64) + Send + Sync>;
+
+// Two functions
+struct Boxed {
+  first: Box<dyn Fn(u64) + Send>, //~ first
+  second: Box<dyn FnOnce() + Send>, //~ second
+}
+
+struct Shared {
+  first: Arc<dyn Fn(u64) + Send + Sync>, //~ first
+  limit: usize,
+  second: Option<Arc<Mutex<dyn FnMut() + Send>>>, //~ second
+}
+
+struct Aliased {
+  first: Notify, //~ first
+  second: Option<Notify>, //~ second
+}
+
+struct Bounded<F: Fn(u64), G>
+where
+  G: FnMut(),
+{
+  first: F, //~ first
+  second: G, //~ second
+}
+
+/// The bound is written at the `impl` only.
+struct BoundedLater<P, Q> {
+  first: P, //~ first
+  second: Q, //~ second
+}
+
+impl<P: Fn(u64), Q: Fn()> BoundedLater<P, Q> {}
+
+// A function next to another user value
+struct WithValue<T> {
+  on_message: Arc<dyn Fn(&T) + Send + Sync>, //~ on_message
+  initial: T, //~ initial
+}
+
+struct WithMessage {
+  matcher: CompletionMatcher, //~ matcher
+  reply: Message, //~ reply
+}
+
+struct Tuple(Box<dyn Fn()>, Box<dyn Any + Send>); //~ 0 1
+
+enum Step<T> {
+  Idle,
+  Run { action: Box<dyn FnOnce() -> T>, failure: ActorError }, //~ action failure
+}
+
+// One guard is not enough for three values
+struct OneGuard<T> {
+  first: UserValue<Box<dyn Fn(&T)>>,
+  second: Box<dyn Fn(&T)>, //~ second
+  value: T, //~ value
+}
+
+// What one `move` closure takes
+fn two_functions(tell: impl Fn(u64), fail: impl Fn(u64)) -> impl Fn(u64) {
+  move |value| if value > 0 { tell(value) } else { fail(value) } //~ tell fail
+}
+
+fn a_function_and_a_value<T: Clone>(done: T, fail: Box<dyn Fn(u64) -> T>) -> impl Fn(Option<u64>) -> T {
+  wrap(move |signal| match signal { //~ done fail
+    | Some(error) => fail(error),
+    | None => done.clone(),
+  })
+}
+
+fn bounded<F, T>(f: F, value: T)
+where
+  F: FnOnce(T),
+{
+  spawn(move || f(value)); //~ f value
+}
+
+fn in_a_macro<T>(f: impl Fn(&T), value: T) -> impl Fn() {
+  move || select!(ready => f(&value)) //~ f value
+}
+
+/// The inner closure takes them out of the outer one.
+fn nested(f: impl Fn(), g: impl Fn()) {
+  spawn(move || { //~ f g
+    spawn(move || {
+      f();
+      g();
+    })
+  });
+}

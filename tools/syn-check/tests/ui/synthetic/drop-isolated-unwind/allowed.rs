@@ -1,0 +1,65 @@
+//! Nothing here is a finding.
+
+impl<T: Clone, K, N: Copy> Stage<T, K, N> {
+  // Guarded first
+  fn guarded_clone(value: &T, f: impl FnOnce(T)) {
+    let f = UserValue::new(f);
+    let copy = value.clone();
+    (f.into_inner())(copy);
+  }
+
+  fn guarded_rethrow(f: impl FnMut() -> T, kept: K) -> T {
+    let (mut f, kept) = (UserValue::new(f), DropOneByOne(Some(kept)));
+    catch_unwind(AssertUnwindSafe(|| f.call())).unwrap_or_else(|failure| resume_unwind(failure))
+  }
+
+  fn guarded_send(message: Message, sender: ActorRef) {
+    let message = UserValue::new(message);
+    recipient.catch_send(&mailbox, || self.queue(message.into_inner(), sender));
+  }
+
+  fn guarded_before_the_call(body: impl FnOnce() -> T) -> T {
+    let body = UserValue::new(body);
+    assert!(self.is_open());
+    DropOneByOne(Some((body.into_inner())())).take()
+  }
+
+  /// `drop-isolated-local` reports this one.
+  fn asserts_without_a_guard(f: impl FnOnce()) {
+    assert!(self.is_open());
+    f();
+  }
+
+  // No user value is taken
+  fn takes_none(&self, value: &T, id: u64, limit: N) -> T {
+    resume_if(self.is_failed(), || resume_unwind(failure));
+    value.clone()
+  }
+
+  // What is thrown again is no longer held
+  fn hands_over(payload: PanicPayload) -> ! {
+    resume_unwind(payload)
+  }
+
+  // The `Clone` of a handle runs no code of the user
+  fn clones_a_handle(message: Message, kept: K) {
+    self.send(message.clone());
+    self.sender.clone();
+    self.keep(kept);
+  }
+
+  fn clones_a_number(limit: N, kept: K) {
+    self.limit(limit.clone());
+    self.keep(kept);
+  }
+
+  // A catcher that does not throw again
+  fn catches(f: impl FnOnce()) {
+    catch_unwind(AssertUnwindSafe(f));
+  }
+
+  fn copies_itself(config: Config, kept: K) {
+    config.copy();
+    self.keep(kept);
+  }
+}

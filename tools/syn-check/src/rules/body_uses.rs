@@ -22,6 +22,17 @@ const ASSERTIONS: [&str; 4] = ["panic", "assert", "assert_eq", "assert_ne"];
 const TEXT_METHODS: [&str; 2] = ["text", "to_string"];
 const TEXT_MACROS: [&str; 4] = ["format", "format_args", "write", "writeln"];
 
+/// Where the first use of a name is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FirstUse {
+  /// Outside the argument of a guard.
+  Open,
+  /// Inside the argument of a guard.
+  Guarded,
+  /// Inside the argument of a guard, as the function of a call. The guard gets the result, and not the function.
+  CalledInGuard,
+}
+
 /// What the tokens of a function body say, read from top to bottom.
 #[derive(Default)]
 pub(super) struct Body {
@@ -35,8 +46,8 @@ pub(super) struct Body {
   pub(super) shown: Vec<(String, String)>,
   /// How many arguments of a guard are around the current expression.
   guards: usize,
-  /// Each plain name that is used, and whether its first use is inside the argument of a guard.
-  first_uses: BTreeMap<String, bool>,
+  /// Each plain name that is used, and where its first use is.
+  first_uses: BTreeMap<String, FirstUse>,
 }
 
 impl Body {
@@ -48,7 +59,17 @@ impl Body {
 
   /// Whether the first use of `name` is inside the argument of a guard. A name without any use has none.
   pub(super) fn is_guarded_first(&self, name: &str) -> bool {
-    self.first_uses.get(name) == Some(&true)
+    matches!(self.first_uses.get(name), Some(FirstUse::Guarded | FirstUse::CalledInGuard))
+  }
+
+  /// Whether the first use of `name` calls it inside the argument of a guard, as in `DropOneByOne(Some(body()))`.
+  pub(super) fn is_called_in_guard_first(&self, name: &str) -> bool {
+    self.first_uses.get(name) == Some(&FirstUse::CalledInGuard)
+  }
+
+  /// Whether the first use of `name` puts the value itself into a guard.
+  pub(super) fn is_kept_first(&self, name: &str) -> bool {
+    self.first_uses.get(name) == Some(&FirstUse::Guarded)
   }
 
   fn use_macro(&mut self, name: &Ident) {
@@ -65,8 +86,8 @@ impl Body {
   }
 
   fn use_name(&mut self, name: String) {
-    let is_guarded = self.guards > 0;
-    self.first_uses.entry(name).or_insert(is_guarded);
+    let first_use = if self.guards > 0 { FirstUse::Guarded } else { FirstUse::Open };
+    self.first_uses.entry(name).or_insert(first_use);
   }
 
   /// Uses what `text` captures, such as `expected` in `"got {expected:?}"`. `operation` makes it a text.
@@ -121,6 +142,11 @@ impl<'ast> Visit<'ast> for Body {
   }
 
   fn visit_expr_call(&mut self, call: &'ast ExprCall) {
+    if self.guards > 0
+      && let Some(name) = plain_name(&call.func)
+    {
+      self.first_uses.entry(name.to_string()).or_insert(FirstUse::CalledInGuard);
+    }
     let is_guard = usize::from(is_guard(&call.func));
     self.visit_expr(&call.func);
     self.guards += is_guard;
@@ -142,7 +168,7 @@ impl<'ast> Visit<'ast> for Body {
     let name = mac.path.segments.last().map(|last| &last.ident);
     name.into_iter().for_each(|name| self.use_macro(name));
     let operation = name.filter(|name| is_any(name, &TEXT_MACROS)).map(|name| format!("{name}!"));
-    let Ok(arguments) = mac.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated) else {
+    let Some(arguments) = macro_arguments(mac) else {
       return self.read_tokens(mac.tokens.clone());
     };
     for argument in &arguments {
@@ -157,6 +183,11 @@ impl<'ast> Visit<'ast> for Body {
       }
     }
   }
+}
+
+/// The input of a macro that takes a list of expressions, such as `assert!`.
+pub(super) fn macro_arguments(mac: &Macro) -> Option<Punctuated<Expr, Token![,]>> {
+  mac.parse_body_with(Punctuated::parse_terminated).ok()
 }
 
 fn is_any(name: &Ident, names: &[&str]) -> bool {

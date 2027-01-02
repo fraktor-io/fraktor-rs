@@ -1,0 +1,82 @@
+//! Each marked line has one finding for each name.
+
+impl<T: Clone, K> Stage<T, K> {
+  // The `Clone` of the user
+  fn clones_itself(value: T) { //~ value
+    self.push(value.clone());
+    self.push(value);
+  }
+
+  fn clones_what_it_borrows(value: &T, f: impl FnOnce(T)) { //~ f
+    f(value.clone());
+  }
+
+  fn clones_through_a_cast(shared: &SharedMessage, kept: K) { //~ kept
+    self.keep(shared.cast.copy(&shared.message), kept);
+  }
+
+  fn clones_in_a_closure(value: &T, f: impl FnOnce(T)) { //~ f
+    self.with(|| f(value.clone()));
+  }
+
+  fn clones_in_a_macro(value: &T, kept: K) { //~ kept
+    vec![value.clone()];
+  }
+
+  // A panic that is thrown again
+  fn throws_again(f: impl FnMut()) { //~ f
+    if let Err(failure) = catch_unwind(AssertUnwindSafe(&mut f)) {
+      resume_unwind(failure);
+    }
+  }
+
+  fn throws_in_a_closure(f: impl FnOnce() -> T, kept: K) -> T { //~ f kept
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|failure| panic::resume_unwind(failure))
+  }
+
+  fn throws_a_new_payload(error: ActorError) { //~ error
+    resume_panic(Box::new(error));
+  }
+
+  fn throws_next_to_another(payload: PanicPayload, kept: K) { //~ kept
+    resume_panic(payload);
+  }
+
+  // A closure that a sender may not call
+  fn sends(message: Message, sender: ActorRef) { //~ message
+    recipient.catch_send(&mailbox, || self.queue(message, sender));
+  }
+
+  fn refuses(send: impl FnOnce()) { //~ send
+    mailbox.refuse_late_on_unwind(recipient, send);
+  }
+
+  // The guard gets the result of the closure, and not the closure
+  fn calls_in_a_guard(body: impl FnOnce() -> T) -> T { //~ body
+    assert!(self.is_open());
+    DropOneByOne(Some(body())).take()
+  }
+
+  fn calls_in_a_guard_and_throws(body: impl FnOnce() -> T) { //~ body
+    let value = UserValue::new(body());
+    resume_unwind(failure);
+  }
+
+  // The first use is no guard
+  fn guards_one_only(f: impl FnOnce(), g: impl FnOnce()) { //~ g
+    let f = UserValue::new(f);
+    resume_unwind(failure);
+  }
+
+  fn guards_too_late(f: impl FnOnce()) { //~ f
+    self.look_at(&f);
+    let f = UserValue::new(f);
+    resume_unwind(failure);
+  }
+}
+
+trait Provided {
+  fn provided<T>(value: T) { //~ value
+    resume_unwind(failure);
+  }
+}
