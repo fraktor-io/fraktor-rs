@@ -389,15 +389,17 @@ The historical manifest stays unchanged. For new Rust files, the changed-origin 
 
 A file that got the default Pekko notice by mistake may change to this kind (owner decision, #3532).
 The changed-origin gate allows that only when the ledger has matching evidence for the new bytes, the
-manifest of the base commit has no Pekko row with strong evidence for the file, and the notice in the
-base commit is one of these:
+manifest of the base commit has no row for the file or one with the verdict `自分で書いた` and the license
+`Apache-2.0`, and the notice in the base commit is one of these:
 
 - exactly the default notice of §3.1;
 - a notice of other years that names no copyright holder but Lightbend, on a file without any Pekko
   evidence (owner decision, #4168). The classifier of §3.3 judges the body in the base commit and the
-  new one, each with the module root of the same tree. A part of a module whose root has a port marker or a `Mirrors` line counts as derived.
+  new one, each with the module root and `ledger/nodes.yaml` of the same tree. A part of a module whose root has a port marker or a `Mirrors` line counts as derived.
 
-Every other notice stays, because `--source` copied it from a named upstream file. Once a file has the project header, the gate
+Every other notice stays, because `--source` copied it from a named upstream file. A file with a Pekko
+row keeps its notice, also when the evidence of the row is weak. If such a row is wrong, take the case
+to the owner. Once a file has the project header, the gate
 reports `original-header-lost` when a change removes it or puts a Pekko header in its place.
 
 #### Lightbend notices: evidence and ASF-only upstream files (#4168)
@@ -411,7 +413,9 @@ reports `original-header-lost` when a change removes it or puts a Pekko header i
   when the body names its upstream files by path or by `org.apache.pekko` name, none of them carries a Lightbend copyright in the pinned
   Pekko tree, the new notice is theirs, and no other notice is lost. Otherwise the tool reports
   `notice-conflict` and the gate `notice-lost`. The gate judges the version in the base commit as well,
-  at its old path. A version that names no upstream file counts as coming from those of its ported
+  at its old path and with the module root, `ledger/nodes.yaml` and origin manifest of that commit, so
+  editing one of these in the same change hides nothing. An upstream file under `原典ファイル` in the
+  manifest row counts too, but can only refuse. A version that names no upstream file counts as coming from those of its ported
   module root, so a part of a Lightbend port needs the citation in an earlier change. For a file with a manifest row, update `原典ファイル`
   and `表示のハッシュ` of that row in the same change.
 - Both replacements read `ledger/nodes.yaml` and the Pekko checkout: run the tool with

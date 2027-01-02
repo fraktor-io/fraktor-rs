@@ -8,10 +8,11 @@ PR が同じ一覧を書き換えて毎回食い違う（#1416）。そこで、
   しない。表示を足すのはよい（base の表示の行が、そのままの順で残っていればよい）。
   ただし、docs/design/original-apache.tsv に今の内容の証跡がある自作のファイルは、自作のヘッダーへ直して
   よい。base の表示が既定の Pekko の表示のとき（オーナー決定、#3532）と、著作権者が Lightbend だけの別の年の
-  表示で、base にも今にも、本文とモジュールの根に Pekko の根拠が無いとき（#4168）に限る。base の一覧に強い根拠のある
-  Pekko 由来の行があれば認めない。
+  表示で、base にも今にも、本文とモジュールの根に Pekko の根拠が無いとき（#4168）に限る。base の一覧に行があれば、
+  自作で Apache-2.0 の行のときだけ認める。
   また、本文が指す原典のどれにも Lightbend の表示が無ければ、その原典の ASF だけの表示へ直してよい（#4168）。
-  base の版は、base での path とモジュールの根で判定する。原典を名指ししないファイルは、根の原典も見る。
+  base の版は、base での path とモジュールの根、base の台帳（ledger/nodes.yaml）と一覧で判定する。同じ変更で
+  台帳や一覧の行を消しても、替えても、base の根拠は残る。原典を名指ししないファイルは、根の原典も見る。
 - Lightbend の表示を新しく付けたファイル：本文か、移植元が確かなモジュールの根に Pekko の根拠があること
   （unproven-notice、#4168）。base から Lightbend の表示があったファイルは見ない。
 - 自作のファイル：base にあったプロジェクトのヘッダー（IDEO PLUS LLC / The Fraktor Project Authors）を
@@ -39,8 +40,6 @@ base は、--base、pull_request の CI ではテストのマージコミット�
 """
 
 import argparse
-import csv
-import io
 import os
 import subprocess
 import sys
@@ -53,12 +52,11 @@ from baseline_renames import crate_move_map, moved_crate_source, pure_renames  #
 from header_check import _check_c6  # noqa: E402
 from header_core import EXTERNAL_EXPRESSIONS, SPDX_APACHE, HeaderError, header_notice_lines, parse_header  # noqa: E402
 from origin_decisions import DECISIONS_DEFAULT, load_decisions  # noqa: E402
-from origin_evidence import STRONG  # noqa: E402
-from original_apache import has_project_header, original_apache, read_evidence  # noqa: E402
-from provenance import DERIVED, Provenance, Version, carries_lightbend  # noqa: E402
+from original_apache import has_project_header, is_self_authored_row, original_apache, read_evidence  # noqa: E402
+from provenance import Provenance, carries_lightbend  # noqa: E402
+from source_tree import MANIFEST, Tree, Version, manifest_rows  # noqa: E402
 
 ZERO_SHA = "0" * 40
-MANIFEST = "docs/design/issue-206-file-origin.tsv"
 ESCALATE = (
     "直すには、消した・替えた原典の表示をヘッダーへ戻すか、新しいファイルに求められた第三者の表示を足すか、"
     "一覧に足した行を消す（main の版に戻す）。\n"
@@ -174,19 +172,9 @@ def base_versions(repo, base, changes):
         yield new, (repo / new).read_text(encoding="utf-8", errors="replace"), versions
 
 
-def ported_rows(repo, base):
-    """base の一覧が、強い根拠で Pekko 由来とした path。行を書き換えたり消したりしても、ここには残る。"""
-    shown = git(repo, "show", f"{base}:{MANIFEST}", check=False)
-    if shown.returncode != 0:
-        return set()
-    rows = manifest_rows(shown.stdout).items()
-    return {path for path, row in rows if row.get("判定") == DERIVED and row.get("根拠の種類") in STRONG}
-
-
 def lost_notice_errors(repo, base, changes, provenance):
     evidence = read_evidence(repo, load_decisions(repo / DECISIONS_DEFAULT))
-    ported = ported_rows(repo, base)
-    read_base = partial(base_text, repo, base)
+    base_tree = Tree(partial(base_text, repo, base))
     errors = []
     for new, current, versions in base_versions(repo, base, changes):
         after = notice_lines(current)
@@ -198,9 +186,11 @@ def lost_notice_errors(repo, base, changes, provenance):
             if not before or keeps_lines(before, after):
                 continue
             reason = ""
-            both = [Version(pred, shown, read_base), provenance.working(new, current)]
+            both = [Version(pred, shown, base_tree), provenance.working(new, current)]
             if is_reviewed_original(current, evidence.get(new)):
-                if pred not in ported and provenance.may_leave_pekko(both, before):
+                row = base_tree.manifest.get(pred)
+                reserved = row is not None and not is_self_authored_row(row)
+                if not reserved and provenance.may_leave_pekko(both, before):
                     continue
             elif after and carries_lightbend(before) and not carries_lightbend(after):
                 refusal = provenance.lightbend_refusal(both, before, after)
@@ -220,11 +210,6 @@ def unproven_notice_errors(repo, base, changes, provenance):
         and not any(carries_lightbend(notice_lines(shown)) for _pred, shown in versions)
         and not provenance.is_derived(provenance.working(new, current))
     ]
-
-
-def manifest_rows(text):
-    rows = csv.DictReader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE)
-    return {row["path"]: row for row in rows if row.get("path")}
 
 
 def added_row_errors(repo, base):

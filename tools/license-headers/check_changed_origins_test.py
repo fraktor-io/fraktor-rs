@@ -37,11 +37,16 @@ def git(repo, *args):
     ).stdout.strip()
 
 
+def empty_ledger(repo):
+    (repo / "ledger").mkdir(exist_ok=True)
+    (repo / "ledger/nodes.yaml").write_text("nodes: []\n", encoding="utf-8")
+
+
 def lost_notice_errors(repo, base):
     """The errors against an upstream that holds no file at all."""
+    empty_ledger(repo)
     empty = PekkoIndex(paths=frozenset(), stems={}, types={}, folded={}, notices={})
     with (
-        patch("classify_file_origin.ledger_index", return_value={}),
         patch("origin_pekko.open_pekko", return_value=nullcontext(empty)),
         Provenance(repo, repo) as provenance,
     ):
@@ -203,8 +208,13 @@ class ProvenanceGate(unittest.TestCase):
     def manifest(self, *rows):
         cli.write_tsv(self.repo / o.MANIFEST, cli.TSV_COLS, rows)
 
-    def row(self, verdict, kind):
-        return [self.REL, verdict, kind, "", "", "", "crates", "Apache-2.0", "判定", "", "", ""]
+    def row(self, verdict, kind, sources="", rel=REL):
+        return [rel, verdict, kind, "", "", "", "crates", "Apache-2.0", "判定", sources, "", ""]
+
+    def map_to(self, source, rel=REL):
+        """Record `rel` in the ledger as the port of `source`, or nothing at all without a source."""
+        node = f"  - id: {source}\n    rust:\n      test_file: {rel}\n"
+        self.write("ledger/nodes.yaml", f"nodes:\n{node}" if source else "nodes: []\n")
 
     def register(self, text, rel=REL):
         digest = hashlib.sha256(text.encode()).hexdigest()
@@ -441,14 +451,92 @@ class ProvenanceGate(unittest.TestCase):
         self.register(self.PROJECT + self.OWN)
         self.assert_passes()
 
-    def test_rewriting_or_deleting_a_ported_manifest_row_does_not_help(self):
-        self.manifest(self.row("Pekko 由来", "Mirrors"))
-        self.commit_base(**{self.REL: apply_header(self.OWN, "pekko")})
+    def test_rewriting_or_deleting_a_pekko_manifest_row_does_not_help(self):
+        for kind in ("Mirrors", "Pekko言及", "原典同名"):
+            self.manifest(self.row("Pekko 由来", kind))
+            self.commit_base(**{self.REL: apply_header(self.OWN, "pekko")})
+            self.write(self.REL, self.PROJECT + self.OWN)
+            self.register(self.PROJECT + self.OWN)
+            for rows in ([self.row("自分で書いた", "なし")], []):
+                with self.subTest(kind=kind, rows=rows):
+                    self.manifest(*rows)
+                    self.assert_fails("notice-lost")
+
+    def test_moving_a_file_with_its_pekko_manifest_row_does_not_help(self):
+        new = "crates/a/src/renamed.rs"
+        body = "".join(f"pub fn own_{i}(v: u32) -> u32 {{ v.wrapping_add({i}) }}\n" for i in range(40))
+        self.manifest(self.row("Pekko 由来", "Pekko言及"))
+        self.commit_base(**{self.REL: apply_header(body, "pekko")})
+        self.write(self.REL, self.PROJECT + body)
+        git(self.repo, "mv", self.REL, new)
+        self.manifest()
+        self.register(self.PROJECT + body, new)
+        self.assert_fails("notice-lost", f"{new}（base では {self.REL}）")
+
+    def assert_lightbend_source_found(self, rel=REL):
+        self.assert_fails("notice-lost", rel)
+        self.assertIn(f"{cli.CELL_SCALA} is not under the ASF notice alone", self.gate()[1])
+
+    def test_changing_the_ledger_does_not_hide_the_upstream_file_of_the_base(self):
+        for before in (self.OWN, self.FROM_ASF):
+            self.map_to(cli.CELL_SCALA)
+            self.commit_base(**{self.REL: apply_header(before, "pekko")})
+            self.write(self.REL, self.headed(self.FROM_ASF, cli.ID_SCALA))
+            for source in (cli.CELL_SCALA, None, cli.ID_SCALA):
+                with self.subTest(before=before, source=source):
+                    self.map_to(source)
+                    self.assert_lightbend_source_found()
+
+    def test_changing_the_ledger_of_a_renamed_file_does_not_hide_its_upstream_file(self):
+        new = "crates/a/src/renamed.rs"
+        body = "".join(f"pub fn own_{i}(v: u32) -> u32 {{ v.wrapping_add({i}) }}\n" for i in range(40))
+        self.map_to(cli.CELL_SCALA)
+        self.commit_base(**{self.REL: apply_header(body, "pekko")})
+        self.write(self.REL, self.headed(self.FROM_ASF + body, cli.ID_SCALA))
+        git(self.repo, "mv", self.REL, new)
+        self.map_to(cli.ID_SCALA, new)
+        self.assert_lightbend_source_found(f"{new}（base では {self.REL}）")
+
+    def test_removing_the_ledger_row_does_not_make_a_port_original(self):
+        self.map_to(cli.CELL_SCALA)
+        self.commit_base(**{self.REL: self.headed(self.OWN, cli.CELL_SCALA)})
         self.write(self.REL, self.PROJECT + self.OWN)
         self.register(self.PROJECT + self.OWN)
-        for rows in ([self.row("自分で書いた", "なし")], []):
-            self.manifest(*rows)
-            self.assert_fails("notice-lost")
+        for source in (cli.CELL_SCALA, None):
+            with self.subTest(source=source):
+                self.map_to(source)
+                self.assert_fails("notice-lost")
+
+    def test_changing_the_manifest_does_not_hide_the_upstream_file_of_the_base(self):
+        recorded = [self.row("Pekko 由来", "移植マーカー", f"{source};{cli.ID_SCALA}") for source in (cli.CELL_SCALA, cli.ID_SCALA)]
+        self.manifest(recorded[0])
+        self.commit_base(**{self.REL: apply_header(self.FROM_ASF, "pekko")})
+        self.write(self.REL, self.headed(self.FROM_ASF, cli.ID_SCALA))
+        for rows in (recorded[:1], recorded[1:], []):
+            with self.subTest(rows=rows):
+                self.manifest(*rows)
+                self.assert_lightbend_source_found()
+
+    def test_records_of_an_asf_only_upstream_file_let_lightbend_go(self):
+        for before in (self.OWN, self.FROM_ASF):
+            self.map_to(cli.ID_SCALA)
+            self.manifest(self.row("Pekko 由来", "移植マーカー", f"{cli.ID_SCALA};no/such/File.scala"))
+            self.commit_base(**{self.REL: apply_header(before, "pekko")})
+            self.write(self.REL, self.headed(self.FROM_ASF, cli.ID_SCALA))
+            self.assert_passes()
+            self.map_to(None)
+            self.manifest()
+            self.assert_passes()
+
+    def test_a_base_commit_without_records_is_judged_by_its_text(self):
+        records = ("ledger/nodes.yaml", o.MANIFEST)
+        for rel in records:
+            (self.repo / rel).unlink()
+        self.commit_base(**{self.REL: apply_header(self.FROM_ASF, "pekko")})
+        self.map_to(None)
+        self.manifest()
+        self.write(self.REL, self.headed(self.FROM_ASF, cli.ID_SCALA))
+        self.assert_passes()
 
 
 class OriginalApacheNotice(unittest.TestCase):
@@ -467,8 +555,8 @@ class OriginalApacheNotice(unittest.TestCase):
     def errors(self):
         index = PekkoIndex(frozenset([self.source]), {}, {"ExampleHelper": [self.source]}, {},
                            {self.source: ["Example Authors"]})
-        with patch("classify_file_origin.ledger_index", return_value={}), \
-                patch("origin_pekko.open_pekko", return_value=nullcontext(index)):
+        empty_ledger(self.repo)
+        with patch("origin_pekko.open_pekko", return_value=nullcontext(index)):
             return o.third_party_errors(self.repo, [self.rel], Provenance(self.repo, self.repo))
 
     def test_direct_notice_conflicts_with_spdx_only(self):

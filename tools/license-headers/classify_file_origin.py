@@ -122,10 +122,10 @@ def read_text(path):
         return handle.read()
 
 
-def ledger_index(repo):
+def ledger_index(text):
     import yaml
 
-    data = yaml.safe_load((repo / "ledger" / "nodes.yaml").read_text(encoding="utf-8"))
+    data = yaml.safe_load(text)
     index = {}
     for group in ("nodes", "retired"):
         for node in data.get(group) or []:
@@ -401,7 +401,7 @@ def main(argv=None):
     repo = args.repo.resolve()
     decisions_path = args.decisions if args.decisions.is_absolute() else repo / args.decisions
     with open_pekko(args.pekko.resolve(), args.pekko_tree) as pekko:
-        ledger = ledger_index(repo)
+        ledger = ledger_index((repo / "ledger" / "nodes.yaml").read_text(encoding="utf-8"))
         decisions = load_decisions(decisions_path)
         try:
             rows, texts = build_rows(repo, ledger, pekko, decisions)
