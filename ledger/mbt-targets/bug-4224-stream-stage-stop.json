@@ -1,0 +1,18 @@
+{
+  "issue": 4224,
+  "behavior": "A stage that stops ends its stage actor first and then fails every waiting invokeWithFeedback with one error that names the stage (GraphStage.scala:1654-1667,1677-1678), a sink with backpressure sets completionSignalled only behind the completion message (ActorRefBackpressureSinkStage.scala:81-85), and a source that overflows gives up every element also when the log of the overflow panics (ActorRefSource.scala:129-152)",
+  "spec": "crates/stream/kernel/specs/interface/stage_stop_order_contract.qnt",
+  "module": "stage_stop_order_contract",
+  "run": "everyListenerHearsBehindAPanicTest",
+  "replay": "stream-stage-stop-order",
+  "evidence": {
+    "operation": "Stop a stage with a stage actor and waiting feedbacks, end Sink.actorRefWithBackpressure and Sink.actorRef on a target that panics at the completion message, and overflow Source.actorRef while a subscriber of the log panics, each on a GraphInterpreter with a stream supervisor",
+    "observation": "The feedbacks that are settled when the stage actor stops, the number of different errors, the wakers that were called, the messages of the target in order, the released elements, and whether the stage runs",
+    "pending": {
+      "quint": "Locally, quint test passes 18 runs, six of them for the broken steps, and quint run finds no violation in 3000 traces of 12 steps. quint verify has not run locally; no CI run is recorded yet",
+      "reach": "Locally, stage_stop_order_follows_the_cached_runs passes at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, stage_stop_order_rejects_the_cached_mutants names the step and the field of each of the six controls; no CI run is recorded yet",
+      "before_fix": "Locally, with the stage code before the fix, the cached runs stop at step 3 Stop.errors: expected 1, got 2, and with the sink before the fix at step 3 Finish.lastWord: expected CompletionThenFailure, got Completion; no CI run is recorded"
+    }
+  }
+}
