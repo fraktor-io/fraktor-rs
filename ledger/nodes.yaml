@@ -7791,6 +7791,15 @@ nodes:
     - test: tail_chopping_rejects_zero_interval_without_asking_routees
       kind: auxiliary
       reason: 'A zero interval fails the ask without asking a routee. An earlier fraktor test, kept beside the cases ported for #1; not a case of the original.'
+    - test: a_terminated_routee_fails_the_delivery_at_once
+      kind: auxiliary
+      reason: 'Regression test for #4240: a terminated routee fails the delivery immediately via classic ask (TailChopping.scala:95-96, AskSupport.scala:371-374); not a case of the original.'
+    - test: a_reply_after_the_deadline_of_its_round_is_a_dead_letter
+      kind: auxiliary
+      reason: 'Regression test for #4240: a reply arriving after its round ask deadline becomes a dead letter (AskSupport.scala:615-619,724-746); not a case of the original.'
+    - test: the_address_of_a_later_round_outlives_the_delivery
+      kind: auxiliary
+      reason: 'Regression test for #4240: a later round temporary ask address stays live for its own deadline after the delivery completes (TailChopping.scala:106-111); not a case of the original.'
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/io/TcpConnectionSpec.scala
