@@ -103,7 +103,7 @@ fn remediation_rejects_empty_and_whitespace() {
 fn every_registered_rule_has_non_empty_actionable_help() {
   let ids = syn_check::rule_ids();
   let helps = syn_check::rule_helps();
-  assert_eq!(ids.len(), 26);
+  assert_eq!(ids.len(), 28);
   assert!(ids.contains(&("function-complexity", true)));
   assert!(ids.contains(&("type-file-name", true)));
   assert_eq!(helps.len(), ids.len());
@@ -256,6 +256,12 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
 
   // 25. drop-isolated-local
   write_file(&root.join("crates/demo/kernel/src/failure.rs"), "fn fail(error: ActorError) { report(error.text()); }\n");
+
+  // 26. drop-isolated-functions
+  write_file(&root.join("crates/demo/kernel/src/pair.rs"), "struct Pair { f: Box<dyn Fn()>, g: Box<dyn Fn()> }\n");
+
+  // 27. drop-isolated-unwind
+  write_file(&root.join("crates/demo/kernel/src/rethrow.rs"), "fn run(f: impl FnOnce()) { resume_unwind(failure); }\n");
 
   write_file(&root.join("crates/demo/src/complex.rs"), &format!("fn sample() {{ {} }}", "if true {} ".repeat(15)));
   let rules = syn_check::rule_ids().into_iter().map(|(id, _)| id.to_owned()).collect();

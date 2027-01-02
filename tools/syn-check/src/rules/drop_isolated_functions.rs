@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `drop-isolated-functions`: where a function of the user lies next to another user value, each has its own guard.
+//! The reasons, the tables and the limits are in `notes/drop-isolated-functions.md`.
+use std::{collections::BTreeSet, path::Path};
+
+use proc_macro2::{TokenStream, TokenTree};
+use quote::ToTokens;
+use syn::{
+  ExprClosure, Field, Fields, File, Generics, Ident, Item, ItemEnum, ItemImpl, ItemStruct, ItemType, Type,
+  visit::{self, Visit},
+};
+
+use crate::{
+  ast,
+  check_context::CheckContext,
+  cohesion::checkout_root,
+  rule::Rule,
+  rules::{
+    body_uses::Body,
+    drop_isolated_field::{self, GUARDS, TypeParams, held_types, is_one_of},
+    user_params::{FUNCTIONS, Function, is_bounded, names_function, param_name},
+  },
+  sink::Sink,
+  source_file::SourceFile,
+};
+
+pub(crate) const ID: &str = "drop-isolated-functions";
+
+/// Types and aliases that other files name, each with the file that says whether its function has a guard.
+const HOLDERS: [(&str, &str); 4] = [
+  ("CompletionMatcher", "crates/stream/kernel/src/kernel/actor_interop/completion_matcher.rs"),
+  ("FailureMatcher", "crates/stream/kernel/src/kernel/actor_interop/failure_matcher.rs"),
+  ("SinkDelivery", "crates/stream/kernel/src/kernel/actor_interop/plain_sink_core.rs"),
+  ("StageTarget", "crates/stream/kernel/src/kernel/actor_interop/stage_target.rs"),
+];
+
+/// What is wrong with a field and with a captured parameter.
+const PROBLEM: &str = "is, or lies next to, a function of the user, and has no `UserValue` or `DropOneByOne`";
+
+pub(crate) struct DropIsolatedFunctions;
+
+impl Rule for DropIsolatedFunctions {
+  fn id(&self) -> &'static str {
+    ID
+  }
+
+  fn help(&self) -> &'static str {
+    "Give each value a guard of its own (`fraktor_actor_kernel::kernel`): write the field as `UserValue<Arc<dyn Fn(..)>>` or `DropOneByOne<Option<..>>`, and shadow what a `move` closure takes with `let on_failure = UserValue::new(on_failure);` in front of it."
+  }
+
+  fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink) {
+    let absolute = cx.workspace.canonical_key(file.path());
+    let checkout = checkout_root(&absolute);
+    let Ok(path) = absolute.strip_prefix(checkout) else { return };
+    let Some(ast) = file.ast().filter(|_| drop_isolated_field::is_in_scope(path)) else { return };
+    let mut names = FunctionNames::of(ast);
+    let holders =
+      HOLDERS.iter().filter(|(name, home)| file.text().contains(name) && is_open(name, &checkout.join(home)));
+    names.aliases.extend(holders.map(|(name, _)| name.to_string()));
+    Items { names: &names, sink }.visit_file(ast);
+    Function::each(ast, |function| check_closures(function, &names, sink));
+  }
+}
+
+/// The names that stand for a function of the user in one file, whatever item they belong to.
+#[derive(Default)]
+struct FunctionNames {
+  /// Type parameters that a `struct`, an `enum` or an `impl` bounds by `Fn`, `FnMut` or `FnOnce`.
+  params: BTreeSet<String>,
+  /// The `type` aliases of a function, and the names of `HOLDERS` whose function has no guard.
+  aliases: BTreeSet<String>,
+}
+
+impl FunctionNames {
+  fn of(file: &File) -> Self {
+    let mut names = Self::default();
+    names.visit_file(file);
+    names
+  }
+
+  fn add_params(&mut self, generics: &Generics) {
+    let params = generics.type_params().map(|param| &param.ident);
+    self.params.extend(params.filter(|name| is_bounded(generics, name, &FUNCTIONS)).map(Ident::to_string));
+  }
+
+  /// Whether the drop of a `ty` drops a function of the user outside a guard.
+  fn holds_function(&self, ty: &Type) -> bool {
+    let is_function = match ty {
+      | Type::TraitObject(object) => names_function(&object.bounds),
+      | Type::Path(path) => {
+        path.path.get_ident().is_some_and(|name| self.params.contains(&name.to_string()))
+          || path.path.segments.last().is_some_and(|last| self.aliases.contains(&last.ident.to_string()))
+      },
+      | _ => false,
+    };
+    is_function || !is_one_of(ty, &GUARDS) && held_types(ty).into_iter().any(|held| self.holds_function(held))
+  }
+}
+
+impl<'ast> Visit<'ast> for FunctionNames {
+  fn visit_item_struct(&mut self, item: &'ast ItemStruct) {
+    self.add_params(&item.generics);
+  }
+
+  fn visit_item_enum(&mut self, item: &'ast ItemEnum) {
+    self.add_params(&item.generics);
+  }
+
+  fn visit_item_impl(&mut self, item: &'ast ItemImpl) {
+    self.add_params(&item.generics);
+    visit::visit_item_impl(self, item);
+  }
+
+  fn visit_item_type(&mut self, item: &'ast ItemType) {
+    if Self::default().holds_function(&item.ty) {
+      self.aliases.insert(item.ident.to_string());
+    }
+  }
+}
+
+/// Whether the file at `home` holds a function without a guard, in a field or behind the alias `name`. A file that is
+/// gone tells nothing, so the name counts.
+fn is_open(name: &str, home: &Path) -> bool {
+  let Ok(home) = SourceFile::load(home) else { return true };
+  let Some(file) = home.ast() else { return true };
+  let names = FunctionNames::of(file);
+  let mut fields = OpenFields { is_open: names.aliases.contains(name), names };
+  fields.visit_file(file);
+  fields.is_open
+}
+
+/// Whether a field holds a function without a guard.
+struct OpenFields {
+  names: FunctionNames,
+  is_open: bool,
+}
+
+impl<'ast> Visit<'ast> for OpenFields {
+  fn visit_field(&mut self, field: &'ast Field) {
+    self.is_open |= self.names.holds_function(&field.ty);
+  }
+}
+
+struct Items<'a> {
+  names: &'a FunctionNames,
+  sink: &'a mut Sink,
+}
+
+impl Items<'_> {
+  fn check_fields(&mut self, owner: &str, generics: &Generics, fields: &Fields) {
+    let scope = TypeParams::of([generics]);
+    let mut held = Vec::new();
+    for (index, field) in fields.iter().enumerate() {
+      let is_function = self.names.holds_function(&field.ty);
+      if is_function || scope.holds_payload(&field.ty) {
+        let name = field.ident.as_ref().map_or_else(|| index.to_string(), Ident::to_string);
+        held.push((name, is_function, ast::decl_start(field)));
+      }
+    }
+    if is_side_by_side(held.iter().map(|(_, is_function, _)| *is_function)) {
+      for (name, _, position) in held {
+        self.sink.report(position, format!("field `{name}` of `{owner}` {PROBLEM}"));
+      }
+    }
+  }
+}
+
+impl<'ast> Visit<'ast> for Items<'_> {
+  fn visit_item_struct(&mut self, item: &'ast ItemStruct) {
+    self.check_fields(&item.ident.to_string(), &item.generics, &item.fields);
+  }
+
+  fn visit_item_enum(&mut self, item: &'ast ItemEnum) {
+    for variant in &item.variants {
+      self.check_fields(&format!("{}::{}", item.ident, variant.ident), &item.generics, &variant.fields);
+    }
+  }
+}
+
+/// Whether there are two user values, one of which is a function. Two plain values are the business of other rules.
+fn is_side_by_side(are_functions: impl Iterator<Item = bool>) -> bool {
+  let are_functions: Vec<_> = are_functions.collect();
+  are_functions.len() > 1 && are_functions.contains(&true)
+}
+
+/// Reports the parameters that one `move` closure takes side by side.
+fn check_closures(function: &Function<'_>, names: &FunctionNames, sink: &mut Sink) {
+  let body = Body::of(function.block);
+  let params = function.user_params().filter_map(|param| {
+    let name = param_name(param);
+    let is_function = function.is_function(param) || names.holds_function(&param.ty);
+    (!body.is_kept_first(&name)).then_some((name, is_function))
+  });
+  Closures { function: &function.sig.ident, params: params.collect(), sink }.visit_block(function.block);
+}
+
+struct Closures<'a> {
+  function: &'a Ident,
+  /// The unguarded parameters, and whether each is a function.
+  params: Vec<(String, bool)>,
+  sink: &'a mut Sink,
+}
+
+impl<'ast> Visit<'ast> for Closures<'_> {
+  /// A nested item is no part of the body. Its functions are checked by themselves.
+  fn visit_item(&mut self, _: &'ast Item) {}
+
+  /// A closure inside a `move` closure gets its values from that one, so only the outer one counts.
+  fn visit_expr_closure(&mut self, closure: &'ast ExprClosure) {
+    if closure.capture.is_none() {
+      return visit::visit_expr_closure(self, closure);
+    }
+    let mut names = BTreeSet::new();
+    read_names(closure.body.to_token_stream(), &mut names);
+    let taken: Vec<_> = self.params.iter().filter(|(name, _)| names.contains(name)).collect();
+    if is_side_by_side(taken.iter().map(|(_, is_function)| *is_function)) {
+      for (name, _) in taken {
+        self.sink.report(ast::start(closure), format!("`{name}` in a `move` closure of `{}` {PROBLEM}", self.function));
+      }
+    }
+  }
+}
+
+/// Each name in `tokens` that is no member behind a `.`.
+fn read_names(tokens: TokenStream, names: &mut BTreeSet<String>) {
+  let mut is_member = false;
+  for token in tokens {
+    match &token {
+      | TokenTree::Group(group) => read_names(group.stream(), names),
+      | TokenTree::Ident(name) if !is_member => {
+        names.insert(name.to_string());
+      },
+      | _ => {},
+    }
+    is_member = matches!(&token, TokenTree::Punct(punct) if punct.as_char() == '.');
+  }
+}

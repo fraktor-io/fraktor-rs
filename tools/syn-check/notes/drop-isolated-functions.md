@@ -1,0 +1,68 @@
+# drop-isolated-functions (#4178, no legacy lint)
+
+Rust drops the fields of a struct and the captures of a closure in one go. A function of the user owns what it captured, and the `Drop` of that may panic. When two such values lie side by side and both drops panic, the second panic meets the unwind of the first one, and the process ends with `SIGABRT`. No catcher around the owner helps. Apache Pekko leaves such values to the garbage collector, which fails nobody.
+
+[`drop-isolated-field`](drop-isolated-field.md) asks for a guard around a collection, and for a guard on each field of the types in its `GUARDED` table. This rule asks for one wherever a function of the user has a neighbour. It is about what is written in one item or in one function: it follows no values and resolves no names (#1982). The only other files it reads are those of a fixed table.
+
+## Scope
+
+The same files as `drop-isolated-field`: `crates/<group>/<role>/src/**` without test files, `domain` and `port`.
+
+## What is a finding
+
+| Place | Values that are compared | Finding |
+|---|---|---|
+| The fields of a `struct` or of one `enum` variant | Each field whose written type owns a user value outside `UserValue` and `DropOneByOne` | Each of them, when there are two or more and one is a function |
+| The body of a `move` closure | Each parameter of the function around it that owns a user value, is named in the closure, and did not go into a guard at its first use | Each of them, when there are two or more and one is a function |
+
+**A function** is one of these, also inside `Box`, `Arc`, `Option` and the like:
+
+- `dyn Fn`, `dyn FnMut` or `dyn FnOnce`, or a parameter written as `impl` of one
+- a type parameter that the `struct`, the `enum`, the function, or any `impl` in the same file bounds by `Fn`, `FnMut` or `FnOnce`
+- a `type` alias of such a type in the same file
+- a name in `HOLDERS` of `src/rules/drop_isolated_functions.rs`: `CompletionMatcher`, `FailureMatcher`, `SinkDelivery` and `StageTarget`. The table gives the file of each. The name counts while that file has a field with an unguarded function, or an alias of that name for one. It also counts when the file is gone
+
+**A user value** is a function, or what `drop-isolated-field` takes for payload. A reference, `fn(..)`, `ActorRef`, `Weak` and `PhantomData` hold none.
+
+| Written | Verdict |
+|---|---|
+| `{ on_next: Arc<dyn Fn(T)>, on_error: Arc<dyn Fn(u64)> }` | Two findings |
+| `{ matcher: CompletionMatcher, reply: Message }` | Two findings |
+| `{ on_next: UserValue<Arc<dyn Fn(T)>>, on_error: Arc<dyn Fn(u64)> }` | Clean: the one that is left drops alone |
+| `{ on_next: Arc<dyn Fn(T)>, limit: usize }` | Clean |
+| `{ first: T, second: T }` | Clean: no function |
+
+## How to fix it
+
+```rust
+pub struct ActorRefSource<T> {
+  completion_matcher: UserValue<CompletionMatcher>,
+  failure_matcher: UserValue<FailureMatcher>,
+  // ..
+}
+
+let (tell, on_complete) = (UserValue::new(tell), UserValue::new(on_complete));
+let on_failure = UserValue::new(on_failure);
+Self::from_delivery(target, move |signal| /* uses the three */)
+```
+
+- Give each value its own guard. One guard around a tuple still drops the values in one go.
+- For a type of `HOLDERS`, a guard at the field, as in `UserValue<CompletionMatcher>`, and a guard inside the type, as in `matcher: UserValue<MatchFn>`, both end the finding. The guard inside ends it for every owner. It has to be in the type of the field: a guard that only a closure captures, as in `let f = UserValue::new(f); Box::new(move |x| f(x))`, does not show in any type.
+- When a file in `HOLDERS` moves, add the new path in a change to `tools/syn-check`, or convert the fields that name the type.
+
+## The ratchet
+
+The rule shares `tools/syn-check/drop-isolation.lock` with the other drop isolation rules, under the same [verdicts and rules for rows](drop-isolated-field.md#the-ratchet-drop-isolationlock). Every row names #4157.
+
+The rule has a name of its own, and is no part of `drop-isolated-field`, because of that ratchet. The checker of the base commit rejects each new row of a rule that it knows, and skips those of a rule that it does not know.
+
+## What it does not see
+
+- A type of another file that holds a function and is missing from `HOLDERS`, such as an alias that is imported.
+- A local variable that a closure takes, and the captures of a closure without `move`.
+- A parameter that only a format string in the closure names, such as `"{value}"`.
+- Two values without a function between them, a tuple, and an array. Review covers them outside the `GUARDED` types.
+
+It also finds harmless code: a function that only this workspace passes in, and a function of the same file whose type parameter has the same name as one with a bound. A guard is correct and cheap there as well, and there is no suppression comment (#1044).
+
+`tests/drop_isolated_functions.rs` holds minimal copies of the stages of #4178 before and after a fix.
