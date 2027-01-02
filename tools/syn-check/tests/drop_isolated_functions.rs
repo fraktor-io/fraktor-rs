@@ -207,3 +207,19 @@ fn a_guard_counts_only_outside_the_closure_that_takes_the_value() {
   assert_eq!(run(guards, ""), NOTHING);
   assert_eq!(run(guards, guards), NOTHING);
 }
+
+/// Nobody has polled the future yet, so it holds what it took as it is.
+#[test]
+fn the_values_in_an_async_move_block_are_rejected_until_each_has_a_guard() {
+  let guards = "let f = UserValue::new(f); let g = UserValue::new(g);";
+  let run = |outside: &str, inside: &str| {
+    let source =
+      format!("fn run(f: impl Fn(), g: impl Fn()) {{ {outside} spawn(async move {{ {inside} f(); g(); }}) }}");
+    findings(FILE, &source).into_iter().map(|(_, message)| message).collect::<Vec<_>>()
+  };
+  let problem = "is, or lies next to, a function of the user, and has no `UserValue` or `DropOneByOne`";
+  let both = ["f", "g"].map(|name| format!("`{name}` in an `async move` block of `run` {problem}"));
+  assert_eq!(run("", ""), both);
+  assert_eq!(run("", guards), both);
+  assert_eq!(run(guards, ""), NOTHING);
+}

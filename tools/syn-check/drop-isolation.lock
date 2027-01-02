@@ -83,6 +83,7 @@ drop-isolated-functions crates/persistence-typed/kernel/src/state/internal/state
 drop-isolated-functions crates/persistence/adaptor-std/src/driver/blocking_port_future.rs 6 #4157
 drop-isolated-functions crates/persistence/adaptor-std/src/storage/local_snapshot_store.rs 2 #4157
 drop-isolated-functions crates/persistence/kernel/src/journal/async_write_journal.rs 6 #4157
+drop-isolated-functions crates/persistence/kernel/src/journal/call.rs 2 #4157
 drop-isolated-functions crates/persistence/kernel/src/snapshot/snapshot_store.rs 4 #4157
 drop-isolated-functions crates/remote/adaptor-std/src/tls/rustls_engine_provider.rs 2 #4157
 drop-isolated-functions crates/remote/kernel/src/kernel/artery/codec_stages/decoder_stage.rs 4 #4157

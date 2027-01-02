@@ -90,6 +90,15 @@ impl<T: Clone, K> Stage<T, K> {
     recipient.catch_send(&mailbox, move || self.queue(UserValue::new(message)));
   }
 
+  fn guards_in_a_future(value: &T, f: impl FnOnce()) { //~ f
+    let task = async move {
+      let f = UserValue::new(f);
+      (f.into_inner())()
+    };
+    value.clone();
+    drop(task);
+  }
+
   fn guards_deeper_in_a_closure(kept: K) { //~ kept
     let task = move || run(|| DropOneByOne(Some(kept)));
     resume_unwind(failure);
