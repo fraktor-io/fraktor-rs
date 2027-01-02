@@ -1,0 +1,16 @@
+{
+  "spec": "crates/stream-testkit/bundle/specs/interface/async_time_probe_contract.qnt",
+  "source": "crates/stream-testkit/bundle/tests/async_time/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-testkit",
+  "mode": "quint-connect",
+  "package": "fraktor-stream-testkit",
+  "target": "stream_test_kit_mbt_test",
+  "job": "quint",
+  "step": "Stream testkit MBT",
+  "role": "positive",
+  "negative_controls": [
+    "stream-async-time-probe-mutants"
+  ],
+  "test": "async_time::replay::async_time_probe_matches_quint_spec"
+}

@@ -6287,6 +6287,19 @@
     ],
     "scope": "A system on a StdRuntimeSetup does all its work on threads of its own (#3601). unattended_progress_mbt_test replays messages, new actors, receive timeouts, timeouts of asks, termination and its callbacks without a caller that drives the system. system_drop_mbt_test replays the drop of such a system on plain threads, in tasks of real runtimes, in a receive, while its owner unwinds, and after a failed start, with and without the feature tokio."
   },
+  "stream-async-time-probe": {
+    "mbt": [
+      "stream-async-time-probe"
+    ],
+    "quint": [
+      "crates/stream-testkit/bundle/specs/interface/async_time_probe_contract.qnt#demandIsServed",
+      "crates/stream-testkit/bundle/specs/interface/async_time_probe_contract.qnt#endComesWithTheLastElement",
+      "crates/stream-testkit/bundle/specs/interface/async_time_probe_contract.qnt#invariant",
+      "crates/stream-testkit/bundle/specs/interface/async_time_probe_contract.qnt#queuesAreInOrder",
+      "crates/stream-testkit/bundle/specs/interface/async_time_probe_contract.qnt#timerHoldsElementsBack"
+    ],
+    "scope": "The public contract of AsyncTimeProbe: a stream with a publisher probe or a list, with no operator, one initialDelay, or a chain of two that AsyncTimeChain wires. Elements wait for demand and for the timer, and each call that waits ends with a signal or with its time on the clock that the test moves. Assertions consume the signal that they refuse, a signal due as expect_no_message ends is left, a completion waits for the input buffer, and a cancellation and an async callback in the upstream stage end the stream. A publisher probe that has completed does not hear of a cancellation, also while its elements wait. After each step the replay compares the answer, elapsed, upstream_cancellation, the completion and the stages of the interpreter, and the next deadline of the registry. When a walk ends, the probe must hold exactly the signals that no call took. Negative controls miss the timer, close the window of expect_no_message, pass a failure as completion, let a completion overtake, lose a cancellation and deliver without demand. The replay sends with send_next, send_complete and send_error and calls receive_within without credit, because this contract leaves out a part of what they do. Their rows and those of from_elements_then_manual, expect_request, upstream_requests, upstream_has_room and expect_cancellation stay pending. async_time_publisher_contract.qnt has their promises. Sends after the end of the stream and a cancellation with a cause are not covered."
+  },
   "stream-port-assignment": {
     "lean": [
       "tools/lean/product/StreamDomain/PortAssignment.lean#a_visit_lists_inlets_then_outlets",
