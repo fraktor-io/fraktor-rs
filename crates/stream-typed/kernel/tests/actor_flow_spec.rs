@@ -50,6 +50,14 @@ use fraktor_stream_typed_kernel::actor_flow::ActorFlow;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
+mod actor_flow {
+  use super::{
+    collect, timeout, ActorFlow, ActorRef, ActorTestKit, Behaviors, GraphFlow, Message, NotUsed, StatusReply,
+  };
+
+  mod user_value_drops;
+}
+
 fn dilated(d: Duration) -> Duration {
   TestTimeFactor::from_env().dilated(d)
 }

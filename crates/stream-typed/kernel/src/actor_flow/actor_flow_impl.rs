@@ -23,6 +23,7 @@ use fraktor_actor_kernel::kernel::{
   pattern::{AskError, StatusReply},
   routing::TimeoutError,
   timing::timeout::Timeout,
+  UserValue,
 };
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, adapter::classic::ClassicActorRefOps};
 use fraktor_stream_kernel::kernel::{
@@ -40,14 +41,18 @@ type ContextFlow<I, A, C> = GraphFlow<(I, C), (A, C), NotUsed>;
 fn read_reply<A: Clone + 'static>(reply: Message) -> Option<A> {
   let shared = match StatusReply::retyped(TypeId::of::<A>(), reply).try_into_inner::<A>() {
     | Ok(answer) => return Some(answer),
-    | Err(shared) => shared,
+    // A panic of the `Clone` unwinds through the reply, whose drop may panic as well.
+    | Err(shared) => UserValue::new(shared),
   };
   shared.downcast_ref::<A>().cloned()
 }
 
 /// Reads a status reply, or takes an `A` out of the `StatusReply<Message>` of a classic actor or remoting.
 fn read_status_reply<A: Clone + 'static>(reply: Message) -> Option<StatusReply<A>> {
-  StatusReply::try_from_message(reply).or_else(|shared| StatusReply::typed_from_message(&shared).ok_or(shared)).ok()
+  match StatusReply::try_from_message(reply) {
+    | Ok(answer) => Some(answer),
+    | Err(shared) => StatusReply::typed_from_message(&UserValue::new(shared)),
+  }
 }
 
 impl ActorFlow {
@@ -64,7 +69,7 @@ impl ActorFlow {
     timeout: Timeout,
     make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static,
   ) -> Result<GraphFlow<I, A, NotUsed>, StreamError> {
-    Self::ordered(parallelism, target, timeout, make_message, |input| (input, ()), |reply, ()| read_reply(reply))
+    Self::ordered(parallelism, target, timeout, make_message, |input| (input, ()), |reply, _| read_reply(reply))
   }
 
   /// Carries each context alongside its ask without sending it to the actor.
@@ -84,7 +89,14 @@ impl ActorFlow {
     timeout: Timeout,
     make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static,
   ) -> Result<ContextFlow<I, A, C>, StreamError> {
-    Self::ordered(parallelism, target, timeout, make_message, |pair| pair, |reply, ctx| Some((read_reply(reply)?, ctx)))
+    Self::ordered(
+      parallelism,
+      target,
+      timeout,
+      make_message,
+      |pair| pair,
+      |reply, ctx| Some((read_reply(reply)?, ctx.into_inner())),
+    )
   }
 
   /// Unwraps status replies at the ordered head, supervising errors there.
@@ -99,7 +111,7 @@ impl ActorFlow {
     timeout: Timeout,
     make_message: impl Fn(I, ActorRef<StatusReply<A>>) -> Q + Send + Sync + 'static,
   ) -> Result<GraphFlow<I, A, NotUsed>, StreamError> {
-    let read = |reply, ()| read_status_reply(reply);
+    let read = |reply, _| read_status_reply(reply);
     let ask = Self::ordered(parallelism, target, timeout, make_message, |input| (input, ()), read)?;
     let unwrap = MapStage::try_new(|reply: StatusReply<A>| reply.into_result().map_err(StreamError::from_shared));
     Ok(ask.via(GraphFlow::from_flow_stage(unwrap)))
@@ -122,10 +134,12 @@ impl ActorFlow {
     timeout: Timeout,
     make_message: impl Fn(I, ActorRef<StatusReply<A>>) -> Q + Send + Sync + 'static,
   ) -> Result<ContextFlow<I, A, C>, StreamError> {
-    let read = |reply, ctx| Some((read_status_reply(reply)?, ctx));
+    let read = |reply, ctx: UserValue<C>| Some((read_status_reply(reply)?, ctx.into_inner()));
     let ask = Self::ordered(parallelism, target, timeout, make_message, |pair| pair, read)?;
     let unwrap = MapStage::try_new(|(reply, ctx): (StatusReply<A>, C)| {
-      reply.into_result().map(|answer| (answer, ctx)).map_err(StreamError::from_shared)
+      // The context of a failed reply goes here, and only the error of the reply reaches the stream.
+      let ctx = UserValue::new(ctx);
+      reply.into_result().map(|answer| (answer, ctx.into_inner())).map_err(StreamError::from_shared)
     });
     Ok(ask.via(GraphFlow::from_flow_stage(unwrap)))
   }
@@ -143,13 +157,15 @@ impl ActorFlow {
     timeout: Timeout,
     make: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static,
     split: fn(T) -> (I, C),
-    output: fn(Message, C) -> Option<O>,
+    output: fn(Message, UserValue<C>) -> Option<O>,
   ) -> Result<GraphFlow<T, O, NotUsed>, StreamError> {
     let actor =
       target.classic_ref().ok_or_else(|| StreamError::from_message("ActorFlow requires a classic actor address"))?;
     let watch = WatchStage::<T>::new(actor.clone());
     let ask = MapAsyncStage::new(parallelism, move |input| {
       let (element, context) = split(input);
+      // The reply and the context lie side by side until the reply is read.
+      let context = UserValue::new(context);
       let future = StreamError::catching(|| actor.ask_with_reply_to(|to| make(element, to.to_typed()), timeout))?;
       Ok(async move {
         let reply = future.await.map_err(|error| match error {
