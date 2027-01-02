@@ -13,7 +13,7 @@
   - 出どころ：オーナー決定（2026-12-07）、#2426、`scripts/lean_verify_ci.py`、`tools/lean/lakefile.lean`
 - バグ修正・機能追加・改善では、Quint と該当する MBT・負の対照に加え、純粋な判定・値オブジェクト・状態遷移規則の Lean 4 証明を同じ PR に入れる。対象となる証明を後続 issue に回す場合は実装完了としない。`sorry` や `admit` を残さない。
 - ロックや手続きコードに埋まった判定は `crates/*-domain`（`fraktor-actor-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-domain`・`fraktor-remote-domain`）などのドメイン層へ切り出す。`crates/*-domain` にドメインオブジェクトを追加・移設するときは、実装ファイルの正確なパスを `rust_paths` に明記し、同じ PR に対応する定理を添える。[ドメイン実装と証明の照合](../../scripts/check_domain_lean_coverage.py)
-- Rust の抽出元（`rust_paths`・`extract.crate_dir`・`extract.cargo_args` のパッケージ）が `crates/*/kernel` にある新しいターゲットを登録しない。純粋な型や判定を `crates/<group>/domain` へ移し、そこで証明する。`scripts/check_lean_kernel_targets.py` が、ターゲットを `scripts/lean-kernel-targets-baseline.json` と照合する。この一覧には、理由を付けた例外と、#3844 でこれから移すターゲットを載せる。
+- Rust の抽出元（`rust_paths`・`extract.crate_dir`・`extract.cargo_args` のパッケージ）が `crates/*/kernel` にある新しいターゲットを登録しない。純粋な型や判定を `crates/<group>/domain` へ移し、そこで証明する。`xtask lean-kernel-targets` が、ターゲットを `scripts/lean-kernel-targets-baseline.json` と照合する。この一覧には、理由を付けた例外と、#3844 でこれから移すターゲットを載せる。
 - Aeneas は `&mut` を後ろ向きの関数（backward function）に翻訳する。可変状態（`&mut self`）や入れ子でないループを持つ safe Rust も証明の対象にできる。
 
 ### Lean 対象外にできる変更

@@ -38,8 +38,6 @@ fn affected_paths() {
     ("scripts/check_domain_lean_coverage.py", "python ledger hygiene aislop"),
     ("scripts/check_domain_lean_coverage_test.py", "python ledger aislop"),
     ("scripts/domain-lean-coverage-baseline.json", "ledger hygiene"),
-    ("scripts/check_lean_kernel_targets.py", "python ledger hygiene aislop"),
-    ("scripts/check_lean_kernel_targets_test.py", "python ledger aislop"),
     ("scripts/lean-kernel-targets-baseline.json", "ledger hygiene"),
     ("scripts/lean-omega-baseline.json", "ledger hygiene"),
     ("scripts/lean_proof_source.py", "public-api python ledger hygiene aislop"),

@@ -149,7 +149,7 @@ Rust での形は、失敗の原因と、失敗が起きる場所で決める。
   3. **`alloc` を使ってよい**：`remote`・`persistence`・`edge` を含むすべての `crates/*/domain` で `alloc`（`String`・`Vec`・`BTreeMap`）を使ってよい。crate は `no_std` のままにする。
   4. **純粋な判定関数**：純粋な判定関数は `crates/*/domain` に置いてよい。Lean 4 の証明は入力の全域を対象とし、定理の文は実装を言い換えたものにしない。
   5. **`Arc` は不変な構造の共有だけ**：すべての `crates/*/domain` で標準の `alloc::sync::Arc` を使ってよい。ただし、パスの親ノードのような不変な構造を共有する場合に限る。内部可変性（`Cell`・`RefCell`・`Mutex`・`RwLock`・アトミック）と `Weak` は引き続き禁止する。ワークスペースの基準は、`thumbv7em-none-eabihf` のように `target_has_atomic = "ptr"` を満たす `no_std` ターゲットとする。
-  - Rust の抽出元が `crates/*/kernel` にある新しい Lean ターゲットは、`scripts/check_lean_kernel_targets.py` が拒否する。kernel に新しい型を足すときのレビューの問いは [Pekko 移植の規約](porting-rules.ja.md#kernel-に足す新しい型)にある。
+  - Rust の抽出元が `crates/*/kernel` にある新しい Lean ターゲットは、`xtask lean-kernel-targets` が拒否する。kernel に新しい型を足すときのレビューの問いは [Pekko 移植の規約](porting-rules.ja.md#kernel-に足す新しい型)にある。
   - 出どころ：#3844 に記録したオーナーの決定
 - **外部クレート依存**。既存の型と標準ライブラリで要件を満たせる場合は依存を増やさない。`parking_lot` は新規依存に加えない。ロックには `fraktor-actor-port` の `LockCell` や、`std` の adaptor で使う `std::sync` を検討する。
 - **試験専用の処理・迂回コードの禁止**：

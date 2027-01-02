@@ -149,7 +149,7 @@ Choose the Rust form by the cause of the failure and the place where it is raise
   3. **`alloc` is permitted**: Every `crates/*/domain` crate may use `alloc` (`String`, `Vec`, `BTreeMap`), including `remote`, `persistence`, and `edge`. The crates stay `no_std`.
   4. **Pure decision functions**: A pure decision function may live in `crates/*/domain`. Its Lean 4 proofs cover the full input domain, and their statements do not repeat the implementation.
   5. **`Arc` only for immutable sharing**: Every `crates/*/domain` crate may use the standard `alloc::sync::Arc`, strictly to share immutable structure, such as the parent nodes of a path. Interior mutability (`Cell`, `RefCell`, `Mutex`, `RwLock`, atomics) and `Weak` remain prohibited there. The baseline of the workspace is a `no_std` target with `target_has_atomic = "ptr"`, such as `thumbv7em-none-eabihf`.
-  - `scripts/check_lean_kernel_targets.py` rejects a new Lean target whose Rust source is in `crates/*/kernel`. The review question for a new kernel type is in [Porting Rules](porting-rules.md#new-kernel-types).
+  - `xtask lean-kernel-targets` rejects a new Lean target whose Rust source is in `crates/*/kernel`. The review question for a new kernel type is in [Porting Rules](porting-rules.md#new-kernel-types).
   - Source: Owner decisions recorded in #3844.
 - **External crate dependencies**: Do not add dependencies when existing types and the standard library suffice. Never add `parking_lot`. Prefer `LockCell` in `fraktor-actor-port` or `std::sync` in `std` adaptors.
 - **No test-only code or bypass hooks in production crates**:
