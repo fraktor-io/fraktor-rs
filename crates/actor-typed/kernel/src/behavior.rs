@@ -65,6 +65,7 @@ use core::{any::Any, fmt, mem};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::drop_one_by_one::{DropOneByOne, FailureChain};
+use fraktor_actor_kernel::kernel::UserValue;
 use fraktor_actor_port::PanicPayload;
 use fraktor_actor_typed_domain::behavior::{BehaviorTag, CanonicalStep};
 
@@ -104,17 +105,22 @@ pub struct Behavior<T: 'static> {
 ///
 /// `Receive` is Pekko's `ReceiveBehavior`, an extensible behavior whose
 /// function may give an unhandled message back.
+///
+/// No drop of a behavior panics. A behavior can be the last owner of its values while the code of the
+/// user panics or a spawn is refused, and a second panic during that unwind ends the process (#4214).
+/// So a variant that holds a value of the user itself guards it. `Receive`, `Stateful` and
+/// `Intercepted` guard each of their fields.
 enum Kind<T: 'static> {
-  Extensible(Arc<dyn ExtensibleBehavior<T>>),
+  Extensible(UserValue<Arc<dyn ExtensibleBehavior<T>>>),
   Receive(Arc<dyn ErasedReceiveBehavior<T>>),
   Stateful(Arc<dyn ErasedStatefulBehavior<T>>),
   Intercepted(Arc<dyn ErasedInterceptorBehavior<T>>),
-  Deferred(Factory<T>),
+  Deferred(UserValue<Factory<T>>),
   Empty,
   Ignore,
   Unhandled,
   Same,
-  Stopped(Option<PostStopCallback>),
+  Stopped(DropOneByOne<Option<PostStopCallback>>),
   /// Nobody but the behavior may hold the failure in the end, so it lets go of each value by itself.
   Failed(DropOneByOne<FailureChain<ActorError>>),
 }
@@ -133,7 +139,7 @@ impl<T: 'static> Behavior<T> {
   ///
   /// Mirrors extending `ExtensibleBehavior`.
   pub fn from_extensible(behavior: Arc<dyn ExtensibleBehavior<T>>) -> Self {
-    Self { kind: Kind::Extensible(behavior) }
+    Self { kind: Kind::Extensible(UserValue::new(behavior)) }
   }
 
   pub(crate) fn stateful(behavior: Arc<dyn ErasedStatefulBehavior<T>>) -> Self {
@@ -153,7 +159,7 @@ impl<T: 'static> Behavior<T> {
   }
 
   pub(crate) fn deferred(factory: Factory<T>) -> Self {
-    Self { kind: Kind::Deferred(factory) }
+    Self { kind: Kind::Deferred(UserValue::new(factory)) }
   }
 
   pub(crate) const fn empty() -> Self {
@@ -173,16 +179,16 @@ impl<T: 'static> Behavior<T> {
   }
 
   pub(crate) const fn stopped() -> Self {
-    Self { kind: Kind::Stopped(None) }
+    Self { kind: Kind::Stopped(DropOneByOne(None)) }
   }
 
   pub(crate) fn stopped_with_post_stop(post_stop: PostStopCallback) -> Self {
-    Self { kind: Kind::Stopped(Some(post_stop)) }
+    Self { kind: Kind::Stopped(DropOneByOne(Some(post_stop))) }
   }
 
   pub(crate) fn post_stop_callback(&self) -> Option<PostStopCallback> {
     match &self.kind {
-      | Kind::Stopped(callback) => callback.clone(),
+      | Kind::Stopped(callback) => callback.0.clone(),
       | _ => None,
     }
   }
@@ -397,12 +403,12 @@ impl<T: 'static> Behavior<T> {
   /// Pekko leaves them to the garbage collector, where they fail nobody.
   pub(crate) fn release(self, lost: &mut dyn FnMut(PanicPayload)) {
     match self.kind {
-      | Kind::Extensible(behavior) => UserDrop::release(behavior, lost),
+      | Kind::Extensible(behavior) => behavior.release(lost),
       | Kind::Receive(behavior) => behavior.release(lost),
       | Kind::Stateful(behavior) => behavior.release(lost),
       | Kind::Intercepted(behavior) => behavior.release(lost),
-      | Kind::Deferred(factory) => UserDrop::release(factory, lost),
-      | Kind::Stopped(callback) => UserDrop::release(callback, lost),
+      | Kind::Deferred(factory) => factory.release(lost),
+      | Kind::Stopped(callback) => UserDrop::release(callback.into_inner(), lost),
       | Kind::Failed(causes) => causes.into_iter().for_each(|cause| UserDrop::release(cause, lost)),
       | Kind::Empty | Kind::Ignore | Kind::Unhandled | Kind::Same => {},
     }
@@ -556,7 +562,7 @@ impl<T: 'static> Behavior<T> {
       | Kind::Deferred(_) => Err(BehaviorProtocolError::DeferredNotStarted { behavior: format!("{self:?}") }.into()),
       | Kind::Ignore => Ok(Behavior::same()),
       | Kind::Stopped(callback) => {
-        if let (Input::Signal(Signal::PostStop), Some(callback)) = (&input, callback) {
+        if let (Input::Signal(Signal::PostStop), Some(callback)) = (&input, &callback.0) {
           callback();
         }
         Ok(self.clone())
@@ -752,8 +758,11 @@ impl<T: 'static> Behavior<T> {
       | (Kind::Ignore, Kind::Ignore)
       | (Kind::Unhandled, Kind::Unhandled)
       | (Kind::Same, Kind::Same) => true,
-      | (Kind::Stopped(None), Kind::Stopped(None)) => true,
-      | (Kind::Stopped(Some(left)), Kind::Stopped(Some(right))) => Arc::ptr_eq(left, right),
+      | (Kind::Stopped(left), Kind::Stopped(right)) => match (&left.0, &right.0) {
+        | (None, None) => true,
+        | (Some(left), Some(right)) => Arc::ptr_eq(left, right),
+        | _ => false,
+      },
       | _ => false,
     }
   }
@@ -762,11 +771,11 @@ impl<T: 'static> Behavior<T> {
 impl<T: 'static> Clone for Behavior<T> {
   fn clone(&self) -> Self {
     let kind = match &self.kind {
-      | Kind::Extensible(behavior) => Kind::Extensible(behavior.clone()),
+      | Kind::Extensible(behavior) => Kind::Extensible(UserValue::new(Arc::clone(behavior))),
       | Kind::Stateful(behavior) => Kind::Stateful(behavior.clone()),
       | Kind::Receive(behavior) => Kind::Receive(behavior.clone()),
       | Kind::Intercepted(behavior) => Kind::Intercepted(behavior.clone()),
-      | Kind::Deferred(factory) => Kind::Deferred(factory.clone()),
+      | Kind::Deferred(factory) => Kind::Deferred(UserValue::new(Arc::clone(factory))),
       | Kind::Empty => Kind::Empty,
       | Kind::Ignore => Kind::Ignore,
       | Kind::Unhandled => Kind::Unhandled,
