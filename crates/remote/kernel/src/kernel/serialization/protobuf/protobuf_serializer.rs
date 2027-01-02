@@ -102,9 +102,8 @@ impl ProtobufSerializer {
   /// Resolves the reference that the Protobuf message `WireFormats.ActorRefData` names
   /// (`ProtobufSerializer.scala:99-105`).
   ///
-  /// `default_address` is the address that the serializers of remoting were set up with. The path is then
-  /// resolved through the cache that they use (`RemoteActorRefProvider.scala:573-582`). A path that names
-  /// nothing leads to dead letters.
+  /// The path is resolved through the cache that the serializers of remoting use
+  /// (`RemoteActorRefProvider.scala:573-582`). A text that is no path leads to dead letters.
   ///
   /// # Errors
   ///
@@ -113,14 +112,10 @@ impl ProtobufSerializer {
   /// # Panics
   ///
   /// Panics when the system has already been dropped.
-  pub fn deserialize_actor_ref(
-    system: &WeakActorSystem,
-    default_address: Option<&Address>,
-    bytes: &[u8],
-  ) -> Result<ActorRef, SerializationError> {
+  pub fn deserialize_actor_ref(system: &WeakActorSystem, bytes: &[u8]) -> Result<ActorRef, SerializationError> {
     // Without the serializers of remoting there is no cache, as before the start of Pekko's provider.
-    let caches = system.extension(&ActorRefResolveCachesId::new(default_address.cloned())).ok();
-    ActorRefFormat::new(system, default_address, caches.as_deref()).decode(&ControlPayload::Message(bytes))
+    let caches = system.extension(&ActorRefResolveCachesId).ok();
+    ActorRefFormat::new(system, None, caches.as_deref()).decode(&ControlPayload::Message(bytes))
   }
 
   fn writer(&self, message: &Message) -> Result<&ProtobufType, ProtobufSerializerError> {

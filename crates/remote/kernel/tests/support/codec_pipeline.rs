@@ -287,7 +287,6 @@ impl Pipeline {
     let now = clock.clone();
     let decoder = DecoderStage::new(
       system.downgrade(),
-      None,
       move |_| lookup.lock().unwrap().clone(),
       move || now.now().as_nanos() as u64,
     )

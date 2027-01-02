@@ -154,7 +154,7 @@ impl ArterySerializationSetup {
       cx.add_reference_binding(ThrowableTypeRegistry::THROWABLE, JAVA);
       let caches = cx
         .system()
-        .register_extension(&ActorRefResolveCachesId::new(default_address.clone()))
+        .register_extension(&ActorRefResolveCachesId)
         .expect("nothing in the creation of the caches can fail or ask for them again");
       let system = cx.system().downgrade();
       let mut artery = ArteryMessageSerializer::with_config(system.clone(), artery_id, limits);

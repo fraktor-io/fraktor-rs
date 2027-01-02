@@ -19,7 +19,6 @@
 use alloc::boxed::Box;
 use core::time::Duration;
 
-use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::WeakActorSystem},
   sync::{Arc, SpinLockFactory},
@@ -61,7 +60,6 @@ const ADVERTISE_MANIFESTS: TimerKey = TimerKey::new(3);
 /// and holds back what follows it. The stage needs the timers of its materialization.
 pub struct DecoderStage {
   system: WeakActorSystem,
-  address: Option<Address>,
   lookup: Arc<dyn Fn(u64) -> Option<CodecAssociation> + Send + Sync>,
   clock: Arc<dyn Fn() -> u64 + Send + Sync>,
   remote_daemon: RemoteDaemonLookup,
@@ -73,13 +71,11 @@ impl DecoderStage {
   #[must_use]
   pub fn new(
     system: WeakActorSystem,
-    address: Option<Address>,
     lookup: impl Fn(u64) -> Option<CodecAssociation> + Send + Sync + 'static,
     clock: impl Fn() -> u64 + Send + Sync + 'static,
   ) -> Self {
     Self {
       system,
-      address,
       lookup: Arc::new(lookup),
       clock: Arc::new(clock),
       remote_daemon: Arc::new(|_: &ActorPath| None),
@@ -233,11 +229,7 @@ impl FlowStage for DecoderStage {
     let id = cx.stage_id().ok_or_else(|| StreamError::from_message("missing decoder stage index"))?;
     let serializers = SerializerIdentities::of(&self.system)?;
     let timers = registry.stage_timers(id);
-    let cache = ActorRefResolveCache::with_remote_daemon(
-      self.system.clone(),
-      self.address.clone(),
-      Arc::clone(&self.remote_daemon),
-    );
+    let cache = ActorRefResolveCache::with_remote_daemon(self.system.clone(), Arc::clone(&self.remote_daemon));
     let decoder = Decoder {
       recipients: RemoteRecipients::new(cache, timers.clone()),
       serializers,

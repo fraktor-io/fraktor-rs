@@ -51,6 +51,7 @@ use fraktor_remote_kernel::kernel::{
   envelope::OutboundEnvelope,
   remote_provider::{transport::RemoteTransport, RemoteActorRefProviderFactory, RemoteSettings},
   remote_watcher::{UnwatchRemote, WatchRemote},
+  serialization::ArterySerializationSetup,
   system_message::SystemMessageEnvelope,
 };
 
@@ -173,6 +174,7 @@ impl ProviderHost {
     };
     let bootstrap = BootstrapSetup::new().with_actor_ref_provider_factory(ProviderSelection::Remote, Arc::new(factory));
     let setup = ActorSystemSetup::empty().with_setup(bootstrap);
+    let setup = ArterySerializationSetup::with_default_address(Self::own_address()).prepend_to(setup);
     let mut system = if driven {
       let setup = setup.with_setup(ClockSetup::new(Arc::new(ManualClock::default())));
       ActorSystem::try_with_setup("own", Arc::new(TestBoundary::threadless()), setup)?

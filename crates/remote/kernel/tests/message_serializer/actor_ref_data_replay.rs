@@ -130,8 +130,7 @@ impl Harness {
   }
 
   fn read(&self, bytes: &[u8]) -> Result<ActorRef, SerializationErrorKind> {
-    ProtobufSerializer::deserialize_actor_ref(&self.system.downgrade(), Some(&address()), bytes)
-      .map_err(|error| error.kind())
+    ProtobufSerializer::deserialize_actor_ref(&self.system.downgrade(), bytes).map_err(|error| error.kind())
   }
 
   /// The name that the spec has for `bytes`, which must be exactly those of one of its data.

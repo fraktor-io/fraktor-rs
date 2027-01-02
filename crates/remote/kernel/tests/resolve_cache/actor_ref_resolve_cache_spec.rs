@@ -85,9 +85,19 @@ fn a_path_without_an_actor_is_resolved_again() {
 #[test]
 fn a_text_that_is_no_path_leads_to_dead_letters() {
   let fixture = Fixture::new();
-  for text in ["", "no path", "pekko://other/user/a"] {
+  for text in ["", "no path"] {
     assert_eq!(read(&fixture.serialization, text), fixture.system.dead_letters(), "{text}");
   }
+}
+
+/// A remote reference refuses a path without a host, so the path names nobody (`RemoteActorRefProvider.scala:592-610,730-731`).
+#[test]
+fn a_path_of_another_system_without_a_host_names_nobody() {
+  let fixture = Fixture::new();
+  let path = "pekko://other/user/a";
+  let reference = read(&fixture.serialization, path);
+  assert!(reference.is_empty_local());
+  assert_eq!(reference.path().to_string(), path);
 }
 
 /// Every reference to a remote path is equal, so whether one was kept shows only in what it drives out.

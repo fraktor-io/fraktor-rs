@@ -23,8 +23,11 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef},
   dispatch::SystemMessage,
   message::Message,
+  serialization::SerializationExtension,
 };
-use fraktor_remote_kernel::kernel::remote_provider::RemoteSettings;
+use fraktor_remote_kernel::kernel::{
+  control::ProtoWriter, remote_provider::RemoteSettings, serialization::MiscMessageSerializer,
+};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -240,7 +243,33 @@ impl PartialEq for Comparison {
   }
 }
 
+/// How the walk gets the references that the contract resolves from a text.
+#[derive(Clone, Copy, Debug)]
+enum Source {
+  /// A caller asks the provider.
+  Provider,
+  /// A message carries the text, and the serializer reads the reference (`MiscMessageSerializer.scala:458-462`).
+  Message,
+}
+
+impl Source {
+  fn resolve(self, host: &ProviderHost, text: &str) -> ActorRef {
+    match self {
+      | Self::Provider => host.provider().resolve_actor_ref_str(text),
+      | Self::Message => {
+        // `ContainerFormats.ActorRef`, whose only field is the path.
+        let mut bytes = ProtoWriter::new();
+        bytes.bytes::<1>(text.as_bytes());
+        let serialization = host.system.extension(&SerializationExtension).expect("the serialization extension");
+        let message = serialization.deserialize(&bytes.finish(), MiscMessageSerializer::DEFAULT_ID, "G");
+        message.expect("a reference").downcast_ref::<ActorRef>().expect("a reference").clone()
+      },
+    }
+  }
+}
+
 struct Walk {
+  source: Source,
   driven: bool,
   host: Option<ProviderHost>,
   view: View,
@@ -291,7 +320,7 @@ impl Walk {
   fn send(&mut self, fails: bool, send: impl FnOnce(&mut ProviderHost, &ActorRef)) {
     let host = self.host.as_mut().expect("the system runs");
     let place = Place { address: Address::Peer, below: Below::Running };
-    let remote = host.system.resolve_actor_ref(&ActorPath::from_string(&place.text()).expect("a path"));
+    let remote = self.source.resolve(host, &place.text());
     drop((host.take_lines(), host.transport().take_sent()));
     host.transport().fail_sends(fails);
     send(&mut *host, &remote);
@@ -355,13 +384,14 @@ impl Walk {
   }
 
   fn resolve_text(&mut self, text: Text) {
+    let source = self.source;
     self.call(|host| {
       let text = match text {
         | Text::IgnorePath => ActorRef::ignore().path().to_string(),
         | Text::NoPath => "no path".to_owned(),
         | Text::PathAt(place) => place.text(),
       };
-      Answer::Resolved(kind(host, &host.provider().resolve_actor_ref_str(&text)))
+      Answer::Resolved(kind(host, &source.resolve(host, &text)))
     });
   }
 
@@ -498,9 +528,9 @@ impl Driver for Walk {
   }
 }
 
-fn replay(driven: bool, init: &str, step: &str, entry: &str) -> (ReplayResult<()>, Rc<RefCell<Log>>) {
+fn replay(source: Source, driven: bool, init: &str, step: &str, entry: &str) -> (ReplayResult<()>, Rc<RefCell<Log>>) {
   let log = Rc::new(RefCell::new(Log::default()));
-  let walk = Walk { driven, host: None, view: View::INITIAL, log: Rc::clone(&log) };
+  let walk = Walk { source, driven, host: None, view: View::INITIAL, log: Rc::clone(&log) };
   let outcome = match ReplayMode::from_env().expect("a valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
       let entry = format!("remote_actor_ref_provider_contract/{entry}");
@@ -525,8 +555,8 @@ fn replay(driven: bool, init: &str, step: &str, entry: &str) -> (ReplayResult<()
   (outcome, log)
 }
 
-fn assert_follows(driven: bool) {
-  let (outcome, log) = replay(driven, "init", "step", "init");
+fn assert_follows(source: Source, driven: bool) {
+  let (outcome, log) = replay(source, driven, "init", "step", "init");
   let log = log.borrow();
   assert_eq!(log.divergence, None, "the code parts from the walk");
   outcome.expect("the replay runs to its end");
@@ -552,19 +582,19 @@ fn assert_follows(driven: bool) {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_actor_ref_provider_matches_quint_spec() {
-  assert_follows(true);
+  assert_follows(Source::Provider, true);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_actor_ref_provider_matches_quint_spec_on_threads() {
-  assert_follows(false);
+  assert_follows(Source::Provider, false);
 }
 
 /// Replays the walk with `mutant`, and returns where the code parts from it.
-fn divergence_of(mutant: &str) -> Divergence {
+fn divergence_of(source: Source, mutant: &str) -> Divergence {
   let step = format!("{mutant}Step");
-  let (outcome, log) = replay(true, "init", &step, &step);
+  let (outcome, log) = replay(source, true, "init", &step, &step);
   let divergence = log.borrow().divergence.clone();
   divergence.unwrap_or_else(|| panic!("the code follows {mutant}: {outcome:?}"))
 }
@@ -572,54 +602,70 @@ fn divergence_of(mutant: &str) -> Divergence {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_actor_ref_provider_rejects_each_mutant() {
+  assert_rejects_each_mutant(Source::Provider);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn deserialized_references_match_quint_spec() {
+  assert_follows(Source::Message, true);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn deserialized_references_reject_each_mutant() {
+  assert_rejects_each_mutant(Source::Message);
+}
+
+fn assert_rejects_each_mutant(source: Source) {
   let resolved = |watches, reference| View { answer: Answer::Resolved(reference), asked: true, ..View::up(watches) };
   let ended = |watches| View { shut_down: true, ..View::up(watches) };
 
-  let found = divergence_of("mutantCachesEmptyLocal");
+  let found = divergence_of(source, "mutantCachesEmptyLocal");
   let actual = resolved(found.actual.watches, Reference::EmptyLocal);
   let action = "mutantCachesEmptyLocal".to_owned();
   assert_eq!(found, Divergence { action, expected: View { asked: false, ..actual }, actual }, "nothing is kept");
 
-  let found = divergence_of("mutantAcceptsWrongProtocol");
+  let found = divergence_of(source, "mutantAcceptsWrongProtocol");
   let up = View { asked: true, ..View::up(found.actual.watches) };
   let expected = View { answer: Answer::Anchored(Reference::Remote), ..up };
   let actual = View { answer: Answer::Anchored(Reference::EmptyLocal), logged: true, ..up };
   let action = "mutantAcceptsWrongProtocol".to_owned();
   assert_eq!(found, Divergence { action, expected, actual }, "the protocol is refused and logged");
 
-  let found = divergence_of("mutantResolvesOwnRemoteAsRemote");
+  let found = divergence_of(source, "mutantResolvesOwnRemoteAsRemote");
   let watches = found.actual.watches;
   let (expected, actual) = (resolved(watches, Reference::Remote), resolved(watches, Reference::Local));
   let action = "mutantResolvesOwnRemoteAsRemote".to_owned();
   assert_eq!(found, Divergence { action, expected, actual }, "the own address leads to the actor");
 
-  let found = divergence_of("mutantInterceptsWatcherOwnWatch");
+  let found = divergence_of(source, "mutantInterceptsWatcherOwnWatch");
   let expected = View { delivery: Delivery::ToRemoteWatcher, ..View::up(true) };
   let actual = View { delivery: Delivery::OnWire, ..View::up(true) };
   let action = "mutantInterceptsWatcherOwnWatch".to_owned();
   assert_eq!(found, Divergence { action, expected, actual }, "the remote watcher watches over the wire");
 
-  let found = divergence_of("mutantDropsRemoteTellSilently");
+  let found = divergence_of(source, "mutantDropsRemoteTellSilently");
   let up = View::up(found.actual.watches);
   let expected = View { delivery: Delivery::DroppedSilently, ..up };
   let action = "mutantDropsRemoteTellSilently".to_owned();
   let actual = View { delivery: Delivery::OnWire, ..up };
   assert_eq!(found, Divergence { action, expected, actual }, "a message is sent");
 
-  let found = divergence_of("mutantShutdownSkipsTransport");
+  let found = divergence_of(source, "mutantShutdownSkipsTransport");
   let watches = found.actual.watches;
   let expected = View { system: Life::Ended, ..ended(watches) };
   let actual = View { system: Life::Stopping, ..ended(watches) };
   let action = "mutantShutdownSkipsTransport".to_owned();
   assert_eq!(found, Divergence { action, expected, actual }, "the system waits for the transport");
 
-  let found = divergence_of("mutantTransportBindFailureStartsSystem");
+  let found = divergence_of(source, "mutantTransportBindFailureStartsSystem");
   let expected = View { system: Life::Up, ..View::INITIAL };
   let actual = View { system: Life::StartFailed, ..View::INITIAL };
   let action = "mutantTransportBindFailureStartsSystem".to_owned();
   assert_eq!(found, Divergence { action, expected, actual }, "no system without its transport");
 
-  let found = divergence_of("mutantPublishesDroppedWatch");
+  let found = divergence_of(source, "mutantPublishesDroppedWatch");
   let up = View::up(found.actual.watches);
   let expected = View { delivery: Delivery::ToDeadLetters, ..up };
   let actual = View { delivery: Delivery::WatcherIsTold, ..up };
