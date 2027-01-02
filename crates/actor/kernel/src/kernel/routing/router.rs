@@ -21,6 +21,7 @@ use alloc::vec::Vec;
 use fraktor_actor_domain::routing::SelectedRouteeVerdict;
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::{Message, UntakenMessage};
 use crate::kernel::routing::consistent_hashing::ConsistentHashableEnvelope;
 use crate::kernel::routing::Broadcast;
@@ -37,13 +38,14 @@ use crate::kernel::sync::Arc;
 #[derive(Clone)]
 pub struct Router {
   logic: Arc<dyn RoutingLogic>,
-  routees: Vec<Routee>,
+  /// Two routees of the user may both panic in their drop (#4224).
+  routees: DropOneByOne<Vec<Routee>>,
 }
 
 impl Router {
   /// Creates a `Router` with the given `logic` and initial `routees`.
   pub fn new(logic: Arc<dyn RoutingLogic>, routees: Vec<Routee>) -> Self {
-    Self { logic, routees }
+    Self { logic, routees: DropOneByOne(routees) }
   }
 
   /// Returns the routing logic used by this router.
@@ -59,7 +61,7 @@ impl Router {
   /// Returns a new `Router` with the same logic and `routees` replacing the
   /// current routee list.
   pub fn with_routees(&self, routees: Vec<Routee>) -> Self {
-    Self { logic: Arc::clone(&self.logic), routees }
+    Self::new(Arc::clone(&self.logic), routees)
   }
 
   /// Returns a new `Router` with `routee` appended.

@@ -32,6 +32,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee;
 use fraktor_actor_kernel::kernel::routing::CustomRoutee;
@@ -63,7 +64,7 @@ impl RoutingLogic for RedundancyRoutingLogic {
     for _ in 0..self.nbr_copies {
       targets.push(self.round_robin.select(message, routees).into_routee());
     }
-    SelectedRoutee::Owned(Routee::Several(targets))
+    SelectedRoutee::Owned(Routee::Several(DropOneByOne(targets)))
   }
 }
 

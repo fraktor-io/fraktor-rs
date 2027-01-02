@@ -20,6 +20,7 @@ use core::time::Duration;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::Status;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::{Message, UntakenMessage};
 use crate::kernel::routing::{
@@ -38,13 +39,13 @@ mod tests;
 /// a routee and not a reference: the router hands it out as a
 /// [`Routee::Custom`], so nothing can address it, select from it or watch it.
 pub(crate) struct ScatterGatherRoutees {
-  routees: Vec<Routee>,
+  routees: DropOneByOne<Vec<Routee>>,
   within: Duration,
 }
 
 impl ScatterGatherRoutees {
   pub(crate) fn new(routees: Vec<Routee>, within: Duration) -> Self {
-    Self { routees, within }
+    Self { routees: DropOneByOne(routees), within }
   }
 
   /// Returns the system of the first routee that has one, whose scheduler
@@ -77,7 +78,7 @@ impl ScatterGatherRoutees {
       return;
     };
     let request = Arc::new(ScatterGatherRequest::new(dead_letters.clone()));
-    for routee in &self.routees {
+    for routee in self.routees.iter() {
       self.ask(routee, message, &request, &system);
     }
     request.pipe_to(sender);

@@ -24,6 +24,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Status;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
@@ -227,7 +228,7 @@ fn unqueryable_non_empty_routees_stay_pending_past_within() {
   assert!(matches!(nested_custom, Routee::Custom(_)));
 
   let outer_logic = Arc::new(ScatterGatherFirstCompletedRoutingLogic::new(WITHIN));
-  for routee in [nested_custom, Routee::NoRoutee, Routee::Several(vec![Routee::ActorRef(worker)])] {
+  for routee in [nested_custom, Routee::NoRoutee, Routee::Several(DropOneByOne(vec![Routee::ActorRef(worker)]))] {
     let outer_router = Router::new(outer_logic.clone(), vec![routee]);
     outer_router.route(Message::new("outer"), probe.clone(), &dead_letters);
   }
@@ -260,7 +261,7 @@ fn unqueryable_non_empty_routee_send_with_cellless_sender_stays_pending() {
   external.run_until_idle();
 
   let logic = ScatterGatherFirstCompletedRoutingLogic::new(WITHIN);
-  for routees in [vec![Routee::NoRoutee], vec![Routee::Several(vec![Routee::ActorRef(worker)])]] {
+  for routees in [vec![Routee::NoRoutee], vec![Routee::Several(DropOneByOne(vec![Routee::ActorRef(worker)]))]] {
     let pending_sender = askee.ask("make-sender");
     external.run_until_idle();
     let sender_reply_addr = rx.try_recv().expect("sender temporary reply address");

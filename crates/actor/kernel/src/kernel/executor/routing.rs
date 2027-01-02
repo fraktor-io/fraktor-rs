@@ -262,7 +262,7 @@ impl Actor for RouterHeadActor {
     if let Some(routed) = &self.routed {
       if message.is::<GetRoutees>() {
         let sender = context.sender();
-        context.tell(&sender, Routees::new(routed.routees()));
+        context.tell(&sender, Routees::new(routed.routees().into_inner()));
         return Ok(());
       }
       if let Some(add) = message.downcast_ref::<AddRoutee>() {

@@ -44,7 +44,7 @@ use crate::kernel::UserValue;
 /// A ring, with the address and the routees that it was built for.
 struct RingCache {
   self_address: Address,
-  routees: Vec<Routee>,
+  routees: DropOneByOne<Vec<Routee>>,
   ring: ConsistentHash<ConsistentRoutee>,
 }
 
@@ -149,7 +149,8 @@ impl ConsistentHashingRoutingLogic {
     }
     let entries = routees.iter().map(|routee| ConsistentRoutee::new(routee.clone(), self_address.clone()));
     let ring = ConsistentHash::new(entries, self.virtual_nodes_factor);
-    let fresh = Arc::new(RingCache { self_address: self_address.clone(), routees: routees.to_vec(), ring });
+    let fresh =
+      Arc::new(RingCache { self_address: self_address.clone(), routees: DropOneByOne(routees.to_vec()), ring });
     let replaced = self.cache.with(|slot| slot.replace(Arc::clone(&fresh)));
     drop(replaced);
     Some(fresh)

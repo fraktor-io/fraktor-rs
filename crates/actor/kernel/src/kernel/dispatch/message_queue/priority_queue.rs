@@ -55,9 +55,11 @@ struct Heap {
 
 // Ordered so that the heap's maximum is the next envelope out: the highest
 // priority, then (in a stable queue) the lowest sequence number.
+//
+// The envelope keeps the panic of its drop inside, so the heap may drop several entries in one go (#4224).
 struct Entry {
   key: (MessagePriority, Reverse<u64>),
-  envelope: Envelope,
+  envelope: UserValue<Envelope>,
 }
 
 impl PartialEq for Entry {
@@ -107,7 +109,7 @@ impl MessageQueue for PriorityQueue {
 
   fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
     let priority = envelope.priority();
-    let envelope = envelope.into_envelope();
+    let envelope = UserValue::new(envelope.into_envelope());
     let stable = self.stable;
     self.state.with(|heap| {
       let seq = if stable { heap.next_seq } else { 0 };
@@ -118,7 +120,7 @@ impl MessageQueue for PriorityQueue {
   }
 
   fn dequeue(&self) -> Option<Envelope> {
-    self.state.with(|heap| heap.entries.pop().map(|entry| entry.envelope))
+    self.state.with(|heap| heap.entries.pop()).map(|entry| entry.envelope.into_inner())
   }
 
   fn has_messages(&self) -> bool {
@@ -133,7 +135,7 @@ impl MessageQueue for PriorityQueue {
     self.state.with(|heap| {
       let mut drained = Vec::with_capacity(heap.entries.len());
       while let Some(entry) = heap.entries.pop() {
-        drained.push(entry.envelope);
+        drained.push(entry.envelope.into_inner());
       }
       drained
     })

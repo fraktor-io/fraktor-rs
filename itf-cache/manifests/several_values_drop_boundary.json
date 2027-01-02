@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "several_values_drop_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/several_values_drop_boundary.qnt",
+      "trace": "itf-cache/traces/several_values_drop_boundary/init.itf.json",
+      "kind": "run",
+      "main": "several_values_drop_boundary",
+      "init": "init",
+      "seed": "0x4224",
+      "max_samples": 30,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "9ce80a810f16217ac094c490f5c4b2399bf96f8b78a6b659f7dfe16da3282297",
+      "itf_json_hash": "60f07a5fe3a7e2d16955646cf296eb6ff15ff55132c09f46c405cf206cf8da43"
+    },
+    "several_values_drop_boundary/mutantStepCheckEndsTheProcess": {
+      "spec": "crates/actor/kernel/specs/boundary/several_values_drop_boundary.qnt",
+      "trace": "itf-cache/traces/several_values_drop_boundary/mutantStepCheckEndsTheProcess.itf.json",
+      "kind": "run",
+      "main": "several_values_drop_boundary",
+      "init": "init",
+      "step": "mutantStepCheckEndsTheProcess",
+      "seed": "0x4224",
+      "max_samples": 30,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "9ce80a810f16217ac094c490f5c4b2399bf96f8b78a6b659f7dfe16da3282297",
+      "itf_json_hash": "c91e82a5e1bdcca01e2d98ad2533fb4a2efa4712fcfcf2c5fa97893c9518f2d6"
+    },
+    "several_values_drop_boundary/mutantStepQueueEndsTheProcess": {
+      "spec": "crates/actor/kernel/specs/boundary/several_values_drop_boundary.qnt",
+      "trace": "itf-cache/traces/several_values_drop_boundary/mutantStepQueueEndsTheProcess.itf.json",
+      "kind": "run",
+      "main": "several_values_drop_boundary",
+      "init": "init",
+      "step": "mutantStepQueueEndsTheProcess",
+      "seed": "0x4224",
+      "max_samples": 30,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "9ce80a810f16217ac094c490f5c4b2399bf96f8b78a6b659f7dfe16da3282297",
+      "itf_json_hash": "8a0c56dbc09479985dc66dd04fd1d31a6c37601444911657ac771869320e5f1e"
+    },
+    "several_values_drop_boundary/mutantStepRouterLeaks": {
+      "spec": "crates/actor/kernel/specs/boundary/several_values_drop_boundary.qnt",
+      "trace": "itf-cache/traces/several_values_drop_boundary/mutantStepRouterLeaks.itf.json",
+      "kind": "run",
+      "main": "several_values_drop_boundary",
+      "init": "init",
+      "step": "mutantStepRouterLeaks",
+      "seed": "0x4224",
+      "max_samples": 30,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "9ce80a810f16217ac094c490f5c4b2399bf96f8b78a6b659f7dfe16da3282297",
+      "itf_json_hash": "694285db52fe9d06106aa786290ffa63fa6398f74f0f4fee1fef1607f94a2a45"
+    }
+  }
+}

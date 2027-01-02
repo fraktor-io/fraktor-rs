@@ -1,0 +1,18 @@
+{
+  "issue": 4224,
+  "behavior": "A mailbox, a router, a delivery or a send that lets go of several values of the user never ends the process, because the original leaves them to the garbage collector (dispatch/Mailbox.scala:756-820, routing/Router.scala:83-145, actor/dungeon/Dispatch.scala:172-207)",
+  "spec": "crates/actor/kernel/specs/boundary/several_values_drop_boundary.qnt",
+  "module": "several_values_drop_boundary",
+  "run": "everyOwnerLetsGoTest",
+  "replay": "several-values-drop",
+  "evidence": {
+    "operation": "Drop a priority queue with two envelopes, a router, a destination, a reply, a tail-chopping or a scatter-gather delivery with two custom routees, and send a message whose envelope fails in the serialization check, while the drop of each value panics",
+    "observation": "The process goes on, each value is dropped once, and the failed send is logged",
+    "pending": {
+      "quint": "Locally, quint test passes 6 runs, three of them for the broken steps; quint verify is left to CI, and no CI run is recorded yet",
+      "reach": "Locally, several_values_drop_matches_cached_walks passes on cached walks that take each of the 7 actions, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, several_values_drop_rejects_cached_mutants names the step and the field of each of the three controls; no CI run is recorded yet",
+      "before_fix": "Locally, with the kernel before the fix, the cached walks end the test process with SIGABRT; no CI run is recorded"
+    }
+  }
+}

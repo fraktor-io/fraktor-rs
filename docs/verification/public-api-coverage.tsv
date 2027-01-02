@@ -11006,7 +11006,7 @@ pub fraktor_actor_kernel::kernel::routing::Routee::ActorRef(ActorRef)	gap-actor-
 pub fraktor_actor_kernel::kernel::routing::Routee::ActorSelection(ActorSelection)	gap-actor-routing
 pub fraktor_actor_kernel::kernel::routing::Routee::Custom(Arc<dyn CustomRoutee>)	gap-actor-routing
 pub fraktor_actor_kernel::kernel::routing::Routee::NoRoutee	gap-actor-routing
-pub fraktor_actor_kernel::kernel::routing::Routee::Several(Vec<Routee>)	gap-actor-routing
+pub fraktor_actor_kernel::kernel::routing::Routee::Several(DropOneByOne<Vec<Routee>>)	routee-several-drop
 pub fraktor_actor_kernel::kernel::routing::RouterDeliveryError::NoActorSystem	data-value
 pub fraktor_actor_kernel::kernel::routing::RouterDeliveryError::SystemNotRunning	data-value
 pub fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey::Bytes(Vec<u8>)	data-value

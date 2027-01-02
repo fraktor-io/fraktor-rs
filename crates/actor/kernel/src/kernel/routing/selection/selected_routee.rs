@@ -19,6 +19,7 @@
 use fraktor_actor_domain::routing::{SelectedRouteeShape, SelectedRouteeVerdict};
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::{Message, UntakenMessage};
 use crate::kernel::routing::Routee;
@@ -86,7 +87,7 @@ impl SelectedRoutee<'_> {
     match self {
       | Self::None => Routee::NoRoutee,
       | Self::One(routee) => routee.clone(),
-      | Self::Several(routees) => Routee::Several(routees.to_vec()),
+      | Self::Several(routees) => Routee::Several(DropOneByOne(routees.to_vec())),
       | Self::Owned(routee) => routee,
     }
   }
