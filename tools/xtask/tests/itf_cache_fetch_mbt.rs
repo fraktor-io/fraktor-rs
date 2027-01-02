@@ -4,24 +4,33 @@
 //! `Begin` runs the real command against a local server that offers what the model says. The server
 //! notes each request together with the traces that are local when it arrives. Every later step
 //! takes the next part of what happened: one source that was asked, or the end of the command, once
-//! every request has had its step. A
-//! command that asks another source, asks again, or ends early therefore differs at that step.
+//! every request has had its step. A command that asks another source, asks again, or ends early
+//! therefore differs at that step. Quint is a script that reports its start to the same server and
+//! writes the recorded bytes or other ones. `JudgeRows` runs `xtask itf-cache size-cap` in the
+//! checkout that the command left.
+//!
+//! The tests behind the replay cover what the model leaves out: the output for the next step of a
+//! workflow, the base snapshot of the bucket, and a round trip without traces in the checkout
+//! (#4205).
 
 use std::{
   cell::RefCell,
   collections::{BTreeMap, BTreeSet, VecDeque},
   fs,
-  path::Path,
+  os::unix::fs::PermissionsExt,
+  path::{Path, PathBuf},
+  process::Command,
   rc::Rc,
   sync::{Arc, Mutex},
 };
 
-use itf_cache_domain::{advance, source_verdict, SourceFacts, SourceVerdict};
+use itf_cache_domain::{advance, source_verdict, SourceFacts, SourceVerdict, TRACE_CAP_BYTES};
 use quint_connect::{
   runner::{run_test, Config, RunConfig, TestConfig},
   Driver, Result, State, Step,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+use serde_json::{json, Value};
 use workflow_verify::xtask_cli;
 
 #[path = "itf_cache/server.rs"]
@@ -32,17 +41,26 @@ const SPEC: &str = "specs/boundary/itf_cache_fetch_boundary.qnt";
 const MAIN: &str = "itf_cache_fetch_boundary";
 const SEED: &str = "0x4084";
 const HEALTH: &str = "/minio/health/live";
+const MANIFEST: &str = "itf-cache/manifests/demo.json";
+const LOCK: &str = "docs/verification/itf-cache-size-cap.lock";
+/// The version of Quint that the base commit pins, so that its snapshot has another name.
+const BASE_QUINT: &str = "0.34.0";
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 9] = [
+const RUNS: [(&str, usize); 14] = [
   ("alreadyLocalTest", 2),
-  ("offlineTest", 2),
-  ("fullBucketTest", 4),
+  ("offlineTest", 3),
+  ("fullBucketTest", 5),
   ("partialBucketTest", 5),
   ("sickBucketTest", 4),
   ("refusingBucketTest", 5),
   ("noBucketTest", 3),
   ("exhaustedTest", 5),
   ("noSourceTest", 2),
+  ("baseTest", 4),
+  ("generatedTest", 5),
+  ("offlineGeneratedTest", 3),
+  ("rejectedTest", 5),
+  ("strayRowTest", 3),
 ];
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
@@ -62,8 +80,23 @@ impl Trace {
     }
   }
 
+  /// What `xtask itf-cache generate` makes of the output of Quint. The first trace is above the cap
+  /// of `size-cap`, so it needs its row.
   fn json(self) -> String {
-    format!("{{\"vars\":[\"x\"],\"states\":[{{\"x\":\"{}\"}}]}}\n", self.name())
+    let size = if self == Self::First { usize::try_from(TRACE_CAP_BYTES).expect("a size") } else { 0 };
+    let state = format!("{}{}", self.name(), "-".repeat(size));
+    format!("{{\"#meta\":{{\"format\":\"ITF\"}},\"states\":[{{\"x\":\"{state}\"}}],\"vars\":[\"x\"]}}\n")
+  }
+
+  /// What Quint writes: the same with the time of its run. An unfaithful one has another state.
+  fn quint_output(self, is_faithful: bool) -> String {
+    let mut trace: Value = serde_json::from_str(&self.json()).expect("read the trace");
+    trace["#meta"]["timestamp"] = json!(1);
+    trace["#meta"]["description"] = json!("Created by Quint on Sat Jan 02 2027");
+    if !is_faithful {
+      trace["states"][0]["x"] = json!("other");
+    }
+    trace.to_string()
   }
 
   fn hash(self) -> String {
@@ -73,12 +106,47 @@ impl Trace {
 
 type Traces = BTreeSet<Trace>;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-#[serde(tag = "tag")]
+/// Reads the record of two flags that the model has for a set of traces.
+fn traces<'de, D: Deserializer<'de>>(from: D) -> std::result::Result<Traces, D::Error> {
+  #[derive(Deserialize)]
+  struct Flags {
+    first:  bool,
+    second: bool,
+  }
+  let Flags { first, second } = Flags::deserialize(from)?;
+  Ok(Trace::ALL.into_iter().filter(|trace| if *trace == Trace::First { first } else { second }).collect())
+}
+
+/// Who was asked, in the order in which the command asks.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum Request {
   Probe,
   Bucket,
   Mirror,
+  Base,
+  Quint,
+}
+
+/// Reads the record of flags that the model has for the requests. A replay compares it after every
+/// request, so the order is compared as well.
+fn requests<'de, D: Deserializer<'de>>(from: D) -> std::result::Result<Vec<Request>, D::Error> {
+  #[derive(Deserialize)]
+  struct Flags {
+    probe:  bool,
+    bucket: bool,
+    mirror: bool,
+    base:   bool,
+    quint:  bool,
+  }
+  let asked = Flags::deserialize(from)?;
+  let flags = [
+    (asked.probe, Request::Probe),
+    (asked.bucket, Request::Bucket),
+    (asked.mirror, Request::Mirror),
+    (asked.base, Request::Base),
+    (asked.quint, Request::Quint),
+  ];
+  Ok(flags.into_iter().filter(|(asked, _)| *asked).map(|(_, request)| request).collect())
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -87,7 +155,7 @@ enum BucketKind {
   NoBucket,
   Sick,
   Refusing,
-  Serving(Traces),
+  Serving(#[serde(deserialize_with = "traces")] Traces),
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -95,7 +163,22 @@ enum BucketKind {
 enum MirrorKind {
   NoMirror,
   NoSnapshot,
-  Snapshot(Traces),
+  Snapshot(#[serde(deserialize_with = "traces")] Traces),
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "tag", content = "value")]
+enum BaseKind {
+  NoBase,
+  BaseSnapshot(#[serde(deserialize_with = "traces")] Traces),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag")]
+enum QuintKind {
+  NotAllowed,
+  Faithful,
+  Unfaithful,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -104,22 +187,40 @@ enum Outcome {
   Running,
   Complete,
   Missing,
+  Rejected,
+}
+
+/// What `size-cap` says of the rows.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag")]
+enum Gate {
+  NotJudged,
+  Passed,
+  StaleRow,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 struct World {
-  before:  Traces,
-  offline: bool,
-  bucket:  BucketKind,
-  mirror:  MirrorKind,
+  #[serde(deserialize_with = "traces")]
+  before:    Traces,
+  offline:   bool,
+  bucket:    BucketKind,
+  mirror:    MirrorKind,
+  base:      BaseKind,
+  quint:     QuintKind,
+  #[serde(rename = "strayRow")]
+  stray_row: bool,
 }
 
 /// What the user and the servers see. The model state also holds the world.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 struct Seen {
+  #[serde(deserialize_with = "traces")]
   local:   Traces,
+  #[serde(deserialize_with = "requests")]
   asked:   Vec<Request>,
   outcome: Outcome,
+  gate:    Gate,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -131,7 +232,10 @@ struct View {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Fault {
   MirrorSkipped,
+  BaseSkipped,
   MissingAccepted,
+  OtherBytesAccepted,
+  StaleRowAccepted,
   OfflineIgnored,
 }
 
@@ -155,6 +259,11 @@ fn snapshot(traces: &Traces) -> Vec<u8> {
   zstd::encode_all(archive.into_inner().expect("finish archive").as_slice(), 1).expect("compress")
 }
 
+/// The path of a snapshot on the mirror, whose name in this test is the version of Quint alone.
+fn mirror_path(quint_version: &str) -> String {
+  format!("/mirror/{quint_version}")
+}
+
 /// What the bucket and the mirror have, by path.
 fn objects(world: &World) -> BTreeMap<String, Vec<u8>> {
   let mut objects = BTreeMap::new();
@@ -169,9 +278,105 @@ fn objects(world: &World) -> BTreeMap<String, Vec<u8>> {
     objects.insert(format!("/fraktor-itf-cache/v1/blobs/{}.itf.json.zst", trace.hash()), body);
   }
   if let MirrorKind::Snapshot(traces) = &world.mirror {
-    objects.insert("/mirror".to_owned(), snapshot(traces));
+    objects.insert(mirror_path("0.35.0"), snapshot(traces));
+  }
+  if let BaseKind::BaseSnapshot(traces) = &world.base {
+    objects.insert(mirror_path(BASE_QUINT), snapshot(traces));
   }
   objects
+}
+
+fn git(root: &Path, args: &[&str]) {
+  let output = Command::new("git").arg("-C").arg(root).args(args).output().expect("run git");
+  assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+}
+
+/// Commits what `root` has, with the older version of Quint, and restores the version of today.
+fn commit_base(root: &Path) {
+  let package = root.join("package.json");
+  let today = fs::read_to_string(&package).expect("read package.json");
+  fs::write(&package, today.replace("0.35.0", BASE_QUINT)).expect("write package.json");
+  git(root, &["init", "--quiet"]);
+  git(root, &["add", "--all"]);
+  let identity = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"];
+  git(root, &[&identity[..], &["commit", "--quiet", "--no-verify", "-m", "base"]].concat());
+  fs::write(&package, today).expect("restore package.json");
+}
+
+/// Writes the spec of the manifest and puts its hash there, so that Quint may run for it.
+fn write_spec(root: &Path) {
+  let spec = "module demo {\n  var x: str\n  action first = x' = \"first\"\n  action second = x' = \"second\"\n  \
+              action step = x' = x\n}\n";
+  fs::create_dir_all(root.join("specs")).expect("create the directory of the spec");
+  fs::write(root.join("specs/demo.qnt"), spec).expect("write the spec");
+  let output = xtask_cli().args(["itf-cache", "verify", "--root"]).arg(root).output().expect("run xtask");
+  let text = String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
+  let mut hashes = text.split(|c: char| !c.is_ascii_hexdigit()).filter(|word| word.len() == 64);
+  let recorded = Trace::ALL.map(Trace::hash);
+  let actual = hashes.rfind(|hash| !recorded.iter().any(|other| other == hash));
+  let actual = actual.unwrap_or_else(|| panic!("`verify` names the hash of the spec: {text}"));
+  let manifest = fs::read_to_string(root.join(MANIFEST)).expect("read the manifest");
+  let mut manifest: Value = serde_json::from_str(&manifest).expect("parse the manifest");
+  for entry in manifest["entries"].as_object_mut().expect("entries").values_mut() {
+    entry["qnt_closure_hash"] = json!(actual);
+  }
+  fs::write(root.join(MANIFEST), manifest.to_string()).expect("write the manifest");
+}
+
+/// A stand-in for Quint. It asks the server for `/quint/<trace>`, or for `/leak` when it can read a
+/// variable of the bucket, and writes the trace that its `--init` names.
+fn write_quint(dir: &Path, address: &str, is_faithful: bool) -> PathBuf {
+  for trace in Trace::ALL {
+    fs::write(dir.join(trace.name()), trace.quint_output(is_faithful)).expect("write the output of Quint");
+  }
+  let script = format!(
+    r#"#!/bin/sh
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --init) init="$2" ;;
+    --out-itf) out="$2" ;;
+  esac
+  shift
+done
+path="quint/$init"
+if env | grep -q '^ITF_CACHE_S3_'; then path=leak; fi
+curl --silent --output /dev/null "http://{address}/$path"
+cp "{dir}/$init" "$(printf '%s' "$out" | sed 's/{{seq}}/0/')"
+"#,
+    dir = dir.display()
+  );
+  let quint = dir.join("quint");
+  fs::write(&quint, script).expect("write the stand-in");
+  fs::set_permissions(&quint, fs::Permissions::from_mode(0o755)).expect("make it executable");
+  quint
+}
+
+/// Writes the lockfile of `size-cap`, with a row for the first trace and for each of `more`.
+fn write_lock(root: &Path, more: &[&str]) {
+  let size = Trace::First.json().len();
+  let paths: BTreeSet<String> = [Trace::First.name()].iter().chain(more).map(|name| trace_path(name)).collect();
+  let rows: String = paths.iter().map(|path| format!("{path} {size}\n")).collect();
+  fs::create_dir_all(root.join("docs/verification")).expect("create the directory of the lockfile");
+  fs::write(root.join(LOCK), rows).expect("write the lockfile");
+}
+
+/// Runs `xtask itf-cache size-cap` in `root` and returns whether it passed, and its output.
+fn size_cap(root: &Path, more: &[&str]) -> (bool, String) {
+  let mut command = xtask_cli();
+  command.args(["itf-cache", "size-cap"]).args(more).arg("--root").arg(root);
+  let output = command.output().expect("run xtask");
+  (output.status.success(), String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned())
+}
+
+fn judge_rows(root: &Path) -> Gate {
+  let (passed, text) = size_cap(root, &["--no-base"]);
+  let stale: Vec<&str> = text.lines().filter(|line| line.starts_with("[STALE_ROW] ")).collect();
+  let stray = format!("[STALE_ROW] {}:", trace_path("stray"));
+  match (passed, stale.as_slice()) {
+    | (true, []) => Gate::Passed,
+    | (false, [row]) if row.starts_with(&stray) => Gate::StaleRow,
+    | _ => panic!("unexpected answer of size-cap: {text}"),
+  }
 }
 
 /// A request path, and what was local when it arrived.
@@ -185,7 +390,9 @@ fn rounds(arrivals: &[(String, Traces)]) -> Vec<(Request, Traces)> {
   for (path, local) in arrivals {
     let request = match path.as_str() {
       | HEALTH => Request::Probe,
-      | "/mirror" => Request::Mirror,
+      | "/mirror/0.35.0" => Request::Mirror,
+      | path if path == mirror_path(BASE_QUINT) => Request::Base,
+      | path if path.starts_with("/quint/") => Request::Quint,
       | path if path.starts_with("/fraktor-itf-cache/") => Request::Bucket,
       | other => panic!("unexpected request to `{other}`"),
     };
@@ -206,6 +413,8 @@ fn asked_sources(views: &VecDeque<View>) -> Vec<SourceVerdict> {
       | Request::Probe => None,
       | Request::Bucket => Some(SourceVerdict::FetchS3),
       | Request::Mirror => Some(SourceVerdict::FetchMirror),
+      | Request::Base => Some(SourceVerdict::SeedMirror),
+      | Request::Quint => Some(SourceVerdict::Generate),
     })
     .collect()
 }
@@ -221,14 +430,29 @@ fn verdicts(mut facts: SourceFacts, views: &VecDeque<View>) -> Vec<SourceVerdict
   verdicts
 }
 
-/// Runs `xtask itf-cache fetch` in `world` and returns its view after each source and at its end.
+/// Runs `xtask itf-cache fetch` in `world` and returns its view after each source and at its end,
+/// and then the one after `size-cap`.
 fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
   let dir = tempfile::tempdir().expect("create temp dir");
-  let root = dir.path().to_owned();
+  let (root, tools) = (dir.path().join("checkout"), dir.path().join("tools"));
+  for dir in [&root, &tools] {
+    fs::create_dir(dir).expect("create directory");
+  }
   write_manifest(&root, &Trace::ALL.map(|trace| (trace.name(), trace.json())));
+  if world.quint != QuintKind::NotAllowed {
+    write_spec(&root);
+  }
+  let has_base = matches!(world.base, BaseKind::BaseSnapshot(_)) && fault != Some(Fault::BaseSkipped);
+  if has_base {
+    commit_base(&root);
+  }
   for trace in &world.before {
     fs::write(root.join(trace_path(trace.name())), trace.json()).expect("write trace");
   }
+  let has_stray_row = world.stray_row && fault != Some(Fault::StaleRowAccepted);
+  write_lock(&root, if has_stray_row { &["stray"] } else { &[] });
+  let manifest = fs::read(root.join(MANIFEST)).expect("read the manifest");
+
   let arrivals = Arrivals::default();
   let (seen, checkout, objects) = (Arc::clone(&arrivals), root.clone(), objects(world));
   let is_sick = matches!(world.bucket, BucketKind::Sick);
@@ -237,7 +461,7 @@ fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
     seen.push((request.path.clone(), local_traces(&checkout)));
     match request.path.as_str() {
       | HEALTH => (if is_sick { 503 } else { 200 }, Vec::new()),
-      | path if path != "/mirror" && !request.is_signed_by(READER) => (403, Vec::new()),
+      | path if path.starts_with("/fraktor-itf-cache/") && !request.is_signed_by(READER) => (403, Vec::new()),
       | path => objects.get(path).map_or((404, Vec::new()), |body| (200, body.clone())),
     }
   });
@@ -248,15 +472,23 @@ fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
   let secret = if matches!(world.bucket, BucketKind::Refusing) { "another-secret" } else { READER.1 };
   let mut command = xtask_cli();
   // An empty option turns the mirror off. An empty variable would mean the default mirror.
-  let mirror_url = url(has_mirror, "/mirror");
+  let mirror_url = url(has_mirror, "/mirror/{quint_version}");
   command.args(["itf-cache", "fetch", "--mirror-url", &mirror_url, "--root"]).arg(&root);
   let offline = world.offline && fault != Some(Fault::OfflineIgnored);
   if offline {
     command.arg("--offline");
   }
+  if has_base {
+    command.args(["--seed-base", "HEAD"]);
+  }
+  if world.quint != QuintKind::NotAllowed {
+    let is_faithful = world.quint == QuintKind::Faithful || fault == Some(Fault::OtherBytesAccepted);
+    command.arg("--generate-missing").arg("--quint-bin").arg(write_quint(&tools, &address, is_faithful));
+  }
   let output = command
     .env_remove("ITF_CACHE_S3_BUCKET")
     .env_remove("ITF_CACHE_S3_REGION")
+    .env_remove("GITHUB_EVENT_NAME")
     .env("NO_PROXY", "127.0.0.1")
     // A request to any other host arrives at the local server too, where no step of the model fits it.
     .env("https_proxy", format!("http://{address}"))
@@ -266,12 +498,22 @@ fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
     .output()
     .expect("run xtask");
   let text = String::from_utf8_lossy(&output.stderr);
-  assert_eq!(output.status.success(), !text.contains("trace(s) are missing: "), "{text}");
+  let outcome = if output.status.success() {
+    Outcome::Complete
+  } else if text.contains("[HASH_MISMATCH] quint for `demo/") {
+    Outcome::Rejected
+  } else {
+    assert!(text.contains("trace(s) are missing: "), "{text}");
+    Outcome::Missing
+  };
+  assert_eq!(fs::read(root.join(MANIFEST)).expect("read the manifest"), manifest, "a fetch changes no manifest");
 
   let rounds = rounds(&arrivals.lock().expect("arrivals"));
   // What a source stored is local when the next one is asked, or at the end.
   let stored = rounds.iter().skip(1).map(|(_, local)| local.clone()).chain([local_traces(&root)]);
-  let mut view = View { seen: Seen { local: world.before.clone(), asked: Vec::new(), outcome: Outcome::Running } };
+  let seen =
+    Seen { local: world.before.clone(), asked: Vec::new(), outcome: Outcome::Running, gate: Gate::NotJudged };
+  let mut view = View { seen };
   let mut views = VecDeque::from([view.clone()]);
   for ((request, _), local) in rounds.iter().zip(stored) {
     view.seen.asked.push(*request);
@@ -283,11 +525,14 @@ fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
     offline,
     s3_available: has_bucket && !is_sick,
     mirror_available: has_mirror,
+    seed_available: has_mirror && has_base,
+    may_generate: world.quint != QuintKind::NotAllowed,
   };
-  let end = if output.status.success() { SourceVerdict::NoOp } else { SourceVerdict::FailMissing };
+  let end = if outcome == Outcome::Complete { SourceVerdict::NoOp } else { SourceVerdict::FailMissing };
   assert_eq!(verdicts(facts, &views), [asked_sources(&views), vec![end]].concat(), "{text}");
-  let passed = output.status.success() || fault == Some(Fault::MissingAccepted);
-  view.seen.outcome = if passed { Outcome::Complete } else { Outcome::Missing };
+  view.seen.outcome = if fault == Some(Fault::MissingAccepted) { Outcome::Complete } else { outcome };
+  views.push_back(view.clone());
+  view.seen.gate = judge_rows(&root);
   views.push_back(view);
   views
 }
@@ -318,7 +563,7 @@ impl Driver for Replay {
         let world = step.nondet_picks.get("world").cloned().expect("the world of `Begin`");
         self.views = fetch(&World::deserialize(world).expect("read the world"), self.fault);
       },
-      | "AskProbe" | "AskBucket" | "AskMirror" | "Finish" => {
+      | "AskProbe" | "AskBucket" | "AskMirror" | "AskBase" | "RunQuint" | "Finish" | "JudgeRows" => {
         // The last view stays, so a model that goes on alone differs from it.
         if self.views.len() > 1 {
           self.views.pop_front();
@@ -356,7 +601,7 @@ fn replay(name: &str, fault: Option<Fault>) -> (Result<()>, Vec<(String, View)>)
   (result, log)
 }
 
-const WALKS: usize = 4;
+const WALKS: usize = 8;
 const WALK_STEPS: usize = 30;
 
 /// The step at which the replay of `run` stops under `fault`, with the views of the model and of
@@ -381,7 +626,7 @@ fn replays_every_run_and_random_walks() {
   let (result, log) = replay("init", None);
   result.unwrap_or_else(|err| panic!("random walks: {err:#}"));
   assert_eq!(log.len(), WALKS * (WALK_STEPS + 1));
-  for action in ["Begin", "AskProbe", "AskBucket", "AskMirror", "Finish"] {
+  for action in ["Begin", "AskProbe", "AskBucket", "AskMirror", "AskBase", "RunQuint", "Finish", "JudgeRows"] {
     assert!(log.iter().any(|(taken, _)| taken == action), "the walks never take {action}");
   }
 }
@@ -393,6 +638,11 @@ fn skip_the_mirror_after_a_partial_bucket_diverges() {
   assert_eq!(wanted.asked, [Request::Probe, Request::Bucket, Request::Mirror]);
   assert_eq!(got.asked, [Request::Probe, Request::Bucket]);
   assert_eq!((got.local, got.outcome), (Traces::from([Trace::First]), Outcome::Missing));
+
+  let (step, action, wanted, got) = divergence("baseTest", Fault::BaseSkipped);
+  assert_eq!((step, action.as_str()), (2, "AskBase"));
+  assert_eq!(wanted.asked, [Request::Mirror, Request::Base]);
+  assert_eq!(got.asked, [Request::Mirror, Request::Quint], "Quint repeats what the base has");
 }
 
 #[test]
@@ -400,6 +650,15 @@ fn accept_a_missing_trace_after_every_source_diverges() {
   let (step, action, wanted, got) = divergence("exhaustedTest", Fault::MissingAccepted);
   assert_eq!((step, action.as_str()), (4, "Finish"));
   assert_eq!((wanted.outcome, got.outcome), (Outcome::Missing, Outcome::Complete));
+
+  // A command that stores whatever Quint writes has every trace at once.
+  let (step, action, wanted, got) = divergence("rejectedTest", Fault::OtherBytesAccepted);
+  assert_eq!((step, action.as_str()), (3, "RunQuint"));
+  assert_eq!((wanted.local, got.local), (Traces::from([Trace::First]), Traces::from(Trace::ALL)));
+
+  let (step, action, wanted, got) = divergence("strayRowTest", Fault::StaleRowAccepted);
+  assert_eq!((step, action.as_str()), (2, "JudgeRows"));
+  assert_eq!((wanted.gate, got.gate), (Gate::StaleRow, Gate::Passed));
 }
 
 #[test]
@@ -407,4 +666,189 @@ fn ask_a_source_offline_diverges() {
   let (step, action, wanted, got) = divergence("offlineTest", Fault::OfflineIgnored);
   assert_eq!((step, action.as_str()), (1, "Finish"));
   assert_eq!((wanted.asked.as_slice(), got.asked.as_slice()), (&[][..], &[Request::Probe][..]));
+}
+
+/// Runs `xtask itf-cache <args>` in `root` against the server at `address`, without an event of CI.
+fn itf_cache(root: &Path, address: &str, args: &[&str]) -> (bool, String) {
+  let output = xtask_cli()
+    .arg("itf-cache")
+    .args(args)
+    .arg("--root")
+    .arg(root)
+    .env_remove("ITF_CACHE_S3_BUCKET")
+    .env_remove("ITF_CACHE_S3_REGION")
+    .env_remove("GITHUB_EVENT_NAME")
+    .env("NO_PROXY", "127.0.0.1")
+    .env("ITF_CACHE_S3_ENDPOINT", format!("http://{address}"))
+    .env("ITF_CACHE_S3_ACCESS_KEY_ID", READER.0)
+    .env("ITF_CACHE_S3_SECRET_ACCESS_KEY", READER.1)
+    .env("ITF_CACHE_MIRROR_URL", format!("http://{address}/mirror/{{quint_version}}"))
+    .output()
+    .expect("run xtask");
+  (output.status.success(), String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned())
+}
+
+/// The fetch of a workflow passes with the number of missing traces. The next step, which has no
+/// secret, generates them or fails.
+#[test]
+fn deferred_traces_are_generated_by_the_next_step() {
+  let dir = tempfile::tempdir().expect("create temp dir");
+  let (root, tools) = (dir.path().join("checkout"), dir.path().join("tools"));
+  for dir in [&root, &tools] {
+    fs::create_dir(dir).expect("create directory");
+  }
+  write_manifest(&root, &Trace::ALL.map(|trace| (trace.name(), trace.json())));
+  write_spec(&root);
+  let address = serve(|request| (if request.path == HEALTH { 200 } else { 404 }, Vec::new()));
+  let outputs = dir.path().join("outputs");
+  let defer = ["fetch", "--defer-missing", outputs.to_str().expect("UTF-8 path")];
+  let (passed, text) = itf_cache(&root, &address, &defer);
+  assert!(passed && text.contains("2 of 2 trace(s) are still missing"), "{text}");
+
+  let generate = |is_faithful: bool| {
+    let quint = write_quint(&tools, &address, is_faithful);
+    itf_cache(&root, &address, &[
+      "fetch",
+      "--offline",
+      "--generate-missing",
+      "--quint-bin",
+      quint.to_str().expect("UTF-8 path"),
+    ])
+  };
+  let (passed, text) = generate(false);
+  assert!(!passed && text.contains("[HASH_MISMATCH] quint for `demo/"), "{text}");
+  assert!(local_traces(&root).is_empty() && !root.join(trace_path("first")).exists(), "nothing is written");
+  let (passed, text) = generate(true);
+  assert!(passed && text.contains("ok (2 fetched, 0 already local)"), "{text}");
+  assert_eq!(local_traces(&root), Traces::from(Trace::ALL));
+
+  // The traces have no time of their generation, and the check of the cache accepts them.
+  let (passed, text) = itf_cache(&root, &address, &["verify"]);
+  assert!(passed, "{text}");
+  let (passed, text) = itf_cache(&root, &address, &defer);
+  assert!(passed, "{text}");
+  assert_eq!(fs::read_to_string(outputs).expect("read the outputs"), "missing=2\nmissing=0\n");
+
+  // Another spec than the one of the manifest gives no trace, whatever Quint would write.
+  fs::write(root.join("specs/demo.qnt"), "module demo { val x = 1 }\n").expect("edit the spec");
+  fs::remove_file(root.join(trace_path("second"))).expect("remove a trace");
+  let (passed, text) = generate(true);
+  assert!(!passed && text.contains("[QNT_DRIFT] `demo/second`"), "{text}");
+}
+
+/// When many traces are missing, the bucket gives the snapshot of the base commit, and blobs only
+/// for the traces that are newer.
+#[test]
+fn the_bucket_gives_the_base_snapshot_before_the_blobs() {
+  let dir = tempfile::tempdir().expect("create temp dir");
+  let (root, old) = (dir.path().join("checkout"), dir.path().join("old"));
+  fs::create_dir(&root).expect("create directory");
+  let names: Vec<String> = (0..300).map(|number| format!("trace{number}")).collect();
+  let json = |name: &str| format!("{}\n", json!({"vars": ["x"], "states": [{"x": name}]}));
+  let all: Vec<(&str, String)> = names.iter().map(|name| (name.as_str(), json(name))).collect();
+  write_manifest(&root, &all[1..]);
+  git(&root, &["init", "--quiet"]);
+  git(&root, &["add", "--all"]);
+  let identity = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"];
+  git(&root, &[&identity[..], &["commit", "--quiet", "--no-verify", "-m", "base"]].concat());
+
+  fs::create_dir(&old).expect("create directory");
+  write_manifest(&old, &all[1..]);
+  for (name, json) in &all[1..] {
+    fs::write(old.join(trace_path(name)), json).expect("write trace");
+  }
+  let archive = dir.path().join("base.tar.zst");
+  let args = ["push", "--snapshot-out", archive.to_str().expect("UTF-8 path")];
+  let (passed, text) = itf_cache(&old, "127.0.0.1:9", &args);
+  assert!(passed, "{text}");
+  let digest = text.split_once("v1/snapshots/quint-0.35.0/").expect("the key is printed").1.trim();
+  let base_key = format!("/fraktor-itf-cache/v1/snapshots/quint-0.35.0/{digest}");
+
+  write_manifest(&root, &all);
+  let blob_key = format!("/fraktor-itf-cache/v1/blobs/{}.itf.json.zst", sha256(all[0].1.as_bytes()));
+  let blob = zstd::encode_all(all[0].1.as_bytes(), 1).expect("compress");
+  let objects = BTreeMap::from([
+    (base_key.clone(), fs::read(&archive).expect("read snapshot")),
+    (blob_key.clone(), blob),
+    (HEALTH.to_owned(), Vec::new()),
+  ]);
+  let log = Arc::new(Mutex::new(Vec::new()));
+  let seen = Arc::clone(&log);
+  let address = serve(move |request: &Received| {
+    seen.lock().expect("log").push(request.path.clone());
+    objects.get(&request.path).map_or((404, Vec::new()), |body| (200, body.clone()))
+  });
+  let status = || Command::new("git").arg("-C").arg(&root).args(["status", "--porcelain"]).output().expect("run git");
+  let before = status().stdout;
+  let (passed, text) = itf_cache(&root, &address, &["fetch", "--seed-base", "HEAD"]);
+  assert!(passed && text.contains("ok (300 fetched, 0 already local)"), "{text}");
+  let log = log.lock().expect("log").clone();
+  assert_eq!(log.len(), 4, "the probe, two snapshots, and one blob: {log:?}");
+  assert_eq!((log[2].as_str(), log[3].as_str()), (base_key.as_str(), blob_key.as_str()));
+  let changed = String::from_utf8(status().stdout).expect("UTF-8");
+  assert!(changed.starts_with(std::str::from_utf8(&before).expect("UTF-8")), "{changed}");
+  assert!(changed.lines().all(|line| line.ends_with("demo.json") || line.contains("itf-cache/traces/")), "{changed}");
+
+  let (passed, text) = itf_cache(&root, &address, &["fetch", "--seed-base", "no-such-commit", "--shard", "1/300"]);
+  assert!(passed, "a complete shard needs no base: {text}");
+  fs::remove_file(root.join(trace_path(&names[5]))).expect("remove a trace");
+  let (passed, text) = itf_cache(&root, &address, &["fetch", "--seed-base", "no-such-commit"]);
+  assert!(!passed && text.contains("`--seed-base`: no commit `no-such-commit`"), "{text}");
+}
+
+/// The manifests are enough for a round trip, and a trace that the checkout has must still be
+/// equal.
+#[test]
+fn a_round_trip_needs_no_trace_in_the_checkout() {
+  let dir = tempfile::tempdir().expect("create temp dir");
+  let root = dir.path();
+  write_manifest(root, &Trace::ALL.map(|trace| (trace.name(), trace.json())));
+  let body = snapshot(&Traces::from(Trace::ALL));
+  let address = serve(move |request| match request.path.as_str() {
+    | "/mirror/0.35.0" => (200, body.clone()),
+    | _ => (404, Vec::new()),
+  });
+  let round_trip = ["round-trip", "--mode", "mirror"];
+  let (passed, text) = itf_cache(root, &address, &round_trip);
+  let expected = "ok (2 trace(s) fetched, each equal to its manifest, and 0 also to the checkout)";
+  assert!(passed && text.contains(expected), "{text}");
+  assert!(local_traces(root).is_empty(), "the checkout stays as it was");
+
+  fs::write(root.join(trace_path("second")), "{}").expect("write trace");
+  let (passed, text) = itf_cache(root, &address, &round_trip);
+  let mismatch =
+    format!("[ROUND_TRIP_MISMATCH] `{}`: the fetched bytes differ from the checkout", trace_path("second"));
+  assert!(!passed && text.contains(&mismatch), "{text}");
+}
+
+/// Without its traces a checkout still keeps the form of the lockfile and the size of every trace
+/// that is there.
+#[test]
+fn a_checkout_without_traces_still_keeps_the_size_cap() {
+  let dir = tempfile::tempdir().expect("create temp dir");
+  let root = dir.path();
+  write_manifest(root, &Trace::ALL.map(|trace| (trace.name(), trace.json())));
+  write_lock(root, &[]);
+  let judge = |more: &[&str]| size_cap(root, more);
+  let (passed, text) = judge(&["--no-base"]);
+  assert!(passed && text.contains("2 trace(s) are not fetched, so their sizes were not checked"), "{text}");
+  assert!(text.contains(&format!("warning[itf-cache-size-cap]: {}", trace_path("first"))), "{text}");
+  // The lockfile would lose the row of a trace whose size nobody knows.
+  let (passed, text) = judge(&["--write-lock"]);
+  assert!(!passed && text.contains("run `xtask itf-cache fetch` before `--write-lock`"), "{text}");
+
+  let over = "x".repeat(Trace::First.json().len() + 1);
+  for (name, code) in [("second", "[UNLOCKED_TRACE]"), ("first", "[CEILING_EXCEEDED]")] {
+    fs::write(root.join(trace_path(name)), &over).expect("write trace");
+    let (passed, text) = judge(&["--no-base"]);
+    assert!(!passed && text.contains(&format!("{code} {}:", trace_path(name))), "{text}");
+    fs::remove_file(root.join(trace_path(name))).expect("remove trace");
+  }
+  fs::write(root.join(trace_path("first")), "{}").expect("write trace");
+  let (passed, text) = judge(&["--no-base"]);
+  assert!(!passed && text.contains(&format!("[STALE_ROW] {}:", trace_path("first"))), "{text}");
+  fs::remove_file(root.join(trace_path("first"))).expect("remove trace");
+  fs::write(root.join(LOCK), format!("{} {TRACE_CAP_BYTES}\n", trace_path("first"))).expect("write the lockfile");
+  let (passed, text) = judge(&["--no-base"]);
+  assert!(!passed && text.contains(&format!("[NEEDLESS_ROW] {}:", trace_path("first"))), "{text}");
 }

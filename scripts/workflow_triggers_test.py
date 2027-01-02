@@ -5341,14 +5341,28 @@ class ItfCacheFetch(unittest.TestCase):
     def test_only_the_trace_jobs_fetch_and_only_with_the_read_only_secrets(self):
         jobs = load("ci.yml")["jobs"]
         calls = {
-            name: [step["with"] for step in job.get("steps", []) if step.get("uses", "").endswith("/itf-cache-fetch")]
+            name: [
+                step.get("with", {}) for step in job.get("steps", []) if step.get("uses", "").endswith("/itf-cache-fetch")
+            ]
             for name, job in jobs.items()
         }
         secrets = [f"${{{{ secrets.{name} }}}}" for name in self.SECRETS]
         expected = [dict(zip(("endpoint", "access-key-id", "secret-access-key"), secrets, strict=True))]
         found = {name: call for name, call in calls.items() if call}
         trace_jobs = ("check-tests-workspace", "merge-group-tests", "itf-mbt", "kernel-no-std")
-        self.assertEqual(found, {name: expected for name in trace_jobs})
+        # A runner of GitHub gets no secret and asks the public mirror alone (#4205).
+        self.assertEqual(found, {**{name: expected for name in trace_jobs}, "itf-cache-verify": [{}]})
+        self.assertEqual(jobs["itf-cache-verify"]["runs-on"], "ubuntu-latest")
+
+    def test_quint_is_installed_only_for_a_missing_trace_and_without_a_secret(self):
+        fetch = next(at for at, step in enumerate(self.steps) if step.get("id") == "fetch")
+        self.assertNotIn("npm", json.dumps(self.steps[: fetch + 1]))
+        self.assertEqual(len(self.steps[fetch + 1 :]), 4)
+        for step in self.steps[fetch + 1 :]:
+            with self.subTest(step=step.get("name", step.get("uses"))):
+                self.assertEqual(step["if"], "steps.fetch.outputs.missing != '0'")
+                self.assertNotIn("inputs.", json.dumps(step))
+                self.assertNotIn("env", step)
 
     def test_the_caller_passes_what_the_called_workflow_declares(self):
         declared = load("ci.yml")["on"]["workflow_call"]["secrets"]

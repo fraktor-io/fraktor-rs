@@ -21,8 +21,16 @@ set_option maxRecDepth 2048
 
 namespace itf_cache_domain
 
+/-- [itf_cache_domain::fetch_source::without_a_source]:
+    Source: 'itf-cache-domain/src/fetch_source.rs', lines 43:0-49:1 -/
+def fetch_source.without_a_source
+  (facts : fetch_source.SourceFacts) : Result fetch_source.SourceVerdict := do
+  if facts.may_generate
+  then ok fetch_source.SourceVerdict.Generate
+  else ok fetch_source.SourceVerdict.FailMissing
+
 /-- [itf_cache_domain::fetch_source::source_verdict]:
-    Source: 'itf-cache-domain/src/fetch_source.rs', lines 35:0-47:1
+    Source: 'itf-cache-domain/src/fetch_source.rs', lines 53:0-67:1
     Visibility: public -/
 def fetch_source.source_verdict
   (facts : fetch_source.SourceFacts) : Result fetch_source.SourceVerdict := do
@@ -30,17 +38,20 @@ def fetch_source.source_verdict
   then ok fetch_source.SourceVerdict.NoOp
   else
     if facts.offline
-    then ok fetch_source.SourceVerdict.FailMissing
+    then fetch_source.without_a_source facts
     else
       if facts.s3_available
       then ok fetch_source.SourceVerdict.FetchS3
       else
         if facts.mirror_available
         then ok fetch_source.SourceVerdict.FetchMirror
-        else ok fetch_source.SourceVerdict.FailMissing
+        else
+          if facts.seed_available
+          then ok fetch_source.SourceVerdict.SeedMirror
+          else fetch_source.without_a_source facts
 
 /-- [itf_cache_domain::fetch_source::advance]:
-    Source: 'itf-cache-domain/src/fetch_source.rs', lines 51:0-58:1
+    Source: 'itf-cache-domain/src/fetch_source.rs', lines 71:0-80:1
     Visibility: public -/
 def fetch_source.advance
   (facts : fetch_source.SourceFacts) (asked : fetch_source.SourceVerdict)
@@ -54,6 +65,10 @@ def fetch_source.advance
     ok { facts with already_local := complete, s3_available := false }
   | fetch_source.SourceVerdict.FetchMirror =>
     ok { facts with already_local := complete, mirror_available := false }
+  | fetch_source.SourceVerdict.SeedMirror =>
+    ok { facts with already_local := complete, seed_available := false }
+  | fetch_source.SourceVerdict.Generate =>
+    ok { facts with already_local := complete, may_generate := false }
   | fetch_source.SourceVerdict.FailMissing =>
     ok { facts with already_local := complete }
 
@@ -604,17 +619,17 @@ def mutant_edit_list_verdict
   else ok MutantEditListVerdict.NoEdits
 
 /-- [itf_cache_domain::size_cap::size_cap_verdict]:
-    Source: 'itf-cache-domain/src/size_cap.rs', lines 44:0-69:1
+    Source: 'itf-cache-domain/src/size_cap.rs', lines 48:0-80:1
     Visibility: public -/
 def size_cap.size_cap_verdict
-  (trace_bytes : Option Std.U64) (cap_bytes : Std.U64)
+  (trace_bytes : Option Std.U64) (named : Bool) (cap_bytes : Std.U64)
   (locked_ceiling : Option Std.U64) :
   Result size_cap.SizeCapVerdict
   := do
-  let bytes ←
+  let («exists», bytes) ←
     match trace_bytes with
-    | none => ok 0#u64
-    | some bytes1 => ok bytes1
+    | none => ok (false, 0#u64)
+    | some bytes1 => ok (true, bytes1)
   match locked_ceiling with
   | none =>
     if bytes > cap_bytes
@@ -624,15 +639,27 @@ def size_cap.size_cap_verdict
     if ceiling <= cap_bytes
     then ok size_cap.SizeCapVerdict.NeedlessRow
     else
-      if bytes <= cap_bytes
-      then ok size_cap.SizeCapVerdict.StaleRow
+      if «exists»
+      then
+        if bytes <= cap_bytes
+        then ok size_cap.SizeCapVerdict.StaleRow
+        else
+          if bytes > ceiling
+          then ok size_cap.SizeCapVerdict.CeilingExceeded
+          else ok size_cap.SizeCapVerdict.Frozen
       else
-        if bytes > ceiling
-        then ok size_cap.SizeCapVerdict.CeilingExceeded
-        else ok size_cap.SizeCapVerdict.Frozen
+        if named
+        then ok size_cap.SizeCapVerdict.Unfetched
+        else
+          if bytes <= cap_bytes
+          then ok size_cap.SizeCapVerdict.StaleRow
+          else
+            if bytes > ceiling
+            then ok size_cap.SizeCapVerdict.CeilingExceeded
+            else ok size_cap.SizeCapVerdict.Frozen
 
 /-- [itf_cache_domain::size_cap::ratchet_verdict]:
-    Source: 'itf-cache-domain/src/size_cap.rs', lines 73:0-84:1
+    Source: 'itf-cache-domain/src/size_cap.rs', lines 84:0-95:1
     Visibility: public -/
 def size_cap.ratchet_verdict
   (ceiling : Std.U64) (base_ceiling : Option Std.U64) :

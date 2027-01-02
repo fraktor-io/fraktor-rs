@@ -22,6 +22,10 @@ const VERIFY_EVIDENCE_CMD: &str = "cargo run --locked --manifest-path tools/xtas
 const QUINT_PARTS_CMD: &str = "python3 scripts/ci_quint_parts.py --event \"$EVENT\" --base-ref \"$BASE_REF\" --merge-group-base \"$MERGE_GROUP_BASE\"";
 const ITF_CACHE_VERIFY_CMD: &str =
   "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache verify --require-full-coverage";
+/// The fast gates hold the rows against the base, and this shallow checkout has no base. Here every
+/// trace is there, so every size is judged.
+const ITF_CACHE_SIZE_CAP_CMD: &str =
+  "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache size-cap --no-base";
 const ITF_MBT_REPLAY_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard \"${{ matrix.shard }}/${{ needs.matrix-plan.outputs.itf-mbt-shard-count }}\"";
 const ITF_MBT_SELECTION_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --shard \"${{ matrix.shard }}/${{ needs.matrix-plan.outputs.itf-mbt-shard-count }}\" --check-selection";
 const ITF_MBT_EVIDENCE_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \"${{ matrix.shard }}/${{ needs.matrix-plan.outputs.itf-mbt-shard-count }}\" --lists \"$RUNNER_TEMP/mbt-test-lists\"";
@@ -52,12 +56,12 @@ pub(super) fn quint_parts_structural(job: &Value) -> bool {
   outputs_ok && choose_ok
 }
 
-/// Enforces the `itf-cache-verify` job: the mandatory 1:1 `itf-cache verify
-/// --require-full-coverage` of the traces that `itf-mbt` replays, and `Report that itf-cache-verify
-/// ran` last.
+/// Enforces the `itf-cache-verify` job: the fetch of the traces that the checkout lacks (#4205),
+/// the mandatory 1:1 `itf-cache verify --require-full-coverage` of the traces that `itf-mbt`
+/// replays, the size cap of all of them, and `Report that itf-cache-verify ran` last.
 pub(super) fn itf_cache_verify_job_structural(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
-  let [checkout, rust, verify, ran] = steps.as_slice() else { return false };
+  let [checkout, rust, fetch, verify, size_cap, ran] = steps.as_slice() else { return false };
   job.get("strategy").is_none()
     && job["runs-on"] == "ubuntu-latest"
     && job["outputs"] == json!({ "ran": "${{ steps.ran.outputs.ran }}" })
@@ -65,8 +69,11 @@ pub(super) fn itf_cache_verify_job_structural(job: &Value) -> bool {
     && checkout["uses"].as_str().is_some_and(|uses| uses.starts_with("actions/checkout@"))
     && checkout.get("with").is_none()
     && rust["uses"] == "./.github/actions/workspace-rust"
+    // `itf_cache_fetch::check` judges the form of the call.
+    && fetch["uses"] == "./.github/actions/itf-cache-fetch"
     && verify["name"] == "Verify ITF trace cache (1:1 coverage)"
     && exact_single_command(verify, ITF_CACHE_VERIFY_CMD)
+    && exact_single_command(size_cap, ITF_CACHE_SIZE_CAP_CMD)
     && ran["name"] == "Report that itf-cache-verify ran"
     && ran["id"] == "ran"
     && exact_single_command(ran, RAN_OUTPUT_CMD)

@@ -21,6 +21,9 @@ pub enum SizeCapVerdict {
   CeilingExceeded,
   /// The row names a file that is gone or within the cap.
   StaleRow,
+  /// The row names a file that a manifest names too and that nobody has fetched yet, so its size is
+  /// not known here (#4205).
+  Unfetched,
   /// The row freezes a size that the cap allows anyway.
   NeedlessRow,
 }
@@ -37,14 +40,20 @@ pub enum RatchetVerdict {
 }
 
 /// Evaluates the trace of `trace_bytes` bytes, `None` when the file does not exist, against the cap
-/// and the ceiling of its row.
+/// and the ceiling of its row. `named` says that a manifest names the trace, so that a file that
+/// does not exist can still be fetched.
 ///
 /// The first fault wins: a row that is wrong whatever the file looks like, a row without a file
 /// above the cap, and then the size itself.
-pub fn size_cap_verdict(trace_bytes: Option<u64>, cap_bytes: u64, locked_ceiling: Option<u64>) -> SizeCapVerdict {
-  let bytes = match trace_bytes {
-    | Some(bytes) => bytes,
-    | None => 0,
+pub fn size_cap_verdict(
+  trace_bytes: Option<u64>,
+  named: bool,
+  cap_bytes: u64,
+  locked_ceiling: Option<u64>,
+) -> SizeCapVerdict {
+  let (exists, bytes) = match trace_bytes {
+    | Some(bytes) => (true, bytes),
+    | None => (false, 0),
   };
   match locked_ceiling {
     | None => {
@@ -57,6 +66,8 @@ pub fn size_cap_verdict(trace_bytes: Option<u64>, cap_bytes: u64, locked_ceiling
     | Some(ceiling) => {
       if ceiling <= cap_bytes {
         SizeCapVerdict::NeedlessRow
+      } else if !exists && named {
+        SizeCapVerdict::Unfetched
       } else if bytes <= cap_bytes {
         SizeCapVerdict::StaleRow
       } else if bytes > ceiling {

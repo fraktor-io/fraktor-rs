@@ -136,12 +136,17 @@ impl SecretUse {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PublishAction {
   Checkout,
+  /// `itf-cache-fetch` with the address and the read-only keys (#4205).
+  FetchTraces,
+  /// `itf-cache-fetch` without a secret, so that it asks the public mirror alone (#4205).
+  FetchFromMirror,
   UploadArtifact,
   DownloadArtifact,
   Other,
 }
 
-/// Classifies the `uses` of a step without its version.
+/// Classifies the `uses` of a step without its version. A call of `itf-cache-fetch` also depends on
+/// its inputs, so the reader of the YAML compares it as a whole.
 pub fn classify_action(name: &str) -> PublishAction {
   match name {
     | "actions/checkout" => PublishAction::Checkout,
@@ -182,7 +187,8 @@ pub struct PublishStep {
   pub holds_secret:      bool,
   /// It reads the address alone and masks its URL, its authority and its host.
   pub masks_address:     bool,
-  /// Its command starts with `xtask itf-cache`, which was built before.
+  /// Its command starts with `xtask itf-cache`, which was built before, or it is the reviewed call
+  /// of `itf-cache-fetch`, which gives its secrets to `xtask` alone.
   pub runs_xtask:        bool,
   /// It can hand a value to every later step.
   pub writes_github_env: bool,
@@ -309,8 +315,8 @@ fn reviewed_secrets(job: PublishJob, secrets: SecretUse) -> bool {
   let writes = matches!(job, PublishJob::PublishS3);
   let reads = matches!(job, PublishJob::RoundTripS3);
   secrets.endpoint == (writes || reads)
-    && secrets.read_key_id == reads
-    && secrets.read_secret_key == reads
+    && secrets.read_key_id == (writes || reads)
+    && secrets.read_secret_key == (writes || reads)
     && secrets.write_key_id == writes
     && secrets.write_secret_key == writes
     && !secrets.other
@@ -318,13 +324,19 @@ fn reviewed_secrets(job: PublishJob, secrets: SecretUse) -> bool {
 
 fn reviewed_actions(job: PublishJob, actions: &[PublishAction]) -> bool {
   match job {
-    | PublishJob::PublishS3 | PublishJob::RoundTripS3 | PublishJob::RoundTripMirror => {
+    | PublishJob::RoundTripS3 | PublishJob::RoundTripMirror => {
       actions.len() == 1 && matches!(actions[0], PublishAction::Checkout)
     },
-    | PublishJob::Snapshot => {
+    | PublishJob::PublishS3 => {
       actions.len() == 2
         && matches!(actions[0], PublishAction::Checkout)
-        && matches!(actions[1], PublishAction::UploadArtifact)
+        && matches!(actions[1], PublishAction::FetchTraces)
+    },
+    | PublishJob::Snapshot => {
+      actions.len() == 3
+        && matches!(actions[0], PublishAction::Checkout)
+        && matches!(actions[1], PublishAction::FetchFromMirror)
+        && matches!(actions[2], PublishAction::UploadArtifact)
     },
     | PublishJob::PublishMirror => actions.len() == 1 && matches!(actions[0], PublishAction::DownloadArtifact),
   }

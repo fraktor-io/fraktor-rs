@@ -1399,8 +1399,13 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+      # A runner of GitHub gets no key, so this asks the public mirror alone (#4205).
+      - uses: ./.github/actions/itf-cache-fetch
       - name: Verify ITF trace cache (1:1 coverage)
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache verify --require-full-coverage
+      # The fast gates hold the rows against the base, and may lack the traces. Here every trace is there.
+      - name: Check the size of every trace
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache size-cap --no-base
       # Keep this step last and without an `if`: it runs only when every
       # step before it passed, and Fraktor CI Gate fails a run without it.
       - name: Report that itf-cache-verify ran

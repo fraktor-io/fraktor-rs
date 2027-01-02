@@ -797,6 +797,8 @@ mod itf_cache_fetch {
     Build,
     Mask,
     Fetch,
+    Install,
+    Generate,
   }
 
   #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -806,9 +808,11 @@ mod itf_cache_fetch {
     MergeGroupTests,
     ItfMbt,
     KernelNoStd,
+    ItfCacheVerify,
   }
 
-  const JOBS: [Job; 4] = [Job::CheckTestsWorkspace, Job::MergeGroupTests, Job::ItfMbt, Job::KernelNoStd];
+  const JOBS: [Job; 5] =
+    [Job::CheckTestsWorkspace, Job::MergeGroupTests, Job::ItfMbt, Job::KernelNoStd, Job::ItfCacheVerify];
 
   impl Job {
     fn real(self) -> TraceJob {
@@ -817,6 +821,7 @@ mod itf_cache_fetch {
         | Self::MergeGroupTests => TraceJob::MergeGroupTests,
         | Self::ItfMbt => TraceJob::ItfMbt,
         | Self::KernelNoStd => TraceJob::KernelNoStd,
+        | Self::ItfCacheVerify => TraceJob::ItfCacheVerify,
       }
     }
   }
@@ -846,7 +851,7 @@ mod itf_cache_fetch {
     ChangeCall(Job),
     RenameRead(Job),
     NameWriteKey(Workflow),
-    CallInVerify,
+    SecretsInVerify,
     ReadBesideCall,
     RequireSecret(Input),
     WithholdSecret(Input),
@@ -900,13 +905,16 @@ mod itf_cache_fetch {
           action("a step may read only what it needs, and the address must be masked before a step gets a secret")
         },
         | Self::ActionMask => action("it must mask the address, its authority, and its host, also in lower case"),
-        | Self::ActionSteps => {
-          action("it must build xtask, mask the address, and run `xtask itf-cache fetch` in every run")
-        },
+        | Self::ActionSteps => action(
+          "it must build xtask, mask the address, and run `xtask itf-cache fetch` in every run, and then install \
+             Quint and generate only what is missing",
+        ),
         | Self::ActionUnsafe => action("no step may write GITHUB_ENV, continue on an error, or have another key"),
-        | Self::FetchChanged(job) => {
-          of_job(job, "it must call itf-cache-fetch with the three read-only secrets and nothing else")
-        },
+        | Self::FetchChanged(job) => of_job(
+          job,
+          "it must call itf-cache-fetch with the three read-only secrets and nothing else, and itf-cache-verify \
+             without any",
+        ),
         | Self::TestBeforeFetch(job) => of_job(job, "it must call itf-cache-fetch before its first test"),
         | Self::NoTraceRead(job) => {
           of_job(job, "its command that reads the traces changed (TraceJob::reading_command)")
@@ -985,7 +993,9 @@ mod itf_cache_fetch {
       let text = match command {
         | Command::Build => "cargo build ",
         | Command::Mask => "::add-mask::",
-        | Command::Fetch => "xtask itf-cache fetch",
+        | Command::Fetch => "xtask itf-cache fetch --defer-missing",
+        | Command::Install => "npm ci",
+        | Command::Generate => "xtask itf-cache fetch --offline --generate-missing",
       };
       let found = |step: &Value| step["run"].as_str().is_some_and(|run| run.contains(text));
       self.action_steps().iter().position(found).unwrap_or_else(|| panic!("no step of the action has {command:?}"))
@@ -1022,11 +1032,15 @@ mod itf_cache_fetch {
         | Edit::MaskLast => {
           let at = self.place(Command::Mask);
           let mask = self.action_steps().remove(at);
-          self.action_steps().push(mask);
+          // Without a fetch any more, the order of the other steps stays.
+          let behind = self.action_steps().iter().position(|step| step["id"] == "fetch").map_or(at, |fetch| fetch + 1);
+          self.action_steps().insert(behind, mask);
         },
         | Edit::DropStep(command) => {
           let at = self.place(command);
-          self.action_steps().remove(at);
+          // Node.js comes before `npm ci`, and the evaluator of Quint behind it.
+          let whole = if command == Command::Install { at - 1..=at + 1 } else { at..=at };
+          self.action_steps().drain(whole);
         },
         | Edit::ShowForm(form) => {
           let hidden = match form {
@@ -1075,7 +1089,12 @@ mod itf_cache_fetch {
         | Edit::NameWriteKey(Workflow::Caller) => {
           self.caller["jobs"]["ci"]["secrets"]["KEY"] = json!(WRITE_KEY);
         },
-        | Edit::CallInVerify => self.steps("itf-cache-verify").push(json!({ "uses": USES })),
+        | Edit::SecretsInVerify => {
+          let at = self.call_at(Job::ItfMbt);
+          let call = self.steps("itf-mbt")[at].clone();
+          let at = self.call_at(Job::ItfCacheVerify);
+          self.steps("itf-cache-verify").insert(at, call);
+        },
         | Edit::ReadBesideCall => {
           let address = "${{ secrets.ITF_CACHE_S3_ENDPOINT }}";
           self.steps("itf-mbt").push(json!({ "run": "true", "env": { "A": address } }));
@@ -1196,10 +1215,10 @@ mod itf_cache_fetch {
     // The run, the number of its states, and the number of its verdicts.
     const RUNS: [(&str, usize, usize); 7] = [
       ("reviewedFilesTest", 2, 1),
-      ("eachActionEditTest", 88, 29),
-      ("eachJobEditTest", 61, 20),
+      ("eachActionEditTest", 130, 43),
+      ("eachJobEditTest", 76, 25),
       ("eachWiringEditTest", 31, 10),
-      (FIRST_BROKEN, 11, 5),
+      (FIRST_BROKEN, 14, 6),
       ("returnedKeyTest", 5, 2),
       ("init", 68, 18),
     ];
@@ -1229,6 +1248,8 @@ mod itf_cache_fetch {
     assert_eq!(divergence(write_key), (2, Verdict::Refused(Rule::WriteKeyNamed), Verdict::Accepted));
     let build_key = Edit::ReadInput { command: Command::Build, input: Input::KeyId };
     assert_eq!(divergence(build_key), (10, Verdict::Refused(Rule::ActionCredentials), Verdict::Accepted));
+    let quint_key = Edit::ReadInput { command: Command::Install, input: Input::SecretKey };
+    assert_eq!(divergence(quint_key), (13, Verdict::Refused(Rule::ActionCredentials), Verdict::Accepted));
   }
 
   #[test]
@@ -1236,6 +1257,129 @@ mod itf_cache_fetch {
     let wanted = Verdict::Refused(Rule::TestBeforeFetch(Job::KernelNoStd));
     let seen = Verdict::Refused(Rule::WriteKeyNamed);
     assert_eq!(divergence(Edit::FetchLast(Job::KernelNoStd)), (4, wanted, seen));
+  }
+}
+
+/// The jobs of itf-cache-publish.yml bring the traces into their checkout before they publish them
+/// (#4205). Each call that could hand a key on is rejected for its own reason.
+#[cfg(unix)]
+mod itf_cache_publish {
+  use std::{fs, path::Path, thread};
+
+  use serde_json::{json, Value};
+
+  use super::{cli, replay};
+
+  const FILE: &str = ".github/workflows/itf-cache-publish.yml";
+  const USES: &str = "./.github/actions/itf-cache-fetch";
+
+  /// What was changed, the change, and the job and the rule that `check-workflows` must name.
+  type Case = (&'static str, fn(&mut Value), &'static str);
+
+  fn steps<'a>(doc: &'a mut Value, job: &str) -> &'a mut Vec<Value> {
+    doc["jobs"][job]["steps"].as_array_mut().unwrap()
+  }
+
+  fn call_at(doc: &mut Value, job: &str) -> usize {
+    steps(doc, job).iter().position(|step| step["uses"] == USES).expect("the job calls the action")
+  }
+
+  fn call<'a>(doc: &'a mut Value, job: &str) -> &'a mut Value {
+    let at = call_at(doc, job);
+    &mut steps(doc, job)[at]
+  }
+
+  const CASES: &[Case] = &[
+    (
+      "the keys on a runner of GitHub",
+      |d| {
+        let bucket_call = call(d, "publish-s3").clone();
+        *call(d, "snapshot") = bucket_call;
+      },
+      "snapshot: it may read only its reviewed secrets",
+    ),
+    (
+      "a write key for the fetch",
+      |d| call(d, "publish-s3")["with"]["access-key-id"] = json!("${{ secrets.ITF_CACHE_S3_RW_ACCESS_KEY_ID }}"),
+      "publish-s3: it may read only its reviewed secrets",
+    ),
+    (
+      "a token for the fetch",
+      |d| call(d, "publish-s3")["with"]["token"] = json!("${{ github.token }}"),
+      "publish-s3: it may use only its reviewed actions",
+    ),
+    (
+      "a fetch with a condition",
+      |d| call(d, "snapshot")["if"] = json!("github.event_name == 'push'"),
+      "snapshot: it may use only its reviewed actions",
+    ),
+    (
+      "a fetch before the mask",
+      |d| {
+        let at = call_at(d, "publish-s3");
+        let fetch = steps(d, "publish-s3").remove(at);
+        steps(d, "publish-s3").insert(1, fetch);
+      },
+      "publish-s3: it must mask the address of the bucket before any other step gets a secret",
+    ),
+    (
+      "an installation with the keys",
+      |d| {
+        let env = json!({ "KEY": "${{ secrets.ITF_CACHE_S3_RW_SECRET_ACCESS_KEY }}" });
+        let at = call_at(d, "publish-s3");
+        steps(d, "publish-s3").insert(at, json!({ "run": "npm ci", "env": env }));
+      },
+      "publish-s3: it must mask the address of the bucket before any other step gets a secret",
+    ),
+    (
+      "a bucket without a fetch before it",
+      |d| {
+        let at = call_at(d, "publish-s3");
+        steps(d, "publish-s3").remove(at);
+      },
+      "publish-s3: it may read only its reviewed secrets",
+    ),
+    (
+      "a snapshot without a fetch before it",
+      |d| {
+        let at = call_at(d, "snapshot");
+        steps(d, "snapshot").remove(at);
+      },
+      "snapshot: it may use only its reviewed actions",
+    ),
+    (
+      "code of the repository beside the release",
+      |d| steps(d, "publish-mirror").insert(0, json!({ "uses": USES })),
+      "publish-mirror: it may use only its reviewed actions",
+    ),
+  ];
+
+  /// The first line that `check-workflows` prints for the workflow after `edit`, if it refuses it.
+  fn refusal(edit: impl Fn(&mut Value)) -> Option<String> {
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
+    assert!(replay(root.path(), "valid"), "the reviewed files must pass");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(FILE);
+    let mut doc: Value = pr_signal_yaml::parse(&fs::read(path).unwrap()).unwrap();
+    edit(&mut doc);
+    fs::write(root.path().join(FILE), doc.to_string()).unwrap();
+    let output = cli(root.path()).output().unwrap();
+    let first = String::from_utf8_lossy(&output.stderr).lines().next().unwrap_or_default().to_owned();
+    (!output.status.success()).then_some(first)
+  }
+
+  #[test]
+  fn each_call_that_could_leak_a_key_is_rejected() {
+    assert_eq!(refusal(|_| ()), None);
+    thread::scope(|scope| {
+      for part in CASES.chunks(CASES.len().div_ceil(4)) {
+        scope.spawn(move || {
+          for (case, edit, reason) in part {
+            assert_eq!(refusal(edit), Some(format!("itf-cache-publish.yml: {reason} (#4112)")), "{case}");
+          }
+        });
+      }
+    });
   }
 }
 

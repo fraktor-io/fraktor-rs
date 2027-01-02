@@ -1079,7 +1079,7 @@ def heavy.hourly_runs.HourlyRuns.due
             ok { ci, lean, quint }
 
 /-- [workflows_domain::itf_cache_fetch::masks_every_form]:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 155:0-157:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 169:0-171:1 -/
 def itf_cache_fetch.masks_every_form
   (masks : itf_cache_fetch.MaskForms) : Result Bool := do
   if masks.url
@@ -1092,7 +1092,7 @@ def itf_cache_fetch.masks_every_form
   else ok false
 
 /-- [workflows_domain::itf_cache_fetch::reads_no_credential]:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 159:0-161:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 173:0-175:1 -/
 def itf_cache_fetch.reads_no_credential
   (reads : itf_cache_fetch.InputUse) : Result Bool := do
   if reads.endpoint
@@ -1105,7 +1105,7 @@ def itf_cache_fetch.reads_no_credential
          else ok (¬ reads.other)
 
 /-- [workflows_domain::itf_cache_fetch::reads_only_its_inputs]:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 165:0-172:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 179:0-188:1 -/
 def itf_cache_fetch.reads_only_its_inputs
   (step : itf_cache_fetch.FetchStep) : Result Bool := do
   match step.command with
@@ -1129,11 +1129,15 @@ def itf_cache_fetch.reads_only_its_inputs
            else ok false
       else ok false
     else ok false
+  | itf_cache_fetch.FetchCommand.Install =>
+    itf_cache_fetch.reads_no_credential step.reads
+  | itf_cache_fetch.FetchCommand.Generate =>
+    itf_cache_fetch.reads_no_credential step.reads
   | itf_cache_fetch.FetchCommand.Other =>
     itf_cache_fetch.reads_no_credential step.reads
 
 /-- [workflows_domain::itf_cache_fetch::credentials_are_masked]: loop 0:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 178:2-191:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 194:2-207:1 -/
 @[rust_loop]
 def itf_cache_fetch.credentials_are_masked_loop
   (steps : Slice itf_cache_fetch.FetchStep) (masked : Bool) (index : Std.Usize)
@@ -1152,6 +1156,8 @@ def itf_cache_fetch.credentials_are_masked_loop
         | itf_cache_fetch.FetchCommand.Build => ok false
         | itf_cache_fetch.FetchCommand.Mask => ok true
         | itf_cache_fetch.FetchCommand.Fetch => ok false
+        | itf_cache_fetch.FetchCommand.Install => ok false
+        | itf_cache_fetch.FetchCommand.Generate => ok false
         | itf_cache_fetch.FetchCommand.Other => ok false
       if b1
       then
@@ -1174,14 +1180,14 @@ def itf_cache_fetch.credentials_are_masked_loop
 partial_fixpoint
 
 /-- [workflows_domain::itf_cache_fetch::credentials_are_masked]:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 175:0-191:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 191:0-207:1 -/
 @[reducible]
 def itf_cache_fetch.credentials_are_masked
   (steps : Slice itf_cache_fetch.FetchStep) : Result Bool := do
   itf_cache_fetch.credentials_are_masked_loop steps false 0#usize
 
 /-- [workflows_domain::itf_cache_fetch::masks_are_complete]: loop 0:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 195:2-202:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 211:2-218:1 -/
 @[rust_loop]
 def itf_cache_fetch.masks_are_complete_loop
   (steps : Slice itf_cache_fetch.FetchStep) (index : Std.Usize) :
@@ -1196,6 +1202,8 @@ def itf_cache_fetch.masks_are_complete_loop
       | itf_cache_fetch.FetchCommand.Build => ok false
       | itf_cache_fetch.FetchCommand.Mask => ok true
       | itf_cache_fetch.FetchCommand.Fetch => ok false
+      | itf_cache_fetch.FetchCommand.Install => ok false
+      | itf_cache_fetch.FetchCommand.Generate => ok false
       | itf_cache_fetch.FetchCommand.Other => ok false
     if b
     then
@@ -1212,18 +1220,18 @@ def itf_cache_fetch.masks_are_complete_loop
 partial_fixpoint
 
 /-- [workflows_domain::itf_cache_fetch::masks_are_complete]:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 193:0-202:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 209:0-218:1 -/
 @[reducible]
 def itf_cache_fetch.masks_are_complete
   (steps : Slice itf_cache_fetch.FetchStep) : Result Bool := do
   itf_cache_fetch.masks_are_complete_loop steps 0#usize
 
 /-- [workflows_domain::itf_cache_fetch::reviewed_steps]:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 205:0-213:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 221:0-233:1 -/
 def itf_cache_fetch.reviewed_steps
   (steps : Slice itf_cache_fetch.FetchStep) : Result Bool := do
   let i := Slice.len steps
-  if i = 3#usize
+  if i = 5#usize
   then
     let fs ← Slice.index_usize steps 0#usize
     let b ←
@@ -1231,6 +1239,8 @@ def itf_cache_fetch.reviewed_steps
       | itf_cache_fetch.FetchCommand.Build => ok true
       | itf_cache_fetch.FetchCommand.Mask => ok false
       | itf_cache_fetch.FetchCommand.Fetch => ok false
+      | itf_cache_fetch.FetchCommand.Install => ok false
+      | itf_cache_fetch.FetchCommand.Generate => ok false
       | itf_cache_fetch.FetchCommand.Other => ok false
     if b
     then
@@ -1240,6 +1250,8 @@ def itf_cache_fetch.reviewed_steps
         | itf_cache_fetch.FetchCommand.Build => ok false
         | itf_cache_fetch.FetchCommand.Mask => ok true
         | itf_cache_fetch.FetchCommand.Fetch => ok false
+        | itf_cache_fetch.FetchCommand.Install => ok false
+        | itf_cache_fetch.FetchCommand.Generate => ok false
         | itf_cache_fetch.FetchCommand.Other => ok false
       if b1
       then
@@ -1249,21 +1261,54 @@ def itf_cache_fetch.reviewed_steps
           | itf_cache_fetch.FetchCommand.Build => ok false
           | itf_cache_fetch.FetchCommand.Mask => ok false
           | itf_cache_fetch.FetchCommand.Fetch => ok true
+          | itf_cache_fetch.FetchCommand.Install => ok false
+          | itf_cache_fetch.FetchCommand.Generate => ok false
           | itf_cache_fetch.FetchCommand.Other => ok false
         if b2
         then
-          if fs.conditional
-          then ok false
-          else if fs1.conditional
-               then ok false
-               else ok (¬ fs2.conditional)
+          let fs3 ← Slice.index_usize steps 3#usize
+          let b3 ←
+            match fs3.command with
+            | itf_cache_fetch.FetchCommand.Build => ok false
+            | itf_cache_fetch.FetchCommand.Mask => ok false
+            | itf_cache_fetch.FetchCommand.Fetch => ok false
+            | itf_cache_fetch.FetchCommand.Install => ok true
+            | itf_cache_fetch.FetchCommand.Generate => ok false
+            | itf_cache_fetch.FetchCommand.Other => ok false
+          if b3
+          then
+            let fs4 ← Slice.index_usize steps 4#usize
+            let b4 ←
+              match fs4.command with
+              | itf_cache_fetch.FetchCommand.Build => ok false
+              | itf_cache_fetch.FetchCommand.Mask => ok false
+              | itf_cache_fetch.FetchCommand.Fetch => ok false
+              | itf_cache_fetch.FetchCommand.Install => ok false
+              | itf_cache_fetch.FetchCommand.Generate => ok true
+              | itf_cache_fetch.FetchCommand.Other => ok false
+            if b4
+            then
+              if fs.other_condition
+              then ok false
+              else
+                if fs1.other_condition
+                then ok false
+                else
+                  if fs2.other_condition
+                  then ok false
+                  else
+                    if fs3.other_condition
+                    then ok false
+                    else ok (¬ fs4.other_condition)
+            else ok false
+          else ok false
         else ok false
       else ok false
     else ok false
   else ok false
 
 /-- [workflows_domain::itf_cache_fetch::has_unsafe_step]: loop 0:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 217:2-224:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 237:2-244:1 -/
 @[rust_loop]
 def itf_cache_fetch.has_unsafe_step_loop
   (steps : Slice itf_cache_fetch.FetchStep) (index : Std.Usize) :
@@ -1288,14 +1333,14 @@ def itf_cache_fetch.has_unsafe_step_loop
 partial_fixpoint
 
 /-- [workflows_domain::itf_cache_fetch::has_unsafe_step]:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 215:0-224:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 235:0-244:1 -/
 @[reducible]
 def itf_cache_fetch.has_unsafe_step
   (steps : Slice itf_cache_fetch.FetchStep) : Result Bool := do
   itf_cache_fetch.has_unsafe_step_loop steps 0#usize
 
 /-- [workflows_domain::itf_cache_fetch::fetch_action_fault]:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 227:0-241:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 247:0-261:1
     Visibility: public -/
 def itf_cache_fetch.fetch_action_fault
   (action : itf_cache_fetch.FetchAction) :
@@ -1322,7 +1367,7 @@ def itf_cache_fetch.fetch_action_fault
   else ok (some itf_cache_fetch.FetchActionFault.Inputs)
 
 /-- [workflows_domain::itf_cache_fetch::has_changed_fetch]: loop 0:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 245:2-252:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 265:2-272:1 -/
 @[rust_loop]
 def itf_cache_fetch.has_changed_fetch_loop
   (steps : Slice itf_cache_fetch.TraceStep) (index : Std.Usize) :
@@ -1348,14 +1393,14 @@ def itf_cache_fetch.has_changed_fetch_loop
 partial_fixpoint
 
 /-- [workflows_domain::itf_cache_fetch::has_changed_fetch]:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 243:0-252:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 263:0-272:1 -/
 @[reducible]
 def itf_cache_fetch.has_changed_fetch
   (steps : Slice itf_cache_fetch.TraceStep) : Result Bool := do
   itf_cache_fetch.has_changed_fetch_loop steps 0#usize
 
 /-- [workflows_domain::itf_cache_fetch::runs_tests]:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 254:0-256:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 274:0-276:1 -/
 def itf_cache_fetch.runs_tests
   (step : itf_cache_fetch.TraceStep) : Result Bool := do
   match step with
@@ -1366,7 +1411,7 @@ def itf_cache_fetch.runs_tests
   | itf_cache_fetch.TraceStep.Other => ok false
 
 /-- [workflows_domain::itf_cache_fetch::fetches_before_tests]: loop 0:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 262:2-273:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 282:2-293:1 -/
 @[rust_loop]
 def itf_cache_fetch.fetches_before_tests_loop
   (steps : Slice itf_cache_fetch.TraceStep) (fetched : Bool)
@@ -1412,14 +1457,14 @@ def itf_cache_fetch.fetches_before_tests_loop
 partial_fixpoint
 
 /-- [workflows_domain::itf_cache_fetch::fetches_before_tests]:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 259:0-273:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 279:0-293:1 -/
 @[reducible]
 def itf_cache_fetch.fetches_before_tests
   (steps : Slice itf_cache_fetch.TraceStep) : Result Bool := do
   itf_cache_fetch.fetches_before_tests_loop steps false 0#usize
 
 /-- [workflows_domain::itf_cache_fetch::has_read]: loop 0:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 277:2-284:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 297:2-304:1 -/
 @[rust_loop]
 def itf_cache_fetch.has_read_loop
   (steps : Slice itf_cache_fetch.TraceStep) (index : Std.Usize) :
@@ -1445,14 +1490,14 @@ def itf_cache_fetch.has_read_loop
 partial_fixpoint
 
 /-- [workflows_domain::itf_cache_fetch::has_read]:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 275:0-284:1 -/
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 295:0-304:1 -/
 @[reducible]
 def itf_cache_fetch.has_read
   (steps : Slice itf_cache_fetch.TraceStep) : Result Bool := do
   itf_cache_fetch.has_read_loop steps 0#usize
 
 /-- [workflows_domain::itf_cache_fetch::trace_job_fault]:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 287:0-297:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 307:0-317:1
     Visibility: public -/
 def itf_cache_fetch.trace_job_fault
   (steps : Slice itf_cache_fetch.TraceStep) :
@@ -1472,7 +1517,7 @@ def itf_cache_fetch.trace_job_fault
     else ok (some itf_cache_fetch.TraceJobFault.ReadBeforeFetch)
 
 /-- [workflows_domain::itf_cache_fetch::fetch_wiring_fault]:
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 300:0-312:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 320:0-332:1
     Visibility: public -/
 def itf_cache_fetch.fetch_wiring_fault
   (wiring : itf_cache_fetch.FetchWiring) :
@@ -1498,7 +1543,7 @@ def itf_cache_fetch.fetch_wiring_fault
 def itf_cache_publish.KEPT_SNAPSHOTS : Std.U32 := 300#u32
 
 /-- [workflows_domain::itf_cache_publish::publish_workflow_fault]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 250:0-258:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 256:0-264:1
     Visibility: public -/
 def itf_cache_publish.publish_workflow_fault
   (workflow : itf_cache_publish.PublishWorkflow) :
@@ -1521,7 +1566,7 @@ def itf_cache_publish.publish_workflow_fault
   else ok (some itf_cache_publish.PublishWorkflowFault.TopLevel)
 
 /-- [workflows_domain::itf_cache_publish::reviewed_runner]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 260:0-267:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 266:0-273:1 -/
 def itf_cache_publish.reviewed_runner
   (job : itf_cache_publish.PublishJob) (runner : itf_cache_publish.JobRunner) :
   Result Bool
@@ -1554,7 +1599,7 @@ def itf_cache_publish.reviewed_runner
     | itf_cache_publish.JobRunner.Other => ok false
 
 /-- [workflows_domain::itf_cache_publish::reviewed_token]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 269:0-276:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 275:0-282:1 -/
 def itf_cache_publish.reviewed_token
   (job : itf_cache_publish.PublishJob) (token : itf_cache_publish.TokenAccess)
   :
@@ -1588,7 +1633,7 @@ def itf_cache_publish.reviewed_token
     | itf_cache_publish.TokenAccess.Other => ok false
 
 /-- [workflows_domain::itf_cache_publish::reviewed_needs]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 278:0-285:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 284:0-291:1 -/
 def itf_cache_publish.reviewed_needs
   (job : itf_cache_publish.PublishJob) (needs : itf_cache_publish.JobNeeds) :
   Result Bool
@@ -1639,7 +1684,7 @@ def itf_cache_publish.reviewed_needs
     | itf_cache_publish.JobNeeds.Other => ok false
 
 /-- [workflows_domain::itf_cache_publish::reviewed_own_key]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 288:0-294:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 294:0-300:1 -/
 def itf_cache_publish.reviewed_own_key
   (owns : Bool) (key : itf_cache_publish.OwnKey) : Result Bool := do
   match key with
@@ -1648,7 +1693,7 @@ def itf_cache_publish.reviewed_own_key
   | itf_cache_publish.OwnKey.Other => ok false
 
 /-- [workflows_domain::itf_cache_publish::reviewed_frame]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 296:0-306:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 302:0-312:1 -/
 def itf_cache_publish.reviewed_frame
   (job : itf_cache_publish.PublishJob) (frame : itf_cache_publish.JobFrame) :
   Result Bool
@@ -1696,7 +1741,7 @@ def itf_cache_publish.reviewed_frame
   else ok false
 
 /-- [workflows_domain::itf_cache_publish::reviewed_secrets]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 308:0-317:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 314:0-323:1 -/
 def itf_cache_publish.reviewed_secrets
   (job : itf_cache_publish.PublishJob) (secrets : itf_cache_publish.SecretUse)
   :
@@ -1721,9 +1766,9 @@ def itf_cache_publish.reviewed_secrets
                  else ok reads
   if secrets.endpoint = reads1
   then
-    if secrets.read_key_id = reads
+    if secrets.read_key_id = reads1
     then
-      if secrets.read_secret_key = reads
+      if secrets.read_secret_key = reads1
       then
         if secrets.write_key_id = writes
         then
@@ -1736,7 +1781,7 @@ def itf_cache_publish.reviewed_secrets
   else ok false
 
 /-- [workflows_domain::itf_cache_publish::reviewed_actions]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 319:0-331:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 325:0-343:1 -/
 def itf_cache_publish.reviewed_actions
   (job : itf_cache_publish.PublishJob)
   (actions : Slice itf_cache_publish.PublishAction) :
@@ -1745,23 +1790,14 @@ def itf_cache_publish.reviewed_actions
   match job with
   | itf_cache_publish.PublishJob.PublishS3 =>
     let i := Slice.len actions
-    if i = 1#usize
-    then
-      let pa ← Slice.index_usize actions 0#usize
-      match pa with
-      | itf_cache_publish.PublishAction.Checkout => ok true
-      | itf_cache_publish.PublishAction.UploadArtifact => ok false
-      | itf_cache_publish.PublishAction.DownloadArtifact => ok false
-      | itf_cache_publish.PublishAction.Other => ok false
-    else ok false
-  | itf_cache_publish.PublishJob.Snapshot =>
-    let i := Slice.len actions
     if i = 2#usize
     then
       let pa ← Slice.index_usize actions 0#usize
       let b ←
         match pa with
         | itf_cache_publish.PublishAction.Checkout => ok true
+        | itf_cache_publish.PublishAction.FetchTraces => ok false
+        | itf_cache_publish.PublishAction.FetchFromMirror => ok false
         | itf_cache_publish.PublishAction.UploadArtifact => ok false
         | itf_cache_publish.PublishAction.DownloadArtifact => ok false
         | itf_cache_publish.PublishAction.Other => ok false
@@ -1770,9 +1806,48 @@ def itf_cache_publish.reviewed_actions
         let pa1 ← Slice.index_usize actions 1#usize
         match pa1 with
         | itf_cache_publish.PublishAction.Checkout => ok false
-        | itf_cache_publish.PublishAction.UploadArtifact => ok true
+        | itf_cache_publish.PublishAction.FetchTraces => ok true
+        | itf_cache_publish.PublishAction.FetchFromMirror => ok false
+        | itf_cache_publish.PublishAction.UploadArtifact => ok false
         | itf_cache_publish.PublishAction.DownloadArtifact => ok false
         | itf_cache_publish.PublishAction.Other => ok false
+      else ok false
+    else ok false
+  | itf_cache_publish.PublishJob.Snapshot =>
+    let i := Slice.len actions
+    if i = 3#usize
+    then
+      let pa ← Slice.index_usize actions 0#usize
+      let b ←
+        match pa with
+        | itf_cache_publish.PublishAction.Checkout => ok true
+        | itf_cache_publish.PublishAction.FetchTraces => ok false
+        | itf_cache_publish.PublishAction.FetchFromMirror => ok false
+        | itf_cache_publish.PublishAction.UploadArtifact => ok false
+        | itf_cache_publish.PublishAction.DownloadArtifact => ok false
+        | itf_cache_publish.PublishAction.Other => ok false
+      if b
+      then
+        let pa1 ← Slice.index_usize actions 1#usize
+        let b1 ←
+          match pa1 with
+          | itf_cache_publish.PublishAction.Checkout => ok false
+          | itf_cache_publish.PublishAction.FetchTraces => ok false
+          | itf_cache_publish.PublishAction.FetchFromMirror => ok true
+          | itf_cache_publish.PublishAction.UploadArtifact => ok false
+          | itf_cache_publish.PublishAction.DownloadArtifact => ok false
+          | itf_cache_publish.PublishAction.Other => ok false
+        if b1
+        then
+          let pa2 ← Slice.index_usize actions 2#usize
+          match pa2 with
+          | itf_cache_publish.PublishAction.Checkout => ok false
+          | itf_cache_publish.PublishAction.FetchTraces => ok false
+          | itf_cache_publish.PublishAction.FetchFromMirror => ok false
+          | itf_cache_publish.PublishAction.UploadArtifact => ok true
+          | itf_cache_publish.PublishAction.DownloadArtifact => ok false
+          | itf_cache_publish.PublishAction.Other => ok false
+        else ok false
       else ok false
     else ok false
   | itf_cache_publish.PublishJob.PublishMirror =>
@@ -1782,6 +1857,8 @@ def itf_cache_publish.reviewed_actions
       let pa ← Slice.index_usize actions 0#usize
       match pa with
       | itf_cache_publish.PublishAction.Checkout => ok false
+      | itf_cache_publish.PublishAction.FetchTraces => ok false
+      | itf_cache_publish.PublishAction.FetchFromMirror => ok false
       | itf_cache_publish.PublishAction.UploadArtifact => ok false
       | itf_cache_publish.PublishAction.DownloadArtifact => ok true
       | itf_cache_publish.PublishAction.Other => ok false
@@ -1793,6 +1870,8 @@ def itf_cache_publish.reviewed_actions
       let pa ← Slice.index_usize actions 0#usize
       match pa with
       | itf_cache_publish.PublishAction.Checkout => ok true
+      | itf_cache_publish.PublishAction.FetchTraces => ok false
+      | itf_cache_publish.PublishAction.FetchFromMirror => ok false
       | itf_cache_publish.PublishAction.UploadArtifact => ok false
       | itf_cache_publish.PublishAction.DownloadArtifact => ok false
       | itf_cache_publish.PublishAction.Other => ok false
@@ -1804,13 +1883,15 @@ def itf_cache_publish.reviewed_actions
       let pa ← Slice.index_usize actions 0#usize
       match pa with
       | itf_cache_publish.PublishAction.Checkout => ok true
+      | itf_cache_publish.PublishAction.FetchTraces => ok false
+      | itf_cache_publish.PublishAction.FetchFromMirror => ok false
       | itf_cache_publish.PublishAction.UploadArtifact => ok false
       | itf_cache_publish.PublishAction.DownloadArtifact => ok false
       | itf_cache_publish.PublishAction.Other => ok false
     else ok false
 
 /-- [workflows_domain::itf_cache_publish::reviewed_commands]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 333:0-346:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 345:0-358:1 -/
 def itf_cache_publish.reviewed_commands
   (job : itf_cache_publish.PublishJob)
   (commands : Slice itf_cache_publish.CacheCommand) :
@@ -1903,7 +1984,7 @@ def itf_cache_publish.reviewed_commands
     else ok false
 
 /-- [workflows_domain::itf_cache_publish::masks_the_address_first]: loop 0:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 352:2-364:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 364:2-376:1 -/
 @[rust_loop]
 def itf_cache_publish.masks_the_address_first_loop
   (steps : Slice itf_cache_publish.PublishStep) (masked : Bool)
@@ -1932,14 +2013,14 @@ def itf_cache_publish.masks_the_address_first_loop
 partial_fixpoint
 
 /-- [workflows_domain::itf_cache_publish::masks_the_address_first]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 349:0-364:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 361:0-376:1 -/
 @[reducible]
 def itf_cache_publish.masks_the_address_first
   (steps : Slice itf_cache_publish.PublishStep) : Result Bool := do
   itf_cache_publish.masks_the_address_first_loop steps false 0#usize
 
 /-- [workflows_domain::itf_cache_publish::has_unsafe_step]: loop 0:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 368:2-375:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 380:2-387:1 -/
 @[rust_loop]
 def itf_cache_publish.has_unsafe_step_loop
   (steps : Slice itf_cache_publish.PublishStep) (index : Std.Usize) :
@@ -1961,14 +2042,14 @@ def itf_cache_publish.has_unsafe_step_loop
 partial_fixpoint
 
 /-- [workflows_domain::itf_cache_publish::has_unsafe_step]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 366:0-375:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 378:0-387:1 -/
 @[reducible]
 def itf_cache_publish.has_unsafe_step
   (steps : Slice itf_cache_publish.PublishStep) : Result Bool := do
   itf_cache_publish.has_unsafe_step_loop steps 0#usize
 
 /-- [workflows_domain::itf_cache_publish::publish_job_fault]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 378:0-394:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 390:0-406:1
     Visibility: public -/
 def itf_cache_publish.publish_job_fault
   (job : itf_cache_publish.PublishJob) (facts : itf_cache_publish.JobFacts) :
@@ -2000,7 +2081,7 @@ def itf_cache_publish.publish_job_fault
   else ok (some itf_cache_publish.PublishJobFault.Frame)
 
 /-- [workflows_domain::itf_cache_publish::has_forbidden_command]: loop 0:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 398:2-405:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 410:2-417:1 -/
 @[rust_loop]
 def itf_cache_publish.has_forbidden_command_loop
   (steps : Slice itf_cache_publish.MirrorStep) (index : Std.Usize) :
@@ -2022,14 +2103,14 @@ def itf_cache_publish.has_forbidden_command_loop
 partial_fixpoint
 
 /-- [workflows_domain::itf_cache_publish::has_forbidden_command]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 396:0-405:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 408:0-417:1 -/
 @[reducible]
 def itf_cache_publish.has_forbidden_command
   (steps : Slice itf_cache_publish.MirrorStep) : Result Bool := do
   itf_cache_publish.has_forbidden_command_loop steps 0#usize
 
 /-- [workflows_domain::itf_cache_publish::has_role]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 407:0-413:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 419:0-425:1 -/
 def itf_cache_publish.has_role
   (step : itf_cache_publish.MirrorStep) (role : itf_cache_publish.MirrorRole) :
   Result Bool
@@ -2040,7 +2121,7 @@ def itf_cache_publish.has_role
   | itf_cache_publish.MirrorRole.CleansUp => ok step.cleans_up
 
 /-- [workflows_domain::itf_cache_publish::only_step]: loop 0:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 419:2-429:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 431:2-441:1 -/
 @[rust_loop]
 def itf_cache_publish.only_step_loop
   (steps : Slice itf_cache_publish.MirrorStep)
@@ -2068,7 +2149,7 @@ def itf_cache_publish.only_step_loop
 partial_fixpoint
 
 /-- [workflows_domain::itf_cache_publish::only_step]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 416:0-429:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 428:0-441:1 -/
 @[reducible]
 def itf_cache_publish.only_step
   (steps : Slice itf_cache_publish.MirrorStep)
@@ -2078,7 +2159,7 @@ def itf_cache_publish.only_step
   itf_cache_publish.only_step_loop steps role none 0#usize
 
 /-- [workflows_domain::itf_cache_publish::creates_prerelease]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 431:0-436:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 443:0-448:1 -/
 def itf_cache_publish.creates_prerelease
   (steps : Slice itf_cache_publish.MirrorStep) : Result Bool := do
   let o ←
@@ -2091,7 +2172,7 @@ def itf_cache_publish.creates_prerelease
     ok ms.prerelease
 
 /-- [workflows_domain::itf_cache_publish::is_reviewed_count]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 438:0-443:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 450:0-455:1 -/
 def itf_cache_publish.is_reviewed_count
   (keeps : Option Std.U32) : Result Bool := do
   match keeps with
@@ -2099,7 +2180,7 @@ def itf_cache_publish.is_reviewed_count
   | some count => ok (count = itf_cache_publish.KEPT_SNAPSHOTS)
 
 /-- [workflows_domain::itf_cache_publish::keeps_generations]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 445:0-456:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 457:0-468:1 -/
 def itf_cache_publish.keeps_generations
   (steps : Slice itf_cache_publish.MirrorStep) : Result Bool := do
   let o ←
@@ -2125,7 +2206,7 @@ def itf_cache_publish.keeps_generations
       else ok false
 
 /-- [workflows_domain::itf_cache_publish::mirror_fault]:
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 460:0-470:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 472:0-482:1
     Visibility: public -/
 def itf_cache_publish.mirror_fault
   (steps : Slice itf_cache_publish.MirrorStep) :

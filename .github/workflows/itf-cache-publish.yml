@@ -3,8 +3,9 @@ name: ITF cache publish
 
 # Publishes the ITF traces of main (#4112) to an S3-compatible bucket and, as a
 # snapshot, to the public prerelease itf-cache-v1. Then it fetches them back into
-# empty directories and compares every byte with the checkout. The traces stay in
-# Git, and no required check reads what this workflow publishes.
+# empty directories and compares their SHA-256 with the manifests. The checkout may
+# lack traces (#4205): the action itf-cache-fetch brings them first, from the last
+# snapshots or from Quint.
 #
 # No job has both the write keys of the bucket and `contents: write`, and the job
 # that writes the release checks out nothing and runs no code of the repository.
@@ -46,15 +47,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-          sparse-checkout: |
-            itf-cache
-            tools/xtask
-            tools/quint-shards-domain
       - name: Install Rust toolchain
         run: rustup toolchain install --no-self-update --profile minimal
-      # Built before any step that has a key.
-      - name: Build xtask
-        run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
       # GitHub masks the secret as a whole, but not the host inside it.
       - name: Mask the bucket address
         shell: bash
@@ -73,6 +67,14 @@ jobs:
             if [[ "$authority" =~ ^(.+):[0-9]+$ ]]; then host="${BASH_REMATCH[1]}"; fi
             printf '::add-mask::%s\n' "$url" "$authority" "$host"
           done
+      # Builds xtask before any step that has a key, and gives the read-only keys to the fetch alone.
+      # The whole checkout is there because Quint may have to read the specs of every crate.
+      - name: Bring every trace into the checkout
+        uses: ./.github/actions/itf-cache-fetch
+        with:
+          endpoint: ${{ secrets.ITF_CACHE_S3_ENDPOINT }}
+          access-key-id: ${{ secrets.ITF_CACHE_S3_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.ITF_CACHE_S3_SECRET_ACCESS_KEY }}
       - name: Upload the missing blobs and the snapshot
         env:
           ITF_CACHE_S3_ENDPOINT: ${{ secrets.ITF_CACHE_S3_ENDPOINT }}
@@ -92,14 +94,11 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-          sparse-checkout: |
-            itf-cache
-            tools/xtask
-            tools/quint-shards-domain
       - name: Install Rust toolchain
         run: rustup toolchain install --no-self-update --profile minimal
-      - name: Build xtask
-        run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
+      # A runner of GitHub gets no secret, so this asks the public mirror alone. It also builds xtask.
+      - name: Bring every trace into the checkout
+        uses: ./.github/actions/itf-cache-fetch
       # The file gets the name of the release asset, which holds the version of Quint and the
       # SHA-256 of the manifests. The next job needs no other metadata.
       - name: Write the snapshot under its asset name

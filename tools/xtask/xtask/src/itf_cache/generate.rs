@@ -26,6 +26,15 @@ use super::{
 };
 
 const DEFAULT_SAMPLES: usize = 100;
+/// What `xtask itf-cache` reads from the environment about the bucket. Quint and its packages are
+/// not ours, so they never see it (#4205).
+const BUCKET_VARIABLES: [&str; 5] = [
+  "ITF_CACHE_S3_ENDPOINT",
+  "ITF_CACHE_S3_ACCESS_KEY_ID",
+  "ITF_CACHE_S3_SECRET_ACCESS_KEY",
+  "ITF_CACHE_S3_RW_ACCESS_KEY_ID",
+  "ITF_CACHE_S3_RW_SECRET_ACCESS_KEY",
+];
 
 /// Options for `xtask itf-cache generate`.
 pub(crate) struct GenerateOptions {
@@ -239,8 +248,12 @@ fn stage_trace(
   entry.itf_json_hash = compute_sha256_hex(&trace_bytes);
 
   if job.staged_closure.is_some() {
-    let issue = check_mutant_baseline_divergence(&job.entry_id, &entry, &trace_bytes, manifest, |_, sibling| {
-      load_baseline_fingerprint(&options.root, sibling)
+    // Equal states now give equal bytes, and then the check below compares hashes and reads no
+    // file. A baseline that is missing or stale is still named first.
+    let issue = unverifiable_baseline(&options.root, manifest, &job.entry_id, &entry.spec).or_else(|| {
+      check_mutant_baseline_divergence(&job.entry_id, &entry, &trace_bytes, manifest, |_, sibling| {
+        load_baseline_fingerprint(&options.root, sibling)
+      })
     });
     if let Some(issue) = issue {
       return Err(format!("{issue}\nexisting mutant trace was preserved untouched"));
@@ -251,6 +264,16 @@ fn stage_trace(
 
   fs::write(&staged_path, &trace_bytes).map_err(|err| format!("write {}: {err}", staged_path.display()))?;
   Ok(StagedTrace { entry_id: job.entry_id, entry, staged_path, trace_count })
+}
+
+/// The first baseline of `spec` whose trace is missing or is not the one of the manifest.
+fn unverifiable_baseline(root: &Path, manifest: &Manifest, mutant_id: &str, spec: &str) -> Option<VerificationIssue> {
+  let mut baselines = manifest.entries.iter().filter(|(id, entry)| entry.spec == spec && !is_mutant_entry_id(id));
+  baselines.find_map(|(baseline_id, baseline)| {
+    let detail = load_baseline_fingerprint(root, baseline).err()?;
+    let (entry_id, baseline_entry_id) = (mutant_id.to_owned(), baseline_id.clone());
+    Some(VerificationIssue::UnverifiableBaseline { entry_id, baseline_entry_id, detail })
+  })
 }
 
 /// Compare the new trace of baseline `baseline_id` with every mutant trace of the same `spec`,
@@ -445,6 +468,34 @@ fn resolve_quint_binary(repo_root: &Path, explicit: Option<&str>) -> String {
   bin_name.to_owned()
 }
 
+/// Runs Quint with the recorded parameters of `entry` and returns the trace. Nothing is written:
+/// the caller stores the bytes only under the hash of the manifest (#4205).
+pub(crate) fn regenerate_trace(
+  root: &Path,
+  quint_bin: Option<&str>,
+  entry_id: &str,
+  entry: &ManifestEntry,
+) -> Result<Vec<u8>, String> {
+  let closure = collect_qnt_closure(root, &entry.spec)
+    .map_err(|err| format!("collect `.qnt` closure for `{entry_id}` (`{}`): {err:?}", entry.spec))?;
+  if compute_qnt_closure_hash(&closure) != entry.qnt_closure_hash {
+    return Err(format!(
+      "[QNT_DRIFT] `{entry_id}`: `{}` is not the spec of the manifest; run `xtask itf-cache generate` for it",
+      entry.spec
+    ));
+  }
+  generate_trace_payload(root, &resolve_quint_binary(root, quint_bin), entry_id, entry).map(|(bytes, _)| bytes)
+}
+
+/// Removes the time at which Quint ran, which it writes into two fields, so that equal parameters
+/// give equal bytes (#4205).
+fn drop_creation_time(trace: &mut Value) {
+  if let Some(meta) = trace.get_mut("#meta").and_then(Value::as_object_mut) {
+    meta.remove("timestamp");
+    meta.remove("description");
+  }
+}
+
 fn generate_trace_payload(
   repo_root: &Path,
   quint_bin: &str,
@@ -456,6 +507,9 @@ fn generate_trace_payload(
 
   let mut cmd = Command::new(quint_bin);
   cmd.current_dir(repo_root);
+  for variable in BUCKET_VARIABLES {
+    cmd.env_remove(variable);
+  }
   match entry.kind {
     | TraceKind::Run => {
       let n_traces = entry.max_samples.unwrap_or(DEFAULT_SAMPLES).to_string();
@@ -542,7 +596,8 @@ fn generate_trace_payload(
   let mut traces = Vec::with_capacity(trace_files.len());
   for path in &trace_files {
     let raw = fs::read_to_string(path).map_err(|err| format!("read {}: {err}", path.display()))?;
-    let parsed: Value = serde_json::from_str(&raw).map_err(|err| format!("parse {}: {err}", path.display()))?;
+    let mut parsed: Value = serde_json::from_str(&raw).map_err(|err| format!("parse {}: {err}", path.display()))?;
+    drop_creation_time(&mut parsed);
     let states = parsed
       .get("states")
       .and_then(Value::as_array)

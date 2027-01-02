@@ -7,18 +7,20 @@
 //
 // The logs of CI are public, a fork has no secret, and a build runs code of its dependencies. So the
 // action builds without a secret, masks every form of the address, and then gives the address and the
-// two read-only keys to the fetch alone. Each job that reads ITF traces calls the action before its
-// first test, and nothing else in the two workflows uses the bucket. An edit changes the three files,
-// and edits add up until the files are restored. After each of them the command judges the files.
+// two read-only keys to the fetch alone. The fetch leaves the traces that no source has to two more
+// steps (#4205): one installs Quint, which runs code of packages, and the last one generates the traces
+// or fails. Neither gets a secret. Each job that reads ITF traces calls the action before its first
+// test, `itf-cache-verify` without a secret because it runs on a runner of GitHub, and nothing else in
+// the two workflows uses the bucket. An edit changes the three files, and edits add up until the files
+// are restored. After each of them the command judges the files.
 //
-// The files are kept as facts and not as lists of steps: which of the three steps are there, what each
+// The files are kept as facts and not as lists of steps: which of the five steps are there, what each
 // of them reads, whether the mask still stands before the fetch, and whether the call of a job stands
 // before its tests. No edit needs more, and `quint verify` stays fast.
 //
 // This is a model of its own. `itf_cache_fetch_boundary.qnt` is about the sources that the fetch asks,
 // and has no workflow. Not in the model: how the YAML is read, and a key of a step that no rule covers.
-// `xtask/tests/workflows/itf_cache_fetch.rs` tests both with weakened files. Another rule of the
-// command guards `itf-cache-verify`, and here that job only stands for one that must not fetch.
+// `xtask/tests/workflows/itf_cache_fetch.rs` tests both with weakened files.
 //
 // Pekko: no counterpart.
 module itf_cache_fetch_policy_rules {
@@ -30,7 +32,7 @@ module itf_cache_fetch_policy_rules {
   type Form = Url | Authority | Host | LowerCase
 
   // fraktor-added: what a step of the action does.
-  type Command = Build | Mask | Fetch
+  type Command = Build | Mask | Fetch | Install | Generate
 
   // fraktor-added: one step of the action. A step that is not there reads nothing.
   type ActionStep = {
@@ -48,7 +50,7 @@ module itf_cache_fetch_policy_rules {
   type Hidden = { url: bool, authority: bool, host: bool, lowerCase: bool }
 
   // fraktor-added: a job of `ci.yml` whose tests read traces.
-  type Job = CheckTestsWorkspace | MergeGroupTests | ItfMbt | KernelNoStd
+  type Job = CheckTestsWorkspace | MergeGroupTests | ItfMbt | KernelNoStd | ItfCacheVerify
 
   // fraktor-added: such a job: it calls the action as reviewed, that call stands before every test, it
   // calls the action in another form, and it has the command with which it first reads traces.
@@ -59,18 +61,22 @@ module itf_cache_fetch_policy_rules {
   // fraktor-added: every job that has to fetch.
   type Jobs = {
     workspace: JobState, mergeGroup: JobState, itfMbt: JobState, kernelNoStd: JobState,
+    cacheVerify: JobState,
   }
 
   // fraktor-added: what the workflows say of the bucket outside the calls of these jobs.
   type Wiring = { writeKey: bool, otherUser: bool, optional: bool, passed: bool }
 
   // fraktor-added: the three files, as far as the bucket is concerned. The build is always the first
-  // step that is there, so the one order that can change is that of mask and fetch.
+  // step that is there, and installing and generating come last, so the one order that can change is
+  // that of mask and fetch.
   type Files = {
     optionalInputs: bool,
     build: ActionStep,
     mask: ActionStep,
     fetch: ActionStep,
+    install: ActionStep,
+    generate: ActionStep,
     maskBeforeFetch: bool,
     hidden: Hidden,
     jobs: Jobs,
@@ -117,6 +123,7 @@ module itf_cache_fetch_policy_rules {
     not(readsAnything(files.build)),
     not(files.mask.keyId or files.mask.secretKey or files.mask.foreign),
     not(files.fetch.foreign),
+    not(readsAnything(files.install) or readsAnything(files.generate)),
     not(files.build.exports or files.mask.exports or files.fetch.exports),
     readsAnything(files.fetch) implies addressIsHidden(files),
   }
@@ -125,10 +132,14 @@ module itf_cache_fetch_policy_rules {
   pure def alwaysRuns(step: ActionStep): bool =
     step.present and not(step.conditional) and not(step.ignoresFailure)
 
-  // fraktor-added: every run of the action builds `xtask` and then fetches with what it was given.
+  // fraktor-added: every run of the action builds `xtask` and then fetches with what it was given. The
+  // fetch passes although a trace is missing, so the last step has to generate it or to fail. Its
+  // reviewed condition is that a trace is missing, and `conditional` stands for any other one.
   pure def everyRunFetches(files: Files): bool = and {
     alwaysRuns(files.build),
     alwaysRuns(files.fetch),
+    alwaysRuns(files.install),
+    alwaysRuns(files.generate),
     files.fetch.address and files.fetch.keyId and files.fetch.secretKey,
   }
 
@@ -149,6 +160,7 @@ module itf_cache_fetch_policy_rules {
     testsFollowFetch(files.jobs.mergeGroup),
     testsFollowFetch(files.jobs.itfMbt),
     testsFollowFetch(files.jobs.kernelNoStd),
+    testsFollowFetch(files.jobs.cacheVerify),
     secretsArrive(files),
     not(files.wiring.writeKey),
     not(files.wiring.otherUser),
@@ -182,6 +194,8 @@ module itf_cache_fetch_policy_boundary {
     build: { ...NO_STEP, present: true },
     mask: { ...NO_STEP, present: true, address: true },
     fetch: { ...NO_STEP, present: true, address: true, keyId: true, secretKey: true },
+    install: { ...NO_STEP, present: true },
+    generate: { ...NO_STEP, present: true },
     maskBeforeFetch: true,
     hidden: { url: true, authority: true, host: true, lowerCase: true },
     jobs: {
@@ -189,6 +203,7 @@ module itf_cache_fetch_policy_boundary {
       mergeGroup: REVIEWED_JOB,
       itfMbt: REVIEWED_JOB,
       kernelNoStd: REVIEWED_JOB,
+      cacheVerify: REVIEWED_JOB,
     },
     wiring: { writeKey: false, otherUser: false, optional: true, passed: true },
   }
@@ -197,8 +212,8 @@ module itf_cache_fetch_policy_boundary {
   type Workflow = Called | Caller
 
   // fraktor-added: one change of the files. `ReadInput` also gives a step back what it has to read.
-  // `CallInVerify` calls the action in `itf-cache-verify`, and `ReadBesideCall` reads the address in
-  // another step of a job that fetches.
+  // `SecretsInVerify` calls the action with the secrets in `itf-cache-verify`, and `ReadBesideCall`
+  // reads the address in another step of a job that fetches.
   type Edit =
     | RequireInput(Input)
     | ReadInput({ command: Command, input: Input })
@@ -215,7 +230,7 @@ module itf_cache_fetch_policy_boundary {
     | ChangeCall(Job)
     | RenameRead(Job)
     | NameWriteKey(Workflow)
-    | CallInVerify
+    | SecretsInVerify
     | ReadBesideCall
     | RequireSecret(Input)
     | WithholdSecret(Input)
@@ -248,6 +263,9 @@ module itf_cache_fetch_policy_boundary {
     build: if (command == Build and files.build.present) update(files.build) else files.build,
     mask: if (command == Mask and files.mask.present) update(files.mask) else files.mask,
     fetch: if (command == Fetch and files.fetch.present) update(files.fetch) else files.fetch,
+    install: if (command == Install and files.install.present) update(files.install) else files.install,
+    generate:
+      if (command == Generate and files.generate.present) update(files.generate) else files.generate,
   }
 
   // fraktor-added: an input of the action gets no default.
@@ -311,6 +329,7 @@ module itf_cache_fetch_policy_boundary {
       mergeGroup: if (job == MergeGroupTests) update(files.jobs.mergeGroup) else files.jobs.mergeGroup,
       itfMbt: if (job == ItfMbt) update(files.jobs.itfMbt) else files.jobs.itfMbt,
       kernelNoStd: if (job == KernelNoStd) update(files.jobs.kernelNoStd) else files.jobs.kernelNoStd,
+      cacheVerify: if (job == ItfCacheVerify) update(files.jobs.cacheVerify) else files.jobs.cacheVerify,
     },
   }
 
@@ -335,7 +354,7 @@ module itf_cache_fetch_policy_boundary {
   pure def writeKeyNamed(files: Files): Files =
     { ...files, wiring: { ...files.wiring, writeKey: true } }
 
-  // fraktor-added: something else than the calls of the four jobs uses the bucket.
+  // fraktor-added: something else than the reviewed calls of the five jobs uses the bucket.
   pure def bucketUsed(files: Files): Files =
     { ...files, wiring: { ...files.wiring, otherUser: true } }
 
@@ -364,7 +383,7 @@ module itf_cache_fetch_policy_boundary {
     | ChangeCall(job) => callRemoved(files, job, true)
     | RenameRead(job) => readRenamed(files, job)
     | NameWriteKey(workflow) => writeKeyNamed(files)
-    | CallInVerify => bucketUsed(files)
+    | SecretsInVerify => bucketUsed(files)
     | ReadBesideCall => bucketUsed(files)
     | RequireSecret(input) => secretRequired(files)
     | WithholdSecret(input) => secretWithheld(files)
@@ -372,7 +391,7 @@ module itf_cache_fetch_policy_boundary {
 
   // fraktor-added: each step reads exactly what it needs, and the fetch stands behind a mask.
   pure def credentialsAreMasked(files: Files): bool = and {
-    not(readsAnything(files.build)),
+    not(readsAnything(files.build) or readsAnything(files.install) or readsAnything(files.generate)),
     files.mask.present implies
       files.mask.address and not(files.mask.keyId or files.mask.secretKey or files.mask.foreign),
     files.fetch.present implies and {
@@ -386,17 +405,20 @@ module itf_cache_fetch_policy_boundary {
   pure def masksAreComplete(files: Files): bool = files.mask.present implies
     files.hidden.url and files.hidden.authority and files.hidden.host and files.hidden.lowerCase
 
-  // fraktor-added: the action runs its three commands in this order, and each of them in every run.
+  // fraktor-added: the action has its five commands in this order, each under its reviewed condition.
   pure def stepsAreReviewed(files: Files): bool = and {
     files.build.present and files.mask.present and files.fetch.present,
+    files.install.present and files.generate.present,
     files.maskBeforeFetch,
     not(files.build.conditional or files.mask.conditional or files.fetch.conditional),
+    not(files.install.conditional or files.generate.conditional),
   }
 
   // fraktor-added: no step hands the address on or goes on after a failure.
   pure def stepsAreSafe(files: Files): bool = and {
     not(files.build.exports or files.mask.exports or files.fetch.exports),
     not(files.build.ignoresFailure or files.mask.ignoresFailure or files.fetch.ignoresFailure),
+    not(files.install.ignoresFailure or files.generate.ignoresFailure),
   }
 
   // fraktor-added: the command names the first broken rule: of the action, then of each job, and then
@@ -419,6 +441,9 @@ module itf_cache_fetch_policy_boundary {
     else if (files.jobs.kernelNoStd.fetchChanged) Refused(FetchChanged(KernelNoStd))
     else if (not(files.jobs.kernelNoStd.fetchBeforeTests)) Refused(TestBeforeFetch(KernelNoStd))
     else if (not(files.jobs.kernelNoStd.hasReadTraces)) Refused(NoTraceRead(KernelNoStd))
+    else if (files.jobs.cacheVerify.fetchChanged) Refused(FetchChanged(ItfCacheVerify))
+    else if (not(files.jobs.cacheVerify.fetchBeforeTests)) Refused(TestBeforeFetch(ItfCacheVerify))
+    else if (not(files.jobs.cacheVerify.hasReadTraces)) Refused(NoTraceRead(ItfCacheVerify))
     else if (files.wiring.writeKey) Refused(WriteKeyNamed)
     else if (files.wiring.otherUser) Refused(BucketUsedElsewhere)
     else if (not(files.wiring.optional)) Refused(SecretRequired)
@@ -458,7 +483,7 @@ module itf_cache_fetch_policy_boundary {
   // fraktor-added: any edit of the action. It draws the arguments of an edit and not the edit itself,
   // which keeps `quint verify` fast.
   action changeAction: bool = {
-    nondet command = Set(Build, Mask, Fetch).oneOf()
+    nondet command = Set(Build, Mask, Fetch, Install, Generate).oneOf()
     nondet own = Set(Address, KeyId, SecretKey).oneOf()
     nondet input = Set(Address, KeyId, SecretKey, Foreign).oneOf()
     nondet form = Set(Url, Authority, Host, LowerCase).oneOf()
@@ -477,7 +502,7 @@ module itf_cache_fetch_policy_boundary {
 
   // fraktor-added: any edit of a job that reads traces.
   action changeJob: bool = {
-    nondet job = Set(CheckTestsWorkspace, MergeGroupTests, ItfMbt, KernelNoStd).oneOf()
+    nondet job = Set(CheckTestsWorkspace, MergeGroupTests, ItfMbt, KernelNoStd, ItfCacheVerify).oneOf()
     any {
       leave(callRemoved(state.seen.files, job, false), DropFetch(job)),
       leave(callLate(state.seen.files, job), FetchLast(job)),
@@ -493,7 +518,7 @@ module itf_cache_fetch_policy_boundary {
     nondet workflow = Set(Called, Caller).oneOf()
     any {
       leave(writeKeyNamed(state.seen.files), NameWriteKey(workflow)),
-      leave(bucketUsed(state.seen.files), CallInVerify),
+      leave(bucketUsed(state.seen.files), SecretsInVerify),
       leave(bucketUsed(state.seen.files), ReadBesideCall),
       leave(secretRequired(state.seen.files), RequireSecret(own)),
       leave(secretWithheld(state.seen.files), WithholdSecret(own)),
@@ -514,9 +539,11 @@ module itf_cache_fetch_policy_boundary {
     lastAction' = MutantAcceptLateMask,
   }
 
-  // fraktor-added: negative control, a command that lets the build read a key, or a write key pass.
+  // fraktor-added: negative control, a command that lets a step with code of others read a key, or a
+  // write key pass.
   action mutantAcceptLeakedKey: bool = all {
-    state.seen.files.wiring.writeKey or readsAnything(state.seen.files.build),
+    state.seen.files.wiring.writeKey or readsAnything(state.seen.files.build) or
+      readsAnything(state.seen.files.install),
     state' = { seen: { ...state.seen, verdict: Accepted } },
     lastAction' = MutantAcceptLeakedKey,
   }
@@ -526,7 +553,8 @@ module itf_cache_fetch_policy_boundary {
     not(state.seen.files.jobs.workspace.fetchBeforeTests) or
       not(state.seen.files.jobs.mergeGroup.fetchBeforeTests) or
       not(state.seen.files.jobs.itfMbt.fetchBeforeTests) or
-      not(state.seen.files.jobs.kernelNoStd.fetchBeforeTests),
+      not(state.seen.files.jobs.kernelNoStd.fetchBeforeTests) or
+      not(state.seen.files.jobs.cacheVerify.fetchBeforeTests),
     state' = { seen: { ...state.seen, verdict: Accepted } },
     lastAction' = MutantAcceptLateFetch,
   }
@@ -551,6 +579,14 @@ module itf_cache_fetch_policy_boundary {
       { edit: ReadInput({ command: Mask, input: SecretKey }), rule: ActionCredentials },
       { edit: ReadInput({ command: Mask, input: Foreign }), rule: ActionCredentials },
       { edit: ReadInput({ command: Fetch, input: Foreign }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Install, input: Address }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Install, input: KeyId }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Install, input: SecretKey }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Install, input: Foreign }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Generate, input: Address }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Generate, input: KeyId }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Generate, input: SecretKey }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Generate, input: Foreign }), rule: ActionCredentials },
       { edit: ForgetInput(Address), rule: ActionCredentials },
       { edit: ForgetInput(KeyId), rule: ActionCredentials },
       { edit: ForgetInput(SecretKey), rule: ActionCredentials },
@@ -562,13 +598,19 @@ module itf_cache_fetch_policy_boundary {
       { edit: ShowForm(LowerCase), rule: ActionMask },
       { edit: DropStep(Build), rule: ActionSteps },
       { edit: DropStep(Fetch), rule: ActionSteps },
+      { edit: DropStep(Install), rule: ActionSteps },
+      { edit: DropStep(Generate), rule: ActionSteps },
       { edit: AddCondition(Build), rule: ActionSteps },
       { edit: AddCondition(Mask), rule: ActionSteps },
       { edit: AddCondition(Fetch), rule: ActionSteps },
+      { edit: AddCondition(Install), rule: ActionSteps },
+      { edit: AddCondition(Generate), rule: ActionSteps },
       { edit: ExportAddress, rule: ActionUnsafe },
       { edit: IgnoreFailure(Build), rule: ActionUnsafe },
       { edit: IgnoreFailure(Mask), rule: ActionUnsafe },
       { edit: IgnoreFailure(Fetch), rule: ActionUnsafe },
+      { edit: IgnoreFailure(Install), rule: ActionUnsafe },
+      { edit: IgnoreFailure(Generate), rule: ActionUnsafe },
     ]
     init.then(cases.length().reps(i =>
       change(cases[i].edit)
@@ -583,22 +625,27 @@ module itf_cache_fetch_policy_boundary {
       { edit: DropFetch(MergeGroupTests), rule: TestBeforeFetch(MergeGroupTests) },
       { edit: DropFetch(ItfMbt), rule: TestBeforeFetch(ItfMbt) },
       { edit: DropFetch(KernelNoStd), rule: TestBeforeFetch(KernelNoStd) },
+      { edit: DropFetch(ItfCacheVerify), rule: TestBeforeFetch(ItfCacheVerify) },
       { edit: FetchLast(CheckTestsWorkspace), rule: TestBeforeFetch(CheckTestsWorkspace) },
       { edit: FetchLast(MergeGroupTests), rule: TestBeforeFetch(MergeGroupTests) },
       { edit: FetchLast(ItfMbt), rule: TestBeforeFetch(ItfMbt) },
       { edit: FetchLast(KernelNoStd), rule: TestBeforeFetch(KernelNoStd) },
+      { edit: FetchLast(ItfCacheVerify), rule: TestBeforeFetch(ItfCacheVerify) },
       { edit: TestFirst(CheckTestsWorkspace), rule: TestBeforeFetch(CheckTestsWorkspace) },
       { edit: TestFirst(MergeGroupTests), rule: TestBeforeFetch(MergeGroupTests) },
       { edit: TestFirst(ItfMbt), rule: TestBeforeFetch(ItfMbt) },
       { edit: TestFirst(KernelNoStd), rule: TestBeforeFetch(KernelNoStd) },
+      { edit: TestFirst(ItfCacheVerify), rule: TestBeforeFetch(ItfCacheVerify) },
       { edit: ChangeCall(CheckTestsWorkspace), rule: FetchChanged(CheckTestsWorkspace) },
       { edit: ChangeCall(MergeGroupTests), rule: FetchChanged(MergeGroupTests) },
       { edit: ChangeCall(ItfMbt), rule: FetchChanged(ItfMbt) },
       { edit: ChangeCall(KernelNoStd), rule: FetchChanged(KernelNoStd) },
+      { edit: ChangeCall(ItfCacheVerify), rule: FetchChanged(ItfCacheVerify) },
       { edit: RenameRead(CheckTestsWorkspace), rule: NoTraceRead(CheckTestsWorkspace) },
       { edit: RenameRead(MergeGroupTests), rule: NoTraceRead(MergeGroupTests) },
       { edit: RenameRead(ItfMbt), rule: NoTraceRead(ItfMbt) },
       { edit: RenameRead(KernelNoStd), rule: NoTraceRead(KernelNoStd) },
+      { edit: RenameRead(ItfCacheVerify), rule: NoTraceRead(ItfCacheVerify) },
     ]
     init.then(cases.length().reps(i =>
       change(cases[i].edit)
@@ -611,7 +658,7 @@ module itf_cache_fetch_policy_boundary {
     val cases: List[{ edit: Edit, rule: Rule }] = [
       { edit: NameWriteKey(Called), rule: WriteKeyNamed },
       { edit: NameWriteKey(Caller), rule: WriteKeyNamed },
-      { edit: CallInVerify, rule: BucketUsedElsewhere },
+      { edit: SecretsInVerify, rule: BucketUsedElsewhere },
       { edit: ReadBesideCall, rule: BucketUsedElsewhere },
       { edit: RequireSecret(Address), rule: SecretRequired },
       { edit: RequireSecret(KeyId), rule: SecretRequired },
@@ -628,7 +675,7 @@ module itf_cache_fetch_policy_boundary {
 
   // fraktor-added: with several broken rules the command names the first one: the action comes before the
   // jobs, and the jobs come before the wiring. The restored files are accepted, and a build with a key is
-  // refused although the mask is where it was.
+  // refused although the mask is where it was. So is one that gives Quint a key.
   run firstBrokenRuleTest = init
     .then(change(NameWriteKey(Called)))
     .then(check).expect(state.seen.verdict == Refused(WriteKeyNamed) and invariant)
@@ -638,6 +685,9 @@ module itf_cache_fetch_policy_boundary {
     .then(check).expect(state.seen.verdict == Refused(ActionCredentials) and invariant)
     .then(restore).then(check).expect(state.seen.verdict == Accepted and invariant)
     .then(change(ReadInput({ command: Build, input: KeyId })))
+    .then(check).expect(state.seen.verdict == Refused(ActionCredentials) and invariant)
+    .then(restore)
+    .then(change(ReadInput({ command: Install, input: SecretKey })))
     .then(check).expect(state.seen.verdict == Refused(ActionCredentials) and invariant)
 
   // fraktor-added: a key that the fetch lost and got back leaves the reviewed files.
@@ -653,12 +703,16 @@ module itf_cache_fetch_policy_boundary {
     .then(change(MaskLast)).then(mutantAcceptLateMask)
     .expect(not(secretsStayHidden(state.seen.files)) and not(invariant))
 
-  // fraktor-added: the second negative control gives a key to the build, or names a write key.
+  // fraktor-added: the second negative control gives a key to the build or to the packages of Quint, or
+  // names a write key.
   run mutantAcceptLeakedKeyTest = init
     .then(change(ReadInput({ command: Build, input: KeyId }))).then(mutantAcceptLeakedKey)
     .expect(not(secretsStayHidden(state.seen.files)) and not(invariant))
     .then(restore).then(change(NameWriteKey(Called))).then(mutantAcceptLeakedKey)
     .expect(secretsStayHidden(state.seen.files) and not(invariant))
+    .then(restore).then(change(ReadInput({ command: Install, input: SecretKey })))
+    .then(mutantAcceptLeakedKey)
+    .expect(not(secretsStayHidden(state.seen.files)) and not(invariant))
 
   // fraktor-added: the third negative control reads traces that no step has fetched.
   run mutantAcceptLateFetchTest = init

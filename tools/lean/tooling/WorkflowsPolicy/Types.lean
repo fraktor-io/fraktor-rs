@@ -282,17 +282,19 @@ structure heavy.hourly_verdicts.HourlyVerdicts where
   quint : Bool
 
 /-- [workflows_domain::itf_cache_fetch::FetchCommand]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 43:0-51:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 49:0-63:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_fetch.FetchCommand where
 | Build : itf_cache_fetch.FetchCommand
 | Mask : itf_cache_fetch.FetchCommand
 | Fetch : itf_cache_fetch.FetchCommand
+| Install : itf_cache_fetch.FetchCommand
+| Generate : itf_cache_fetch.FetchCommand
 | Other : itf_cache_fetch.FetchCommand
 
 /-- [workflows_domain::itf_cache_fetch::InputUse]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 55:0-61:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 67:0-73:1
     Visibility: public -/
 structure itf_cache_fetch.InputUse where
   endpoint : Bool
@@ -301,7 +303,7 @@ structure itf_cache_fetch.InputUse where
   other : Bool
 
 /-- [workflows_domain::itf_cache_fetch::MaskForms]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 65:0-71:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 77:0-83:1
     Visibility: public -/
 structure itf_cache_fetch.MaskForms where
   url : Bool
@@ -310,26 +312,26 @@ structure itf_cache_fetch.MaskForms where
   lower_case : Bool
 
 /-- [workflows_domain::itf_cache_fetch::FetchStep]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 75:0-85:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 87:0-98:1
     Visibility: public -/
 structure itf_cache_fetch.FetchStep where
   command : itf_cache_fetch.FetchCommand
   reads : itf_cache_fetch.InputUse
   masks : itf_cache_fetch.MaskForms
-  conditional : Bool
+  other_condition : Bool
   writes_github_env : Bool
   ignores_failure : Bool
   unknown_key : Bool
 
 /-- [workflows_domain::itf_cache_fetch::FetchAction]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 89:0-93:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 102:0-106:1
     Visibility: public -/
 structure itf_cache_fetch.FetchAction where
   reviewed_inputs : Bool
   steps : Slice itf_cache_fetch.FetchStep
 
 /-- [workflows_domain::itf_cache_fetch::FetchActionFault]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 97:0-107:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 110:0-120:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_fetch.FetchActionFault where
@@ -340,7 +342,7 @@ inductive itf_cache_fetch.FetchActionFault where
 | UnsafeStep : itf_cache_fetch.FetchActionFault
 
 /-- [workflows_domain::itf_cache_fetch::TraceStep]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 111:0-121:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 124:0-135:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_fetch.TraceStep where
@@ -351,7 +353,7 @@ inductive itf_cache_fetch.TraceStep where
 | Other : itf_cache_fetch.TraceStep
 
 /-- [workflows_domain::itf_cache_fetch::TraceJobFault]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 125:0-131:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 139:0-145:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_fetch.TraceJobFault where
@@ -360,7 +362,7 @@ inductive itf_cache_fetch.TraceJobFault where
 | NoRead : itf_cache_fetch.TraceJobFault
 
 /-- [workflows_domain::itf_cache_fetch::FetchWiring]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 135:0-144:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 149:0-158:1
     Visibility: public -/
 structure itf_cache_fetch.FetchWiring where
   names_write_key : Bool
@@ -369,7 +371,7 @@ structure itf_cache_fetch.FetchWiring where
   passed_secrets : Bool
 
 /-- [workflows_domain::itf_cache_fetch::FetchWiringFault]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 148:0-153:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 162:0-167:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_fetch.FetchWiringFault where
@@ -468,17 +470,19 @@ structure itf_cache_publish.SecretUse where
   other : Bool
 
 /-- [workflows_domain::itf_cache_publish::PublishAction]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 137:0-142:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 137:0-146:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_publish.PublishAction where
 | Checkout : itf_cache_publish.PublishAction
+| FetchTraces : itf_cache_publish.PublishAction
+| FetchFromMirror : itf_cache_publish.PublishAction
 | UploadArtifact : itf_cache_publish.PublishAction
 | DownloadArtifact : itf_cache_publish.PublishAction
 | Other : itf_cache_publish.PublishAction
 
 /-- [workflows_domain::itf_cache_publish::CacheCommand]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 156:0-164:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 161:0-169:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_publish.CacheCommand where
@@ -491,7 +495,7 @@ inductive itf_cache_publish.CacheCommand where
 | Other : itf_cache_publish.CacheCommand
 
 /-- [workflows_domain::itf_cache_publish::PublishStep]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 181:0-190:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 186:0-196:1
     Visibility: public -/
 structure itf_cache_publish.PublishStep where
   holds_secret : Bool
@@ -501,7 +505,7 @@ structure itf_cache_publish.PublishStep where
   ignores_failure : Bool
 
 /-- [workflows_domain::itf_cache_publish::JobFacts]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 193:0-201:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 199:0-207:1
     Visibility: public -/
 structure itf_cache_publish.JobFacts where
   frame : itf_cache_publish.JobFrame
@@ -511,7 +515,7 @@ structure itf_cache_publish.JobFacts where
   steps : Slice itf_cache_publish.PublishStep
 
 /-- [workflows_domain::itf_cache_publish::PublishJobFault]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 205:0-213:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 211:0-219:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_publish.PublishJobFault where
@@ -523,7 +527,7 @@ inductive itf_cache_publish.PublishJobFault where
 | UnsafeStep : itf_cache_publish.PublishJobFault
 
 /-- [workflows_domain::itf_cache_publish::MirrorStep]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 217:0-230:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 223:0-236:1
     Visibility: public -/
 structure itf_cache_publish.MirrorStep where
   replaces_asset : Bool
@@ -537,7 +541,7 @@ structure itf_cache_publish.MirrorStep where
   keeps : Option Std.U32
 
 /-- [workflows_domain::itf_cache_publish::MirrorFault]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 234:0-240:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 240:0-246:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_publish.MirrorFault where
@@ -546,7 +550,7 @@ inductive itf_cache_publish.MirrorFault where
 | Generations : itf_cache_publish.MirrorFault
 
 /-- [workflows_domain::itf_cache_publish::MirrorRole]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 243:0-247:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 249:0-253:1 -/
 @[discriminant isize]
 inductive itf_cache_publish.MirrorRole where
 | CreatesRelease : itf_cache_publish.MirrorRole

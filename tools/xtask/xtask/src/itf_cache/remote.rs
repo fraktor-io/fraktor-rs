@@ -17,15 +17,16 @@ use std::{
   thread,
 };
 
-use fetch::{run_fetch, FetchOptions, Objects, Shard};
+use fetch::{run_fetch, FetchOptions, Generation, Objects, Seed, Shard};
 use push::{run_push, PushOptions};
 use round_trip::{run_round_trip, Mode, RoundTripOptions};
 use s3::Bucket;
 use sigv4::Credentials;
 
 pub(super) const USAGE: &str = "  xtask itf-cache fetch [--root <dir>] [--offline] [--endpoint <url>] [--bucket \
-                                <name>] [--mirror-url <url>] [--shard <K>/<N>]\n  xtask itf-cache push [--root \
-                                <dir>] [--endpoint <url>] [--bucket <name>] [--snapshot] [--snapshot-out <path>]\n  xtask \
+                                <name>] [--mirror-url <url>] [--shard <K>/<N>] [--seed-base <git-ref>] \
+                                [--generate-missing [--quint-bin <path>] | --defer-missing <output-file>]\n  xtask \
+                                itf-cache push [--root <dir>] [--endpoint <url>] [--bucket <name>] [--snapshot] [--snapshot-out <path>]\n  xtask \
                                 itf-cache round-trip --mode <s3-snapshot|s3-blobs|mirror|negative-control> [--root \
                                 <dir>] [--endpoint <url>] [--bucket <name>] [--mirror-url <url>] [--shard <K>/<N>]";
 
@@ -97,6 +98,7 @@ fn unknown_argument(argument: &str) -> String {
 pub(super) fn execute_fetch(args: &[String]) -> Result<(), String> {
   let mut location = Location::default();
   let (mut root, mut offline, mut mirror_url, mut shard) = (PathBuf::from("."), false, None, None);
+  let (mut seed, mut generates, mut quint_bin, mut defer_to) = (Seed::Detected, false, None, None::<PathBuf>);
   let mut iter = args.iter();
   while let Some(arg) = iter.next() {
     let mut value = || iter.next().cloned().ok_or_else(|| format!("missing value for `{arg}`\nusage:\n{USAGE}"));
@@ -107,11 +109,23 @@ pub(super) fn execute_fetch(args: &[String]) -> Result<(), String> {
       | "--bucket" => location.bucket = Some(value()?),
       | "--mirror-url" => mirror_url = Some(value()?),
       | "--shard" => shard = Some(Shard::parse(&value()?)?),
+      | "--seed-base" => seed = Seed::Commit(value()?),
+      | "--generate-missing" => generates = true,
+      | "--quint-bin" => quint_bin = Some(value()?),
+      | "--defer-missing" => defer_to = Some(PathBuf::from(value()?)),
       | other => return Err(unknown_argument(other)),
     }
   }
+  if generates && defer_to.is_some() {
+    return Err(format!("`--generate-missing` and `--defer-missing` cannot be combined\nusage:\n{USAGE}"));
+  }
+  if quint_bin.is_some() && !generates {
+    return Err(format!("`--quint-bin` needs `--generate-missing`\nusage:\n{USAGE}"));
+  }
   let (bucket, mirror_url) = (location.bucket(&READ_ONLY), mirror_url_or_default(mirror_url));
-  run_fetch(&FetchOptions { root, offline, bucket, objects: Objects::Any, mirror_url, shard })
+  let generation = generates.then_some(Generation { quint_bin });
+  let options = FetchOptions { root, offline, bucket, objects: Objects::Any, mirror_url, shard, seed, generation };
+  run_fetch(&options, defer_to.as_deref())
 }
 
 fn mirror_url_or_default(option: Option<String>) -> String {

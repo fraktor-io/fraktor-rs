@@ -6,12 +6,15 @@ use workflows_domain::{
   contract::LIGHT_RUNNER,
   itf_cache_publish::{
     classify_action, classify_command, mirror_fault, publish_job_fault, publish_workflow_fault, JobFacts, JobFrame,
-    JobNeeds, JobRunner, MirrorFault, MirrorStep, OwnKey, PublishJob, PublishJobFault, PublishStep, PublishWorkflow,
-    PublishWorkflowFault, SecretUse, TokenAccess,
+    JobNeeds, JobRunner, MirrorFault, MirrorStep, OwnKey, PublishAction, PublishJob, PublishJobFault, PublishStep,
+    PublishWorkflow, PublishWorkflowFault, SecretUse, TokenAccess,
   },
 };
 
-use super::Check;
+use super::{
+  itf_cache_fetch::{bucket_call, mirror_call, unnamed},
+  Check,
+};
 
 const GUARD: &str = "github.repository == 'fraktor-io/fraktor-rs' && github.ref == 'refs/heads/main'";
 const XTASK: &str = "tools/xtask/target/debug/xtask itf-cache ";
@@ -86,13 +89,28 @@ fn frame_of(job: &Value) -> JobFrame {
   }
 }
 
+/// The `uses` of a step. A call of `itf-cache-fetch` counts only in one of its two reviewed forms.
+fn action_of(step: &Value) -> Option<PublishAction> {
+  let call = unnamed(step);
+  let uses = step["uses"].as_str()?;
+  Some(
+    if call == bucket_call() {
+      PublishAction::FetchTraces
+    } else if call == mirror_call() {
+      PublishAction::FetchFromMirror
+    } else {
+      classify_action(uses.split('@').next().unwrap_or_default())
+    },
+  )
+}
+
 fn step_of(step: &Value) -> PublishStep {
   let run = run_of(step);
   PublishStep {
     holds_secret:      secrets_of(step) != SecretUse::default(),
     masks_address:     step["env"] == json!({ "ENDPOINT": "${{ secrets.ITF_CACHE_S3_ENDPOINT }}" })
       && run.contains(r#"printf '::add-mask::%s\n' "$url" "$authority" "$host""#),
-    runs_xtask:        run.starts_with(XTASK),
+    runs_xtask:        run.starts_with(XTASK) || unnamed(step) == bucket_call(),
     writes_github_env: run.contains("GITHUB_ENV"),
     ignores_failure:   step.get("continue-on-error").is_some(),
   }
@@ -119,8 +137,7 @@ fn mirror_step_of(step: &Value) -> MirrorStep {
 
 fn job_fault(job: PublishJob, value: &Value) -> Option<PublishJobFault> {
   let steps = steps_of(value);
-  let uses = steps.iter().filter_map(|step| step["uses"].as_str());
-  let actions: Vec<_> = uses.map(|uses| classify_action(uses.split('@').next().unwrap_or_default())).collect();
+  let actions: Vec<_> = steps.iter().filter_map(action_of).collect();
   let lines = steps.iter().flat_map(|step| run_of(step).lines());
   let commands: Vec<_> = lines.filter_map(|line| line.trim().strip_prefix(XTASK)).map(classify_command).collect();
   let steps: Vec<_> = steps.iter().map(step_of).collect();
