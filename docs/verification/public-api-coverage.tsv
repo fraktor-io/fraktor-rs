@@ -9927,7 +9927,7 @@ pub fn fraktor_testkit_typed::test_probe::TestProbe::expect_no_message_within(&s
 pub fn fraktor_testkit_typed::test_probe::TestProbe::expect_terminated<U: 'static>(&self, actor: &ActorRef<U>)	gap-testkit-state
 pub fn fraktor_testkit_typed::test_probe::TestProbe::expect_terminated_within<U: 'static>(&self, actor: &ActorRef<U>, max: Duration)	gap-testkit-state
 pub fn fraktor_testkit_typed::test_probe::TestProbe::fish_for_message(&self, max: Duration, hint: &str, mut fisher: impl FnMut(&M) -> FishingOutcome) -> Vec<M>	gap-testkit-state
-pub fn fraktor_testkit_typed::test_probe::TestProbe::fish_for_message_pf(&self, max: Duration, hint: &str, mut fisher: impl FnMut(&M) -> Option<FishingOutcome>) -> Vec<M>	gap-testkit-state
+pub fn fraktor_testkit_typed::test_probe::TestProbe::fish_for_message_pf(&self, max: Duration, hint: &str, fisher: impl FnMut(&M) -> Option<FishingOutcome>) -> Vec<M>	test-kit-partial-fisher
 pub fn fraktor_testkit_typed::test_probe::TestProbe::named<S: Send + 'static>(system: &ActorSystem<S>, name: &str) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::test_probe::TestProbe::new<S: Send + 'static>(system: &ActorSystem<S>) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::test_probe::TestProbe::receive_message(&self) -> M	gap-testkit-state
