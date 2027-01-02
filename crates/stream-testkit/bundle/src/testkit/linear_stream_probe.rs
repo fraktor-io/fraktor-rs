@@ -49,15 +49,32 @@ fn lock<T>(shared: &Shared<T>) -> MutexGuard<'_, T> {
   shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// What the upstream of the probe hears from the stream.
+#[derive(Clone, Default)]
+struct UpstreamLog {
+  signals: Shared<DropOneByOne<VecDeque<UpstreamSignal>>>,
+  cancelled: Shared<bool>,
+}
+
+impl UpstreamLog {
+  fn requested(&self) {
+    lock(&self.signals).push_back(UpstreamSignal::Request);
+  }
+
+  fn cancelled(&self, cause: Option<StreamError>) {
+    *lock(&self.cancelled) = true;
+    lock(&self.signals).push_back(UpstreamSignal::Cancel(cause));
+  }
+}
+
 struct UpstreamOutHandler<S> {
   script: Option<Items<S>>,
-  log: Shared<DropOneByOne<VecDeque<UpstreamSignal>>>,
-  cancelled: Shared<bool>,
+  log: UpstreamLog,
 }
 
 impl<S: Send + 'static> OutHandler for UpstreamOutHandler<S> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    lock(&self.log).push_back(UpstreamSignal::Request);
+    self.log.requested();
     let Some(script) = self.script.as_mut() else {
       return Ok(());
     };
@@ -86,8 +103,7 @@ impl<S: Send + 'static> OutHandler for UpstreamOutHandler<S> {
     _cx: &mut StageContext<'_>,
     cause: Option<StreamError>,
   ) -> Result<(), StreamError> {
-    *lock(&self.cancelled) = true;
-    lock(&self.log).push_back(UpstreamSignal::Cancel(cause));
+    self.log.cancelled(cause);
     Ok(())
   }
 }
@@ -127,10 +143,10 @@ impl<T: Send + 'static> InHandler for DownstreamInHandler<T> {
 /// `TestPublisher` / `TestSubscriber` style expectations.
 pub struct LinearStreamProbe<S, T> {
   interpreter: GraphInterpreter,
-  upstream_log: Shared<DropOneByOne<VecDeque<UpstreamSignal>>>,
-  upstream_cancelled: Shared<bool>,
+  upstream_log: UpstreamLog,
   signals: Shared<DropOneByOne<VecDeque<ProbeSignal<T>>>>,
   demand: Shared<u64>,
+  has_cancelled: Shared<bool>,
   downstream_stage: Option<usize>,
   _source: PhantomData<fn(S)>,
 }
@@ -297,10 +313,10 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
     sink_logic: Option<StageLogic>,
     attributes: &Attributes,
   ) -> Self {
-    let upstream_log = Shared::default();
-    let upstream_cancelled = Arc::new(Mutex::new(false));
-    let signals = Shared::default();
+    let upstream_log = UpstreamLog::default();
+    let signals: Shared<DropOneByOne<VecDeque<ProbeSignal<T>>>> = Shared::default();
     let demand = Arc::new(Mutex::new(0));
+    let has_cancelled = Arc::new(Mutex::new(false));
     let mut stages = Vec::with_capacity(operator_logics.len() + 2);
     let mut connections = Vec::with_capacity(operator_logics.len() + 1);
 
@@ -327,17 +343,17 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
           | _ => {},
         }
         source.set_attributes(attributes);
-        // A probe publishes from outside the island, unlike `Source(elements)`.
+        // A probe publishes from outside the island, unlike `Source(elements)`. Its boundary cancels it without a
+        // cause and then fails the outlet (`onInternalError`, `ActorGraphInterpreter.scala:272-277`).
         if script.is_none() {
-          source.set_input_abort(|cx, reason| {
+          let publisher = upstream_log.clone();
+          source.set_input_abort(move |cx, reason| {
+            publisher.cancelled(None);
             cx.fail(OutletId::new(0), reason);
             Ok(())
           });
         }
-        source.set_out_handler(
-          0,
-          Box::new(UpstreamOutHandler { script, log: upstream_log.clone(), cancelled: upstream_cancelled.clone() }),
-        );
+        source.set_out_handler(0, Box::new(UpstreamOutHandler { script, log: upstream_log.clone() }));
         stages.push(source);
       },
     }
@@ -360,6 +376,15 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
         probe.set_label("downstream");
         probe.set_attributes(attributes);
         probe.set_in_handler(0, Box::new(DownstreamInHandler { signals: signals.clone(), demand: demand.clone() }));
+        // `fail` of the output boundary (`ActorGraphInterpreter.scala:527-535`). The hook is gone once the stream has
+        // ended, as the stage then stops. A cancellation may wait for a delay, and the stage runs until then.
+        let (subscriber, has_cancelled) = (signals.clone(), has_cancelled.clone());
+        probe.set_boundary_abort(move |reason| {
+          if !*lock(&has_cancelled) {
+            lock(&subscriber).push_back(ProbeSignal::Error(reason));
+          }
+          Ok(())
+        });
         stages.push(probe);
         Some(last_stage)
       },
@@ -367,7 +392,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
     let mut interpreter = GraphInterpreter::new(stages, connections);
     interpreter.init();
     interpreter.execute(EVENT_LIMIT);
-    Self { interpreter, upstream_log, upstream_cancelled, signals, demand, downstream_stage, _source: PhantomData }
+    Self { interpreter, upstream_log, signals, demand, has_cancelled, downstream_stage, _source: PhantomData }
   }
 
   fn downstream(&self) -> usize {
@@ -397,6 +422,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   /// `TestSubscriber.cancel(cause)`; `None` is `NoMoreElementsNeeded`.
   pub fn cancel(&mut self, cause: Option<StreamError>) -> &mut Self {
     let stage = self.downstream();
+    *lock(&self.has_cancelled) = true;
     self.interpreter.with_stage_context(stage, |cx| cx.cancel(InletId::new(0), cause));
     self.interpreter.execute(EVENT_LIMIT);
     self
@@ -411,7 +437,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   /// Takes the next upstream signal, as [`next_signal`](Self::next_signal) does.
   fn next_upstream_signal(&mut self) -> DropOneByOne<Option<UpstreamSignal>> {
     self.run_async_inputs();
-    DropOneByOne(lock(&self.upstream_log).pop_front())
+    DropOneByOne(lock(&self.upstream_log.signals).pop_front())
   }
 
   /// Runs a bounded batch of queued async inputs and returns how many handlers ran.
@@ -605,7 +631,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   /// Panics if no `UpstreamSignal::Cancel` signal is present in the upstream log.
   pub fn expect_cancellation(&mut self) -> Option<StreamError> {
     self.run_async_inputs();
-    let mut log = lock(&self.upstream_log);
+    let mut log = lock(&self.upstream_log.signals);
     while let Some(signal) = log.pop_front() {
       if let UpstreamSignal::Cancel(cause) = signal {
         return cause;
@@ -617,7 +643,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
   /// Returns `true` once upstream has been cancelled, whether or not the notice was read.
   #[must_use]
   pub fn upstream_cancelled(&self) -> bool {
-    *lock(&self.upstream_cancelled)
+    *lock(&self.upstream_log.cancelled)
   }
 
   /// Fires every elapsed `CancellationStrategy::AfterDelay` timer (virtual time) and returns how many
@@ -639,8 +665,11 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> LinearStream
     self
   }
 
-  /// Stops the island abruptly (materializer shutdown): a probe upstream fails, then every stage
-  /// stops.
+  /// Stops the island abruptly (materializer shutdown, `GraphInterpreterShell.tryAbort`).
+  ///
+  /// A manual upstream is cancelled, and its failure runs through the operators, which may replace it. Then every
+  /// stage stops, and a downstream probe that has not seen an end yet fails with an [`AbruptTerminationError`].
+  /// A stream that has ended stays as it is.
   pub fn shutdown(&mut self) {
     self.interpreter.try_abort(StreamError::from_error(AbruptTerminationError::new("the materializer was shut down")));
   }

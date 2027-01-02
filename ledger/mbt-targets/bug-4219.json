@@ -1,0 +1,18 @@
+{
+  "issue": 4219,
+  "behavior": "An abrupt stop cancels and fails every input boundary that is open, lets the stages handle that failure, and then fails every output boundary that has not ended (ActorGraphInterpreter.scala:272-277,527-535,887-929)",
+  "spec": "crates/stream-testkit/bundle/specs/interface/linear_stream_probe_shutdown_contract.qnt",
+  "module": "linear_stream_probe_shutdown_contract",
+  "run": "theShutdownFailsARunningSourceTest",
+  "replay": "stream-linear-stream-probe-shutdown",
+  "evidence": {
+    "operation": "Run a LinearStreamProbe from a publisher outside the island or from a source inside it, with an operator that passes a failure on or recovers from it. Shut the probe down while the stream is idle, running, completed, failed or cancelled, or while a cancellation waits for its delay, and shut it down again",
+    "observation": "How the subscriber ends, how many signals have ended it, the number of elements it received, and whether and by whom the upstream is cancelled",
+    "pending": {
+      "quint": "Locally, quint test passes 22 runs, seven of them for the broken steps, and quint run finds no violation in 3000 traces of 10 steps. quint verify has not run locally; no CI run is recorded yet",
+      "reach": "Locally, linear_stream_probe_shutdown_follows_the_cached_runs passes at time factors 1 and 3, with the direct constructors, a chain of three operators, and the flow constructors; no CI run is recorded yet",
+      "rust": "Locally, linear_stream_probe_shutdown_rejects_the_cached_mutants names the step and the field of each of the seven controls; no CI run is recorded yet",
+      "before_fix": "Locally, with the probe before the fix, the cached runs stop at step 2 Shutdown.ends: expected 1, got 0 (theShutdownFailsARunningSourceTest), and that probe follows mutantForgetsTheSubscriberTest and mutantForgetsThePublisherTest to their ends; no CI run is recorded"
+    }
+  }
+}

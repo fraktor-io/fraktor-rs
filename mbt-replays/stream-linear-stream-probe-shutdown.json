@@ -1,0 +1,16 @@
+{
+  "spec": "crates/stream-testkit/bundle/specs/interface/linear_stream_probe_shutdown_contract.qnt",
+  "source": "crates/stream-testkit/bundle/tests/stream_test_kit/linear_stream_probe_shutdown_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-testkit",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "stream-linear-stream-probe-shutdown-mutants"
+  ],
+  "package": "fraktor-stream-testkit",
+  "target": "stream_test_kit_mbt_test",
+  "job": "quint",
+  "step": "Stream testkit MBT",
+  "test": "stream_test_kit::linear_stream_probe_shutdown_mbt_test::linear_stream_probe_shutdown_replays_the_runs"
+}
