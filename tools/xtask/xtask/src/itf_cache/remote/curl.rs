@@ -7,8 +7,17 @@ use std::{
   process::{Command, Stdio},
 };
 
+#[cfg(test)]
+#[path = "curl_test.rs"]
+mod tests;
+
 /// The file that takes a body nobody reads. `curl` opens it itself, so it needs the native name.
 pub(super) const NULL_DEVICE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
+/// The first word of each line in which `curl` tells how a request ended. The line needs `curl`
+/// 7.75 of 2021 or newer; an older one leaves the exit code out, and then no request counts as
+/// answered.
+const STATUS_TOKEN: &str = "FRAKTOR_STATUS";
 
 /// What `curl` does with the body of the request or the response.
 pub(super) enum Transfer<'a> {
@@ -30,8 +39,8 @@ pub(super) enum Patience {
 }
 
 pub(super) struct Request<'a> {
-  pub(super) url:       &'a str,
-  pub(super) headers:   &'a [(&'a str, &'a str)],
+  pub(super) url:       String,
+  pub(super) headers:   Vec<(&'static str, String)>,
   pub(super) transfer:  Transfer<'a>,
   pub(super) patience:  Patience,
   /// Follows redirects. A signed request must not, because its signature names one host.
@@ -46,10 +55,12 @@ fn setting(name: &str, value: &str) -> Result<String, String> {
   Ok(format!("{name} = \"{}\"\n", value.replace('\\', "\\\\").replace('"', "\\\"")))
 }
 
-fn configuration(request: &Request<'_>) -> Result<String, String> {
+/// The settings of the request with this index in its batch.
+fn configuration(index: usize, request: &Request<'_>) -> Result<String, String> {
   let path = |path: &Path| path.to_str().map(str::to_owned).ok_or_else(|| format!("{} is not UTF-8", path.display()));
-  let mut lines = vec![setting("url", request.url)?];
-  for (name, value) in request.headers {
+  let report = format!("{STATUS_TOKEN} {index} %{{http_code}} %{{exitcode}} %{{errormsg}}\\n");
+  let mut lines = vec![setting("url", &request.url)?, setting("write-out", &report)?];
+  for (name, value) in &request.headers {
     lines.push(setting("header", &format!("{name}: {value}"))?);
   }
   match request.transfer {
@@ -77,25 +88,68 @@ fn configuration(request: &Request<'_>) -> Result<String, String> {
   Ok(lines.concat())
 }
 
-/// Sends the request and returns the status of the response. The configuration, with the signature
-/// in it, goes through stdin, because every user of the machine can read arguments.
-pub(super) fn send(request: &Request<'_>) -> Result<u16, String> {
-  let configuration = configuration(request)?;
-  let failed = |detail: &str| format!("{}: {detail}", request.url);
+/// How the request with this index ended, if `line` says so. The status of the response is not
+/// enough: `curl` reports `200` also for a body that was cut off.
+fn outcome(index: usize, line: &str) -> Option<Result<u16, String>> {
+  let mut words = line.strip_suffix('\n')?.splitn(5, ' ');
+  if words.next()? != STATUS_TOKEN || words.next()? != index.to_string() {
+    return None;
+  }
+  let (status, exit_code) = (words.next()?.parse().ok()?, words.next()?.parse::<u8>().ok()?);
+  let message = words.next()?;
+  Some(if exit_code == 0 { Ok(status) } else { Err(format!("curl: ({exit_code}) {message}")) })
+}
+
+/// The results of `count` requests. Every request from the first line on that is missing, cut off,
+/// or not its own has failed with `otherwise`, so no request gets the status of another one.
+fn outcomes(report: &str, count: usize, otherwise: &str) -> Vec<Result<u16, String>> {
+  let lines = report.split_inclusive('\n').enumerate();
+  let mut outcomes: Vec<_> = lines.take(count).map_while(|(index, line)| outcome(index, line)).collect();
+  outcomes.resize(count, Err(otherwise.to_owned()));
+  outcomes
+}
+
+/// Runs `curl` and returns its standard output, and why the requests that it does not name there
+/// have failed.
+fn run(configuration: &str) -> Result<(String, String), String> {
   let mut child = Command::new("curl")
-    .args(["-q", "--silent", "--show-error", "--write-out", "%{http_code}", "--config", "-"])
+    .args(["-q", "--silent", "--show-error", "--config", "-"])
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::piped())
     .spawn()
-    .map_err(|err| failed(&format!("start curl: {err}")))?;
-  let mut input = child.stdin.take().ok_or_else(|| failed("curl has no stdin"))?;
-  input.write_all(configuration.as_bytes()).map_err(|err| failed(&format!("configure curl: {err}")))?;
-  drop(input);
-  let output = child.wait_with_output().map_err(|err| failed(&format!("wait for curl: {err}")))?;
-  if !output.status.success() {
-    return Err(failed(String::from_utf8_lossy(&output.stderr).trim()));
-  }
-  let status = String::from_utf8_lossy(&output.stdout);
-  status.trim().parse().map_err(|_| failed(&format!("unexpected status `{status}`")))
+    .map_err(|err| format!("start curl: {err}"))?;
+  // `curl` reads all of its input before it sends the first request. The pipe closes here.
+  let configured = child.stdin.take().map(|mut input| input.write_all(configuration.as_bytes()));
+  let output = child.wait_with_output().map_err(|err| format!("wait for curl: {err}"))?;
+  // The last message alone, because this reason may stand for many requests.
+  let errors = String::from_utf8_lossy(&output.stderr);
+  let last = errors.lines().last().unwrap_or_default();
+  let reason = match configured {
+    | Some(Err(err)) => format!("configure curl: {err}; {last}"),
+    | _ => format!("no result from curl ({}): {last}", output.status),
+  };
+  Ok((String::from_utf8_lossy(&output.stdout).into_owned(), reason))
+}
+
+/// Sends the requests one after the other in one process, which keeps the connection open between
+/// them (#4258), and returns the status of each response in the order of the requests. A request
+/// that fails does not end the others. The configuration, with the signatures in it, goes through
+/// stdin, because every user of the machine can read arguments.
+pub(super) fn send_batch(requests: &[Request<'_>]) -> Vec<Result<u16, String>> {
+  let configurations: Result<Vec<String>, String> =
+    requests.iter().enumerate().map(|(index, request)| configuration(index, request)).collect();
+  let sent = configurations.and_then(|parts| run(&parts.join("next\n")));
+  let results = match sent {
+    | Ok((report, otherwise)) => outcomes(&report, requests.len(), &otherwise),
+    | Err(err) => vec![Err(err); requests.len()],
+  };
+  let named =
+    |(request, result): (&Request<'_>, Result<u16, String>)| result.map_err(|err| format!("{}: {err}", request.url));
+  requests.iter().zip(results).map(named).collect()
+}
+
+/// Sends one request and returns the status of the response.
+pub(super) fn send(request: Request<'_>) -> Result<u16, String> {
+  send_batch(&[request]).remove(0)
 }

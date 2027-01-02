@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Signed requests to one bucket of an S3-compatible endpoint, in path style (#4084).
 
-use std::{fs::File, io, path::Path};
+use std::{
+  fs::File,
+  io,
+  path::{Path, PathBuf},
+};
 
 use sha2::{Digest, Sha256};
 
 use super::{
-  curl::{send, Patience, Request, Transfer, NULL_DEVICE},
+  curl::{send, send_batch, Patience, Request, Transfer, NULL_DEVICE},
   redact::Redactor,
   sigv4::{authorization, Credentials, SignedRequest},
 };
@@ -74,7 +78,7 @@ impl Bucket {
 
   /// Sends `request`. Every error of a request to the bucket leaves through here, without the
   /// address and the credentials.
-  fn send(&self, request: &Request<'_>) -> Result<u16, String> {
+  fn send(&self, request: Request<'_>) -> Result<u16, String> {
     send(request).map_err(|err| self.redactor.redact(&err))
   }
 
@@ -83,14 +87,16 @@ impl Bucket {
     let url = format!("{}/minio/health/live", self.endpoint);
     // `GET`, as MinIO documents the probe. Its body is empty.
     let transfer = Transfer::Download(Path::new(NULL_DEVICE));
-    let request = Request { url: &url, headers: &[], transfer, patience: Patience::Probe, redirects: false };
-    match self.send(&request)? {
+    let request =
+      Request { url: url.clone(), headers: Vec::new(), transfer, patience: Patience::Probe, redirects: false };
+    match self.send(request)? {
       | 200 => Ok(()),
       | status => Err(self.redactor.redact(&format!("{url}: status {status}"))),
     }
   }
 
-  fn request(&self, method: &str, key: &str, transfer: Transfer<'_>) -> Result<u16, String> {
+  /// The request with its signature, which is valid for 15 minutes.
+  fn signed<'a>(&self, method: &str, key: &str, transfer: Transfer<'a>) -> Result<Request<'a>, String> {
     let payload = match transfer {
       | Transfer::Upload(source) => file_sha256(source)?,
       | Transfer::Head | Transfer::Download(_) => compute_sha256_hex(b""),
@@ -100,14 +106,29 @@ impl Bucket {
     let signed =
       SignedRequest { method, path: &path, headers: &covered, payload_sha256: &payload, timestamp: &timestamp };
     let signature = authorization(&signed, &self.credentials, &self.region);
-    let headers = [covered[1], covered[2], ("Authorization", signature.as_str())];
     let url = format!("{}{path}", self.endpoint);
-    self.send(&Request { url: &url, headers: &headers, transfer, patience: Patience::Transfer, redirects: false })
+    let headers = vec![("x-amz-content-sha256", payload), ("x-amz-date", timestamp), ("Authorization", signature)];
+    Ok(Request { url, headers, transfer, patience: Patience::Transfer, redirects: false })
+  }
+
+  fn request(&self, method: &str, key: &str, transfer: Transfer<'_>) -> Result<u16, String> {
+    self.send(self.signed(method, key, transfer)?)
   }
 
   /// Downloads `key` and returns the status. Only 200 leaves the object in `target`.
   pub(super) fn get(&self, key: &str, target: &Path) -> Result<u16, String> {
     self.request("GET", key, Transfer::Download(target))
+  }
+
+  /// Downloads each key into its target over one connection (#4258), and returns the results in the
+  /// same order. Only `Ok(200)` leaves the object in the target.
+  pub(super) fn get_batch(&self, objects: &[(String, PathBuf)]) -> Vec<Result<u16, String>> {
+    let requests = objects.iter().map(|(key, target)| self.signed("GET", key, Transfer::Download(target)));
+    let results = match requests.collect::<Result<Vec<_>, _>>() {
+      | Ok(requests) => send_batch(&requests),
+      | Err(err) => vec![Err(err); objects.len()],
+    };
+    results.into_iter().map(|result| result.map_err(|err| self.redactor.redact(&err))).collect()
   }
 
   /// Uploads `source` as `key` unless the bucket has it, and returns whether it did.
