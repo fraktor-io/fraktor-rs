@@ -203,6 +203,70 @@ impl<T: Clone, K> Stage<T, K> {
   }
 }
 
+// The value leaves its guard, and nothing wraps it again in front of the operation (#4224)
+impl<T: Clone, K> Stage<T, K> {
+  fn helper_that_takes_it_out(message: UserValue<Message>, sender: ActorRef) {
+    let message = message.into_inner(); //~ message
+    recipient.catch_send(&mailbox, || self.queue(message, sender));
+  }
+
+  fn helper_that_changes_it(message: UserValue<Message>) {
+    let message = if self.is_open() { //~ message
+      match self.verified(message.into_inner()) {
+        | Some(message) => message,
+        | None => return,
+      }
+    } else {
+      message.into_inner().without_routing_head()
+    };
+    recipient.catch_send(&mailbox, || self.queue(message));
+  }
+
+  fn helper_that_renames_it(value: &T, kept: DropOneByOne<Vec<K>>) {
+    let raw = kept.into_inner(); //~ raw
+    self.keep_all(value.clone(), raw);
+  }
+
+  fn helper_that_renames_it_in_a_branch(kept: UserValue<K>) {
+    let raw: K = match self.look() { //~ raw
+      | Some(_) => kept.into_inner(),
+      | None => return,
+    };
+    resume_unwind(failure);
+  }
+
+  fn takes_its_own_guard_off(message: Message) {
+    let message = UserValue::new(message);
+    self.look_at(&message);
+    let message = message.into_inner(); //~ message
+    recipient.catch_send(&mailbox, || self.queue(message));
+  }
+
+  fn wraps_again_too_late(value: &T, f: UserValue<Box<dyn FnOnce(T)>>, kept: UserValue<K>) {
+    let kept = kept.into_inner(); //~ kept
+    let copy = value.clone();
+    let kept = UserValue::new(kept);
+  }
+
+  fn wraps_its_clone_again(kept: UserValue<T>) {
+    let kept = kept.into_inner(); //~ kept
+    let copy = UserValue::new(kept.clone());
+    resume_unwind(failure);
+  }
+
+  fn takes_it_out_in_a_closure(kept: UserValue<K>) {
+    self.with(move || {
+      let kept = kept.into_inner(); //~ kept
+      resume_unwind(failure);
+    });
+  }
+
+  fn takes_it_out_and_asserts(kept: UserValue<K>) {
+    let kept = kept.into_inner(); //~ kept
+    assert!(self.is_open());
+  }
+}
+
 trait Provided {
   fn provided<T>(value: T) { //~ value
     resume_unwind(failure);

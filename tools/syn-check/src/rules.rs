@@ -19,6 +19,7 @@ mod mod_file;
 mod module_examples;
 pub(crate) mod module_wiring;
 mod no_compat_shim;
+mod out_of_guard;
 mod port_adaptor_boundary;
 mod raw_mdc_key_literal;
 mod rustdoc;

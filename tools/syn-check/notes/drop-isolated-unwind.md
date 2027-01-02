@@ -37,6 +37,20 @@ A guard that a `move` closure makes does not exist until somebody calls the clos
 
 A guard counts for an operation when its call ends in front of the end of the operation. So `catch_send(.., UserValue::new(f))` is clean, and `UserValue::new(Both::of(f, value.clone()))` is not. What a `move` closure or an `async move` block does, runs behind the guard when the guard gets it as it is, or as a part of a tuple, of `Box::new(..)`, `Arc::new(..)` or `Rc::new(..)`, or of a constructor such as `Some(..)`. Any other one in the argument, as in `UserValue::new((move || { value.clone(); f })())` or `UserValue::new(build(move || ..))`, may run before the guard is there, so the guard does not count for it.
 
+A value that leaves its guard is raw again (#4224). Two variables count like a parameter from their `let` on, also when the guard came in as a parameter such as `message: UserValue<Message>` or `kept: DropOneByOne<Vec<K>>`:
+
+- one with the name of the guard, whose expression calls `into_inner()` of that guard outside a closure and outside another guard, as in `let message = message.into_inner().without_routing_head();`;
+- one with another name that gets the `into_inner()` itself, also as the end of a block, an `if` or a `match`.
+
+The statements behind the `let` in the same block have to wrap the variable in front of their first operation. Each macro of `assert!`, `assert_eq!`, `assert_ne!` and `panic!` counts for it, as `drop-isolated-local` looks at parameters only. The finding is on the line of the `let`.
+
+| Written | Verdict |
+|---|---|
+| `fn send(message: UserValue<Message>) { let message = message.into_inner(); mailbox.catch_send(.., \|\| queue(message)); }` | One finding |
+| `.. let message = message.into_inner(); let message = UserValue::new(message); mailbox.catch_send(..);` | Clean |
+| `.. mailbox.catch_send(.., \|\| queue(message.into_inner()));` | Clean |
+| `.. let is_taken = self.take(message.into_inner()); value.clone();` | Clean |
+
 There is one finding for each parameter, which names an operation without a guard. The order in the source counts, not what runs: an operation in a closure counts where the closure is written, also when it is called behind the guard. A parameter that is itself the argument of the rethrow, as in `resume_unwind(payload)`, does not count for that operation.
 
 ## How to fix it
@@ -61,7 +75,7 @@ The rule shares `tools/syn-check/drop-isolation.lock` with the other drop isolat
 - A `Clone` of anything else, such as a field, a local variable, or an element of a collection. Most calls of `.clone()` copy a handle such as `Arc`, `ActorRef` or `Message`, and the text does not tell which one runs code of the user. Counting each of them reported almost 400 more.
 - A closure or an `async` block without `move` that makes the only guard, as in `run(|| UserValue::new(f))`. The scan reads its body as a part of the function.
 - A catcher that does not throw again, such as `catch_unwind` or `StreamError::catching`. A value that its closure owns can still meet a panic of that closure.
-- A local variable, the value in `self`, and a value that leaves its guard and then meets a panic. `lend_out` and `take` in `carried/message.rs` and `into_value` in `lent_message.rs` take no such parameter, so only review covers them.
+- Any other local variable, the value in `self`, and a value that leaves its guard in another way than `into_inner()` of a parameter, such as `take()`, a field of the guard, or a second name for the guard. `lend_out` and `take` in `carried/message.rs` and `into_value` in `lent_message.rs` take no such parameter, so only review covers them.
 - A `Clone` that reads the same message again while it is lent, as in `message_cast.rs`. That ends in a wait and not in a second panic.
 
 It also finds harmless code: a function that gives the value away before the operation, and a closure that only this workspace passes in. A guard is correct and cheap there as well, and there is no suppression comment (#1044).

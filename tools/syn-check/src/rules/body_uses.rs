@@ -372,7 +372,7 @@ fn is_constructor(function: &Expr) -> bool {
 }
 
 /// `DropOneByOne`, `UserValue::new` or `ActorError::into_parts`, the function of a call that guards its argument.
-fn is_guard(function: &Expr) -> bool {
+pub(super) fn is_guard(function: &Expr) -> bool {
   let Expr::Path(function) = function else { return false };
   let mut names = function.path.segments.iter().rev().map(|segment| &segment.ident);
   names.next().is_some_and(|last| {

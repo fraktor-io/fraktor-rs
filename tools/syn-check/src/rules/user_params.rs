@@ -7,7 +7,7 @@ use syn::{
   visit::{self, Visit},
 };
 
-use crate::rules::drop_isolated_field::{TypeParams, bound_names, type_arguments};
+use crate::rules::drop_isolated_field::{GUARDS, TypeParams, bound_names, held_types, is_one_of, type_arguments};
 
 /// Traits whose `impl Trait` is code of the user, or hands out values of the user.
 const CODE: [&str; 4] = ["Fn", "FnMut", "FnOnce", "Future"];
@@ -52,6 +52,14 @@ impl<'a> Function<'a> {
   pub(super) fn user_params(&self) -> impl Iterator<Item = &'a PatType> {
     let scope = self.scope();
     self.typed_params().filter(move |param| is_owned(param, &scope))
+  }
+
+  /// The parameters whose written type is a guard of a user value, such as `UserValue<Message>`.
+  pub(super) fn guarded_params(&self) -> impl Iterator<Item = &'a PatType> {
+    let scope = self.scope();
+    self.typed_params().filter(move |param| {
+      is_one_of(&param.ty, &GUARDS) && held_types(&param.ty).into_iter().any(|held| scope.holds_payload(held))
+    })
   }
 
   /// The parameters with a written type, whatever they own.
