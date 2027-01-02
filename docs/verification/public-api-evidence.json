@@ -7575,6 +7575,18 @@
     ],
     "scope": "The replay drives GraphInterpreterSpecKit::one_bounded and a GraphSinkProbe created with new and materialized on the second GraphDsl connection. It checks the sink's inlet and outlet counts, shape and labels at setup. Each step compares outstanding demand, upstream and downstream state and the caller's drained event log, including RequestOne, OnNext, OnComplete, OnError and Cancel. Negative controls change a request, a completion event, the failure state or the cancellation label."
   },
+  "stream-graph-kit-state": {
+    "mbt": [
+      "stream-graph-kit-state"
+    ],
+    "quint": [
+      "crates/stream-testkit/bundle/specs/interface/graph_kit_contract.qnt#clearedLogIsEmpty",
+      "crates/stream-testkit/bundle/specs/interface/graph_kit_contract.qnt#eachCallRunsItsEvents",
+      "crates/stream-testkit/bundle/specs/interface/graph_kit_contract.qnt#invariant",
+      "crates/stream-testkit/bundle/specs/interface/graph_kit_contract.qnt#noEventGoesTooFar"
+    ],
+    "scope": "A GraphInterpreterSpecKit that uninitialized builds runs a GraphSourceProbe or a GraphVecSource through two relays into a sink of downstream_probe, with the default chase limit, limits of one and zero, and a fuzzing seed. The test reaches the ports through interpreter_mut. After each step the replay compares the number of events that the call ran, the whole event_log, and is_suspended and is_completed of the interpreter. One run steps an element and the completion behind it through the graph event by event. Negative controls start the stages at the first step, run everything in one step, let a completion overtake its element, ignore the chase limit, chase under fuzzing, stop step_all early, lose a pull, hide a request of the source probe, leave a finished list open, and keep an event over clear_events. Not covered: signals that the test sends while others are on their way, and the order in which a fuzzing seed takes two events that wait at the same time. The kit of Pekko has no counterpart of with_chase_limit, of the seed of with_fuzzing_seed, and of the returned number of events, and its log is a Set without an order. step_all has no evidence here, because it stops after 100,000 events where Pekko runs all (GraphInterpreterSpecKit.scala:265)."
+  },
   "stream-element-index": {
     "lean": [
       "tools/lean/product/StreamDomain/Counting.lean#the_first_index_is_zero",
