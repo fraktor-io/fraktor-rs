@@ -138,6 +138,53 @@ impl<T: Clone, K> Stage<T, K> {
     assert!(look.is_open());
   }
 
+  // The guard comes behind the operation
+  fn guards_behind_a_clone(value: &T, f: impl FnOnce(T)) { //~ f
+    let copy = value.clone();
+    let f = UserValue::new(f);
+    (f.into_inner())(copy);
+  }
+
+  fn guards_behind_a_rethrow(f: impl FnOnce()) { //~ f
+    if let Err(failure) = self.look() {
+      resume_unwind(failure);
+    }
+    let f = UserValue::new(f);
+  }
+
+  fn guards_behind_a_sender(message: Message, kept: K) { //~ kept
+    let message = UserValue::new(message);
+    recipient.catch_send(&mailbox, || self.queue(message.into_inner()));
+    self.keep(DropOneByOne(Some(kept)));
+  }
+
+  fn guards_behind_a_clone_in_the_closure(value: &T, f: impl FnOnce()) { //~ f
+    spawn(move || {
+      value.clone();
+      UserValue::new(f)
+    });
+  }
+
+  /// The guard gets its value when all of its argument is there.
+  fn clones_in_the_guard(value: &T, f: impl FnOnce()) { //~ f
+    let both = UserValue::new(Both::of(f, value.clone()));
+  }
+
+  fn guards_its_closure_behind_a_clone(value: &T, f: impl FnOnce()) { //~ f
+    value.clone();
+    let task = UserValue::new(move || f());
+  }
+
+  fn guards_behind_an_assertion(f: impl FnOnce()) { //~ f
+    assert!(self.is_open());
+    let f = UserValue::new(f);
+  }
+
+  fn guards_in_a_closure_and_asserts(f: impl FnOnce()) { //~ f
+    let task = move || UserValue::new(f);
+    assert!(self.is_open());
+  }
+
   fn guards_deeper_in_a_closure(kept: K) { //~ kept
     let task = move || run(|| DropOneByOne(Some(kept)));
     resume_unwind(failure);

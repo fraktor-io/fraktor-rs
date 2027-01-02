@@ -136,3 +136,21 @@ fn guards_what_takes_it(f: impl Fn(&Message), message: Message) -> impl Fn() {
   let f = DropOneByOne(Some(Box::new(f)));
   move || send(&f, &message)
 }
+
+async fn takes_one_function(f: impl Fn(u64), limit: u64, target: &ActorRef) {
+  f(limit);
+}
+
+async fn takes_guarded<T>(f: UserValue<Notify>, g: impl Fn(&T), value: DropOneByOne<Option<T>>) {
+  spawn(async move { send(f, g, value) });
+}
+
+async fn takes_two_values<T>(first: T, second: T) {
+  join(first, second).await;
+}
+
+/// The guards are there before the future is.
+fn guards_before_the_future<T>(f: impl Fn(T), value: T) -> impl Future<Output = ()> {
+  let (f, value) = (UserValue::new(f), UserValue::new(value));
+  async move { f(value.into_inner()) }
+}

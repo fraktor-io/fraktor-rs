@@ -208,3 +208,25 @@ fn guards_a_text<T: Debug>(f: impl Fn(), value: T, other: T) {
   let texts = UserValue::new((format!("{value:?}"), format!("{:?}", other)));
   spawn(move || send(f, value, other)); //~ f value other
 }
+
+// The future of an `async fn` takes every parameter, and the body runs at the first poll
+async fn waits_and_calls<F, W>(
+  limit: Duration,
+  wait_for: impl FnOnce(Duration) -> W, //~ wait_for
+  value: impl FnOnce() -> F, //~ value
+) -> F {
+  wait_for(limit).await;
+  value()
+}
+
+async fn guards_in_an_async_fn<T>(f: impl Fn(T), value: T) { //~ f value
+  let (f, value) = (UserValue::new(f), UserValue::new(value));
+  spawn(move || f(value));
+}
+
+impl<T> Stage<T> {
+  /// Also a parameter that the body does not name.
+  async fn ignores_one(&self, matcher: CompletionMatcher, _reply: Message) { //~ matcher _reply
+    matcher.complete().await;
+  }
+}

@@ -233,3 +233,25 @@ fn a_guard_around_a_clone_does_not_count_for_the_original() {
   assert_eq!(run("let copy = UserValue::new(f.clone());"), ["f", "g"]);
   assert_eq!(run("let f = UserValue::new(f);"), NOTHING);
 }
+
+/// `after` of the pattern module in #4178: the future drops both functions when nobody polls it.
+#[test]
+fn the_functions_of_an_async_fn_are_rejected_until_a_plain_fn_guards_them() {
+  let before = r#"
+pub async fn after<F: Future, W: Future>(wait_for: impl FnOnce() -> W, value: impl FnOnce() -> F) -> F::Output {
+  wait_for().await;
+  value().await
+}
+"#;
+  let problem = "is, or lies next to, a function of the user, and has no `UserValue` or `DropOneByOne`";
+  let at = |name: &str| (2, format!("`{name}` in the future of `async fn after` {problem}"));
+  assert_eq!(findings(FILE, before), [at("wait_for"), at("value")]);
+  let guards = "let (wait_for, value) = (UserValue::new(wait_for), UserValue::new(value));";
+  let inside = before.replace("  wait_for().await", &format!("  {guards}\n  wait_for().await"));
+  assert_eq!(named(&inside), ["wait_for", "value"]);
+  let after = before
+    .replace("async fn", "fn")
+    .replace("-> F::Output {", &format!("-> impl Future<Output = F::Output> {{\n  {guards}\n  async move {{"))
+    .replace("value().await\n}", "value().await\n}}");
+  assert_eq!(named(&after), NOTHING);
+}

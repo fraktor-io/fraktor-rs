@@ -11,6 +11,11 @@ pub fn start<T: ToTokens>(node: &T) -> Position {
   node.span().start().into()
 }
 
+/// The position behind the last character of `node`.
+pub fn end<T: ToTokens>(node: &T) -> Position {
+  node.span().end().into()
+}
+
 /// The line of the last token of `node`.
 pub fn end_line<T: ToTokens>(node: &T) -> usize {
   node.span().end().line
