@@ -13,6 +13,8 @@ use std::{
 
 use lean_layer1::{probe_store, resolve_local_store, Decision, StoreProbe};
 
+use crate::lean_omega;
+
 mod runner;
 mod seed;
 pub(crate) mod static_lint;
@@ -113,26 +115,29 @@ fn build_python_command(needs_yaml: bool) -> Command {
   Command::new("python3")
 }
 
-fn run_python_check(root: &Path, script_rel: &str, extra_args: &[String], needs_yaml: bool) -> Res<bool> {
+fn run_python_check(root: &Path, script_rel: &str, needs_yaml: bool) -> Res<bool> {
   let script = root.join(script_rel);
   if !script.is_file() {
     return Ok(true);
   }
-  let status = build_python_command(needs_yaml).arg(&script).arg("--root").arg(root).args(extra_args).status()?;
+  let status = build_python_command(needs_yaml).arg(&script).arg("--root").arg(root).status()?;
   Ok(status.success())
 }
 
 fn run_repo_hygiene_checks(root: &Path, target_files: &[LocalModule]) -> Res<bool> {
   let mut ok = true;
-  if !run_python_check(root, "scripts/check_lean_targets.py", &[], true)? {
+  if !run_python_check(root, "scripts/check_lean_targets.py", true)? {
     ok = false;
   }
-  if !run_python_check(root, "scripts/check_lean_axioms_isolation.py", &[], false)? {
+  if !run_python_check(root, "scripts/check_lean_axioms_isolation.py", false)? {
     ok = false;
   }
   let omega_paths: Vec<String> = target_files.iter().map(|f| f.rel_path.clone()).collect();
-  if !omega_paths.is_empty() && !run_python_check(root, "scripts/check_lean_omega.py", &omega_paths, false)? {
-    ok = false;
+  if !omega_paths.is_empty() {
+    ok &= lean_omega::check(root, None, &omega_paths).unwrap_or_else(|err| {
+      eprintln!("error: {err}");
+      false
+    });
   }
   Ok(ok)
 }

@@ -6,7 +6,7 @@
 //! and verifying all unique MBT registrations in one batched in-process `trace-read` pass.
 mod evidence;
 mod inventory;
-mod lean_scan;
+pub(crate) mod lean_scan;
 mod ledger;
 mod mbt_check;
 mod quint_scan;

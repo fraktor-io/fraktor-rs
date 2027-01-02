@@ -98,7 +98,7 @@
 - 手元でワークスペース全体の `lake build` を流さない（worktree ごとの Mathlib・Aeneas ビルドは重く OOM の原因になるため、全体の証明検査は `lean-verify.yml` で流す、#632）。代わりに、PR を開く前は抽出の再生成（Lean の対象の Rust を変えたときに Charon・Aeneas で `Funs.lean`・`Types.lean` を作り直す）と、下記の高速な単一ターゲット向けローカル lint / check を使う。
 - Charon・Aeneas およびローカル単一ターゲット検査は `tools/lean/scripts/build.sh` から呼ぶ（`charon`・`aeneas`・`lint`・`check`・`seed-layer1`、対象の `extract.sh` は `run`）。スクリプトには `lake` もあり、`tools/lean/` に移動してから Lake を呼ぶ。
 - **高速なローカル単一ターゲット lint / check（#2129）**：
-  - `tools/lean/scripts/build.sh lint <Target...>`（Layer 1 なしで約 0.1 秒）：Lean 4.36 の静的 lint（`import` より前の `/-- ... -/`・`/-! ... -/`、`WP.` なしの未修飾 `spec_ok`、非推奨の `if_pos`/`if_neg`/`dif_pos`/`dif_neg`、`sorry`/`admit`/`sorryAx`/独自 `axiom`）に加え、`check_lean_targets.py`・`check_lean_axioms_isolation.py`・`check_lean_omega.py` を流す。共有 Layer 1 ストアが初期化済みであれば単一ターゲットの `lean` 検査も続けて実行し、未初期化の場合はシード手順のヒントを表示して静的検査のみで正常終了する。
+  - `tools/lean/scripts/build.sh lint <Target...>`（Layer 1 なしで約 0.1 秒）：Lean 4.36 の静的 lint（`import` より前の `/-- ... -/`・`/-! ... -/`、`WP.` なしの未修飾 `spec_ok`、非推奨の `if_pos`/`if_neg`/`dif_pos`/`dif_neg`、`sorry`/`admit`/`sorryAx`/独自 `axiom`）に加え、`check_lean_targets.py`・`check_lean_axioms_isolation.py`・`xtask lean-omega` の検査を流す。共有 Layer 1 ストアが初期化済みであれば単一ターゲットの `lean` 検査も続けて実行し、未初期化の場合はシード手順のヒントを表示して静的検査のみで正常終了する。
   - `tools/lean/scripts/build.sh check <Target...>`（Layer 1 ありで約 5〜10 秒）：CI と同じ `lean-layer1` のキーと内容ダイジェスト規約で読み取り専用の共有 Layer 1 ストア（既定 `$HOME/.cache/lean/layer1`、`FRAKTOR_LEAN_LAYER1_STORE` で上書き可）を検証し、要求されたターゲットのローカルモジュール DAG（`Types -> Funs -> Proofs/<Target> -> Axioms`）だけを一時スクラッチディレクトリへ `LEAN_PATH` 経由でコンパイルする。非生成ファイルには `-DwarningAsError=true` を適用して Lean 4.36 のエラーと警告を報告し（`--allow-warnings` で警告のみ表示可）、`#print axioms` も検証する。共有ストアの中身や worktree 側の `.lake/` は一切変更せず、Layer 1 が未初期化・改ざんされている場合はシードコマンドを案内して非 0 で終了する。検査に通った共有ストアがまだ書き込める場合は、その書き込み権限だけを外す（#2295）。
   - `tools/lean/scripts/build.sh seed-layer1`：`$HOME/.cache/lean/lean.lock` を取得して `$HOME/.cache/lean/layer1/<key>` を 1 回だけ構築・封印するシーダー。すべての git worktree から検証済み読み取り専用 Layer 1 を重複なしで共有できる（`--dry-run` でキーと手順を確認可能）。封印のときに各パッケージの git index を最新にし、ツリー全体の書き込み権限を外す。そのため、リンクしたチェックアウトで Lake を動かしてもストアは変わらない（#2295）。Aeneas のディレクトリがリンクのときは、リンク先のディレクトリを複製する。ステージングツリーの `aeneas`・`packages`・`toolchain` のどれかがリンクなら、封印は失敗する（#2402）。ストアを消すときや、複製したものの中でビルドするときは、先に `chmod -R u+w` を実行する。
 - `tools/lean/tooling/syn-check/` と `tools/lean/tooling/ledger-domain/` の `extract.sh` は、スクリプト自身が `build.sh` を経由する。再生成にはそのまま直接実行する。`tools/lean/tooling/ledger-domain/check.sh` は `lake build` と公理の監査を流す。これは CI で `lean-verify.yml` が `LedgerDomain` の対象として流すので、手元では流さない。`mutants.py` と `ledger-domain/negative_control.sh` は必要なときだけ流す負の対照で、これも `build.sh` を経由する。
@@ -123,7 +123,7 @@
   - 整合性（coherence）: `cmp a b = ok o → partial_cmp a b = ok (some o)`、`cmp a b = ok o → (o = .eq ↔ eq a b = ok true)`、`partial_cmp a b = ok opt → (opt = some .eq ↔ eq a b = ok true)`
 - **衛生規約と公理監査の登録**:
   - 追加した公開定理はすべて `tools/lean/<src_dir>/<Target>/Axioms.lean` に `#print axioms <Namespace>.<theorem>` として登録する。
-  - `sorry`・`admit` を残さず、`omega` タクティクを使わず（`scripts/check_lean_omega.py`）、`Spec.lean` から `Proofs.lean` や `TraitLaws.lean` を import しない。
+  - `sorry`・`admit` を残さず、`omega` タクティクを使わず（`xtask lean-omega`）、`Spec.lean` から `Proofs.lean` や `TraitLaws.lean` を import しない。
 
 ### 再利用可能な Lean 4 テンプレート
 

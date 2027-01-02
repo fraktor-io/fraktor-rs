@@ -31,6 +31,7 @@ mod itf_cache;
 mod lean_layout;
 mod lean_lint;
 mod lean_lock;
+mod lean_omega;
 mod ledger_scala_cases;
 mod light_check;
 mod matrix_plan;
@@ -328,6 +329,9 @@ fn main() -> ExitCode {
   }
   if args.first().is_some_and(|s| s == "src-hygiene") {
     return src_hygiene::execute(&args[1..]);
+  }
+  if args.first().is_some_and(|s| s == "lean-omega") {
+    return lean_omega::execute(&args[1..]);
   }
   if matches!(args.first().map(String::as_str), Some("audit" | "capture" | "verify")) {
     return match evidence_audit::execute(&args) {

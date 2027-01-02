@@ -86,6 +86,10 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 - `xtask lean-layout`: reads `tools/lean/targets/*.json`, `tools/lean/lakefile.lean` and the file names from `git ls-files --cached --others --exclude-standard`. It prints one line for each target outside the directory of its group, each target whose group is missing, unknown, mixed or declared twice, and each `.lean` file with no owner or with several, and exits 1. A tree without a target file fails too (#2224). `scripts/check_fast_gates.sh` runs it on every diff.
 - `check-domain::lean_layout` holds the decisions. `tools/lean/tooling/LeanLayout.lean` proves them, and `tests/lean_layout_mbt.rs` replays every case of `specs/lean_layout.qnt`.
 
+## Lean `omega` Limits
+
+- `xtask lean-omega [--root DIR] [--baseline FILE] [PATH...]`: counts the bare `omega` names in the `.lean` files of `PATH...`, or of `tools/lean` without one, outside comments and literals. It skips `.lake` and `.aeneas`. `scripts/lean-omega-baseline.json` caps each file, and a file without an entry has the limit 0. It prints one line for each occurrence over the limit and exits 1. A missing path or a malformed baseline exits 2 (#199, #2164). `scripts/check_fast_gates.sh` runs it in the `hygiene` gate, and `xtask lean-lint` runs it on the files of the target.
+
 ## Merge Group Test Split
 
 - `xtask merge-group-split`: checks that all shards of `merge-group-tests` together build exactly what `cargo test --workspace` builds (#2177). It checks each number of shards that a merge group may use: 2, 4, 8 and 16. `check-tests-workspace` uses the same splits. It asks Cargo for the unit graphs of today's build, of every library's unit tests, of the libraries with the examples, and of each shard. It compiles nothing, and compares package, target, mode, platform, profile, features and dependencies of each unit. It exits 1 and names up to 20 units of each kind when a unit is missing or extra, when two shards build one test executable, when the tests are in a binary, benchmark or example, or when there is no test at all. `scripts/check_fast_gates.sh` runs it on every diff.

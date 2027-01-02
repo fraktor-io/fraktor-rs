@@ -86,6 +86,10 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 - `xtask lean-layout`: `tools/lean/targets/*.json`、`tools/lean/lakefile.lean`、`git ls-files --cached --others --exclude-standard` が返すファイル名を読みます。区分のディレクトリの外にある対象、区分が無い・未知・混在・二重宣言の対象、どの対象にも属さない `.lean` ファイル、複数の対象に属する `.lean` ファイルを 1 行ずつ出力し、終了コード 1 で終わります。対象のファイルが 1 つも無い場合も失敗します（#2224）。`scripts/check_fast_gates.sh` が毎回の差分で実行します。
 - 判定は `check-domain::lean_layout` が持ちます。`tools/lean/tooling/LeanLayout.lean` が証明し、`tests/lean_layout_mbt.rs` が `specs/lean_layout.qnt` のすべての場合を再生します。
 
+## Lean の `omega` の上限
+
+- `xtask lean-omega [--root DIR] [--baseline FILE] [PATH...]`: `PATH...`（省略時は `tools/lean`）の `.lean` ファイルで、コメントとリテラルの外にある修飾なしの `omega` を数えます。`.lake` と `.aeneas` は読みません。ファイルごとの上限は `scripts/lean-omega-baseline.json` で決まり、記載のないファイルの上限は 0 です。上限を超えた箇所を 1 行ずつ出力し、終了コード 1 で終わります。パスが存在しない場合や上限のファイルが不正な場合は終了コード 2 です（#199, #2164）。`scripts/check_fast_gates.sh` の `hygiene` ゲートで実行され、`xtask lean-lint` も対象のファイルに対して実行します。
+
 ## マージグループのテストの分割
 
 - `xtask merge-group-split`: `merge-group-tests` の全シャードの合計が、`cargo test --workspace` の組み立てとちょうど同じかを調べます（#2177）。マージグループが使えるシャード数 2、4、8、16 のそれぞれについて調べます。`check-tests-workspace` も同じ分け方を使います。Cargo に聞く unit graph は、いまの組み立て、全ライブラリの単体テスト、ライブラリと例、各シャードの分です。コンパイルはしません。unit ごとに package、target、mode、platform、profile、features、依存先を比べます。欠けた unit や余った unit がある場合、2 つのシャードが同じテスト実行ファイルを作る場合、テストが binary・benchmark・example の中にある場合、テストが 1 つも無い場合は、種類ごとに最大 20 個の名前を出して終了コード 1 で終わります。`scripts/check_fast_gates.sh` が毎回の差分で実行します。

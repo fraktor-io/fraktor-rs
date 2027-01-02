@@ -217,6 +217,7 @@ fn only_xtask_checkers_run_as_cargo() {
   let goal_complete_gate =
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs";
   let src_hygiene = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- src-hygiene";
+  let lean_omega = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-omega";
   let install = "cargo install --locked --debug --path tools/xtask/xtask --bin xtask \\";
   let destination = "--root tools/xtask/target/ledger-scala-cases --target-dir tools/xtask/target";
   assert!(script.contains(&format!("{install}\n      {destination}\n")));
@@ -252,6 +253,7 @@ fn only_xtask_checkers_run_as_cargo() {
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
     goal_complete_gate,
     src_hygiene,
+    lean_omega,
     "cargo --version",
     install,
     r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- fast-gates-run "${runner_args[@]+"${runner_args[@]}"}" < "$task_manifest""#,
