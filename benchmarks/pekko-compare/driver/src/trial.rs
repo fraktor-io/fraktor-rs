@@ -4,10 +4,9 @@
 use std::{
   num::NonZeroUsize,
   panic::{set_hook, take_hook},
-  process::exit,
   sync::atomic::{AtomicBool, Ordering::Relaxed},
-  thread::{sleep, spawn},
-  time::{Duration, Instant},
+  thread::sleep,
+  time::Instant,
 };
 
 use serde_json::{json, Value};
@@ -20,19 +19,21 @@ use super::{
   scenarios::{hold_actors, mpsc_contention, ping_pong, spawn_lifecycle, tell_throughput, Repeat},
 };
 
-/// Ends a trial that hangs in spite of the timeout of every reply.
-const TRIAL_LIMIT: Duration = Duration::from_secs(170);
-
 /// Whether any thread panicked. The actor runtime catches the panics of its workers.
 static PANICKED: AtomicBool = AtomicBool::new(false);
 
 struct Sampler<'a> {
   plan: &'a Plan,
+  progress: &'a dyn Fn(),
   result: Option<(Vec<f64>, Value)>,
 }
 
 impl Repeat for Sampler<'_> {
-  fn repeat(&mut self, mut batch: impl FnMut()) {
+  fn repeat(&mut self, mut work: impl FnMut()) {
+    let mut batch = || {
+      work();
+      (self.progress)();
+    };
     let warm_up = Instant::now();
     (0..self.plan.warm_up_batches).for_each(|_| batch());
     let warm_up = warm_up.elapsed();
@@ -57,19 +58,27 @@ impl Repeat for Sampler<'_> {
 }
 
 /// A fixed number of batches, without any measurement.
-struct Batches(usize);
+struct Batches<'a> {
+  count: usize,
+  progress: &'a dyn Fn(),
+}
 
-impl Repeat for Batches {
+impl Repeat for Batches<'_> {
   fn repeat(&mut self, mut batch: impl FnMut()) {
-    (0..self.0).for_each(|_| batch());
+    for _ in 0..self.count {
+      batch();
+      (self.progress)();
+    }
   }
 }
 
-fn resources(backend: &mut dyn Backend, plan: &Plan) -> Value {
-  ping_pong(&mut Batches(plan.memory_batches), backend);
-  tell_throughput(&mut Batches(plan.memory_batches), backend);
+fn resources(backend: &mut dyn Backend, plan: &Plan, progress: &dyn Fn()) -> Value {
+  let mut batches = Batches { count: plan.memory_batches, progress };
+  ping_pong(&mut batches, backend);
+  tell_throughput(&mut batches, backend);
   let mut idle = 0.0;
   hold_actors(backend, plan.actors, || {
+    progress();
     // Lets the workers park, and the JIT compiler of a JVM finish.
     sleep(plan.settle);
     let (before, start) = (ProcessUsage::read(), Instant::now());
@@ -77,39 +86,37 @@ fn resources(backend: &mut dyn Backend, plan: &Plan) -> Value {
     let after = ProcessUsage::read();
     let cpu = after.user + after.system - before.user - before.system;
     idle = cpu.as_secs_f64() / start.elapsed().as_secs_f64() * 100.0;
+    progress();
   });
   json!({ "held_actors": plan.actors, "idle_cpu_pct": idle, "max_rss_kib": ProcessUsage::read().max_rss_kib })
 }
 
-fn measure(name: &str, plan: &Plan) -> Result<(Vec<f64>, Value), String> {
+fn measure(name: &str, plan: &Plan, progress: &dyn Fn()) -> Result<(Vec<f64>, Value), String> {
   let mut backend: Box<dyn Backend> = Box::new(FraktorClassic::new(Executor::ForkJoin(NonZeroUsize::MIN)));
-  let mut sampler = Sampler { plan, result: None };
+  progress();
+  let mut sampler = Sampler { plan, progress, result: None };
   match name {
     | "ping_pong" => ping_pong(&mut sampler, backend.as_mut()),
     | "tell_throughput" => tell_throughput(&mut sampler, backend.as_mut()),
     | "mpsc_contention" => mpsc_contention(&mut sampler, backend.as_mut()),
     | "spawn_lifecycle" => spawn_lifecycle(&mut sampler, backend.as_mut()),
-    | RESOURCES => sampler.result = Some((Vec::new(), resources(backend.as_mut(), plan))),
+    | RESOURCES => sampler.result = Some((Vec::new(), resources(backend.as_mut(), plan, progress))),
     | _ => return Err(format!("unknown trial {name:?}")),
   }
+  progress();
   backend.shutdown();
   sampler.result.ok_or_else(|| format!("{name} ran no batches"))
 }
 
 /// Measures `name`, a scenario or [`RESOURCES`]. It panics when a message is lost, a reply is late
-/// or an actor does not stop.
-pub(super) fn run(name: &str, plan: &Plan) -> Result<Value, String> {
-  spawn(|| {
-    sleep(TRIAL_LIMIT);
-    eprintln!("the trial did not end within {TRIAL_LIMIT:?}");
-    exit(1);
-  });
+/// or an actor does not stop, and calls `progress` after every batch and every phase.
+pub(super) fn run(name: &str, plan: &Plan, progress: &dyn Fn()) -> Result<Value, String> {
   let report_panic = take_hook();
   set_hook(Box::new(move |panic| {
     PANICKED.store(true, Relaxed);
     report_panic(panic);
   }));
-  let (samples, figures) = measure(name, plan)?;
+  let (samples, figures) = measure(name, plan, progress)?;
   if PANICKED.load(Relaxed) {
     return Err("a thread of the implementation panicked".into());
   }
