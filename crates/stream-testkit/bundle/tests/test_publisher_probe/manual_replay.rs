@@ -181,7 +181,7 @@ impl PairTest {
       | "request" => subscription().request(taken.amount.expect("`request` picks an amount")).expect("request"),
       | "cancel" => subscription().cancel().expect("cancel"),
       | "sendNext" => self.publisher.send_next(taken.element.expect("`sendNext` picks an element")),
-      | "sendComplete" => self.publisher.send_complete(),
+      | "sendComplete" | "mutantReorderCompletion" => self.publisher.send_complete(),
       | "sendError" => self.publisher.send_error(self.error.clone()),
       | other => panic!("the driver does not know the action `{other}`"),
     }
@@ -212,12 +212,14 @@ impl PairTest {
   fn difference_at_rest(&self, spec: &Expected) -> Option<String> {
     let publisher = self.publisher.receive_within(Duration::ZERO);
     let subscriber = self.subscriber.receive_within(Duration::ZERO);
-    let left = (
-      listed(publisher.into_iter().map(|event| publisher_signal(event).shown())),
-      listed(subscriber.iter().map(|event| self.shown(event))),
-    );
-    let expected = (spec.publisher.shown(), spec.subscriber.shown());
-    (expected != left).then(|| format!("waiting: expected {expected:?}, got {left:?}"))
+    let probes = [
+      ("publisher", spec.publisher.shown(), listed(publisher.into_iter().map(|event| publisher_signal(event).shown()))),
+      ("subscriber", spec.subscriber.shown(), listed(subscriber.iter().map(|event| self.shown(event)))),
+    ];
+    let differs = probes.into_iter().filter(|(_, expected, left)| expected != left);
+    let differences: Vec<_> =
+      differs.map(|(probe, expected, left)| format!("{probe} waiting: expected {expected}, got {left}")).collect();
+    (!differences.is_empty()).then(|| differences.join("; "))
   }
 }
 
@@ -285,6 +287,11 @@ fn first_divergence(walk: &[Taken]) -> Option<Divergence> {
     if expected != test.verdict {
       let difference = format!("verdict: expected {expected}, got {}", test.verdict);
       return Some((step, taken.action.clone(), difference));
+    }
+    // No call has seen the broken order yet, so the probes show the signals that wait in them.
+    if taken.action == "mutantReorderCompletion" {
+      let difference = test.difference_at_rest(taken.expected());
+      return difference.map(|difference| (step, taken.action.clone(), difference));
     }
   }
   let rest = test.difference_at_rest(walk.last().expect("a walk has steps").expected());
@@ -411,11 +418,11 @@ fn manual_probes_match_quint_spec() {
   assert_eq!(verdicts, expected.map(String::from).into(), "the walks reach every verdict");
 }
 
-/// Each broken rule must part from the probes at its own action, and only in the verdict that it breaks.
+/// Each broken rule must part from the probes at its own action, and only in the value that it breaks.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn manual_probes_reject_each_mutant() {
-  let mutants: [(&str, &[&str], usize); 3] = [
+  let mutants: [(&str, &[&str], usize); 4] = [
     (
       "mutantOvertake",
       &[
@@ -426,6 +433,14 @@ fn manual_probes_reject_each_mutant() {
       3,
     ),
     ("mutantLoseCompletion", &["verdict: expected TimedOut, got Accepted(OnComplete)"], 4),
+    (
+      "mutantReorderCompletion",
+      &[
+        "subscriber waiting: expected [OnComplete, OnNext(1)], got [OnNext(1), OnComplete]",
+        "subscriber waiting: expected [OnComplete, OnNext(2)], got [OnNext(2), OnComplete]",
+      ],
+      4,
+    ),
     (
       "mutantAcceptRequest",
       &[
@@ -440,7 +455,7 @@ fn manual_probes_reject_each_mutant() {
     let divergences = replay(&walks(&step, &format!("test_publisher_boundary/{step}")));
     let places: Vec<_> = divergences.keys().cloned().collect();
     let expected: Vec<_> = differences.iter().map(|&difference| (mutant.to_owned(), difference.to_owned())).collect();
-    assert_eq!(places, expected, "`{mutant}` must diverge at its own action in the verdict alone");
+    assert_eq!(places, expected, "`{mutant}` must diverge at its own action in this value alone");
     let first = divergences.values().flatten().min();
     assert_eq!(first, Some(&first_step), "`{mutant}` must first diverge at step {first_step}");
   }
