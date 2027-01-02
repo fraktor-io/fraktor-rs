@@ -362,6 +362,9 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
 
   /// Mirrors `TestProbeImpl.within_internal`, with `max` already dilated.
   fn within_for<T>(&self, min: Duration, max: Duration, f: impl FnOnce() -> T) -> T {
+    // The block may own values of the test, whose drops must not end the
+    // process while a failure unwinds that keeps it from running.
+    let f = UserValue::new(f);
     let start = Instant::now();
     let end = self.within_end();
     if let Some(end) = end {
@@ -376,7 +379,7 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
     self.last_was_no_message.store(false, Ordering::Relaxed);
     let max_diff = rem.map_or(max, |rem| max.min(rem));
     let prev_end = lock(&self.within_end).replace(start + max_diff);
-    let result = catch_unwind(AssertUnwindSafe(f));
+    let result = catch_unwind(AssertUnwindSafe(|| f.into_inner()()));
     *lock(&self.within_end) = prev_end;
     // The value belongs to the probe until the call returns.
     let mut value = DropOneByOne(Some(result.unwrap_or_else(|failure| resume_unwind(failure))));
@@ -516,12 +519,17 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
   /// Mirrors `TestProbeImpl.awaitAssert_internal`, with `max` already
   /// dilated. Between attempts it delivers the system's messages instead of
   /// sleeping, as the other waits of the probe do.
-  fn await_assert_for<T>(&self, max: Duration, interval: Duration, mut assertion: impl FnMut() -> T) -> T {
+  /// `assertion` and the payloads of its panics may own values of the test,
+  /// whose drops must not end the process while a failure unwinds.
+  fn await_assert_for<T>(&self, max: Duration, interval: Duration, assertion: impl FnMut() -> T) -> T {
+    let mut assertion = DropOneByOne(Some(assertion));
+    let assertion = assertion.as_mut().expect("nobody else takes the function");
     let stop = Instant::now() + max;
     loop {
-      match catch_unwind(AssertUnwindSafe(&mut assertion)) {
+      match catch_unwind(AssertUnwindSafe(&mut *assertion)) {
         | Ok(value) => return value,
         | Err(failure) => {
+          let failure = UserValue::new(failure);
           // The original gives up before a sleep that would pass `stop`, as its
           // actors have run on other threads meanwhile. Here they run only
           // while the probe drives them, so the probe drives them for what is
@@ -529,7 +537,7 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
           // it gives up.
           let remaining = stop.saturating_duration_since(Instant::now());
           if remaining.is_zero() {
-            resume_unwind(failure);
+            resume_unwind(failure.into_inner());
           }
           self.driver.run_until(remaining.min(interval), || false);
         },

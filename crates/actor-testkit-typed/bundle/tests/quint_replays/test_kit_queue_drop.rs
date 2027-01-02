@@ -18,6 +18,7 @@
 //! that panic when they are dropped (#3964).
 
 mod child_process_test;
+mod given_function_test;
 mod owner;
 mod replay;
 mod stage;
