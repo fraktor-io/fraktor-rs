@@ -10,3 +10,5 @@ _apalache-out/
 /website/site/
 /website/.venv/
 /website/deploy/node_modules/
+# Fetched by `xtask itf-cache fetch`; the manifests beside them are tracked (#4205).
+/itf-cache/traces/
