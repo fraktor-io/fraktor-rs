@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/boundary/kept_message_clone_boundary.qnt",
+  "source": "crates/actor-typed/bundle/tests/kept_message_clone_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor-typed",
+  "target": "kept_message_clone_mbt_test",
+  "job": "quint",
+  "step": "Kept message clone MBT",
+  "role": "negative",
+  "test": "kept_message_clone_rejects_mutants"
+}

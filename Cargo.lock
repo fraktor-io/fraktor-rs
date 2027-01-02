@@ -455,6 +455,9 @@ dependencies = [
  "fraktor-actor-port",
  "fraktor-actor-typed-kernel",
  "fraktor-testkit",
+ "fraktor-testkit-itf",
+ "quint-connect",
+ "serde",
  "tokio",
 ]
 
