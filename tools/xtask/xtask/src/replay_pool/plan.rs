@@ -14,7 +14,7 @@ use check_domain::{
 use serde_json::Value;
 
 use super::{
-  suites::{Suite, SUITES},
+  suites::{all_suites, Suite},
   JOB,
 };
 
@@ -52,7 +52,7 @@ fn registered(root: &Path) -> Result<BTreeMap<Group, u64>, String> {
   let mut count = BTreeMap::new();
   for (path, row) in registered_rows(root, JOB)? {
     let unit = row["package"].as_str().or(row["manifest"].as_str()).unwrap_or_default();
-    let suite = SUITES.iter().find(|suite| suite.unit() == unit);
+    let suite = all_suites().find(|suite| suite.unit() == unit);
     let suite = suite.ok_or_else(|| format!("{}: no suite of replay-pool tests `{unit}`", path.display()))?;
     *count.entry(suite.group).or_default() += 1;
   }
@@ -117,7 +117,7 @@ impl Plan {
 
   /// The crate of each suite whose tests all run on one shard of this job, with that shard.
   pub(super) fn unit_owners(&self) -> impl Iterator<Item = (&'static str, usize)> + '_ {
-    SUITES.iter().filter_map(|suite| Some((suite.unit(), self.shards(suite).owner()?)))
+    all_suites().filter_map(|suite| Some((suite.unit(), self.shards(suite).owner()?)))
   }
 
   /// `K/N`, as the checks of the replays take it.
