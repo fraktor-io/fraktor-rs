@@ -1,0 +1,18 @@
+{
+  "issue": 4240,
+  "behavior": "Each round of a tail-chopping delivery is an ask of its own. Its reply address ends with the first reply or within after the round began, a terminated routee fails the delivery at once, and a reply to an ended address is a dead letter (routing/TailChopping.scala:83-113, pattern/AskSupport.scala:371-382, 615-630, 724-746)",
+  "spec": "crates/actor/kernel/specs/interface/tail_chopping_ask_contract.qnt",
+  "module": "tail_chopping_ask_contract",
+  "run": "secondRoundOutlivesTheDeliveryTest",
+  "replay": "tail-chopping-ask",
+  "evidence": {
+    "operation": "Route a message with a TailChoppingRoutingLogic to two silent or two stopped routees, move the clock on by intervals, and answer the address of each round",
+    "observation": "The sender is answered once, each address ends at its own deadline or with its first reply, and only a reply to an ended address and a question to a stopped routee are dead letters",
+    "pending": {
+      "quint": "Locally, quint 0.35.0 test passes 7 runs, three of them for the broken steps; quint verify is left to CI, and no CI run is recorded yet",
+      "reach": "Locally, tail_chopping_ask_matches_quint_spec passes on live and on cached walks; no CI run is recorded yet",
+      "rust": "Locally, tail_chopping_ask_rejects_mutants names the step and the fields of each of the three controls; no CI run is recorded yet",
+      "before_fix": "Locally, with the kernel before the fix, the live replay parts from the model at tick, replyToFirst, replyToSecond and sendToTerminated; no CI run is recorded"
+    }
+  }
+}

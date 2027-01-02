@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "tail_chopping_ask_contract/init": {
+      "spec": "crates/actor/kernel/specs/interface/tail_chopping_ask_contract.qnt",
+      "trace": "itf-cache/traces/tail_chopping_ask_contract/init.itf.json",
+      "kind": "run",
+      "main": "tail_chopping_ask_contract",
+      "init": "init",
+      "seed": "0x4240",
+      "max_samples": 80,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "f04ce3dd1daaeaec8032829e8e6d3cd9c4327c8f3d36ba5540adaede2e771d8a",
+      "itf_json_hash": "91ae4ba0bb27ff8a73fe1e7a7fa32d4c04425c3d7051573f14db7f860a5a7fed"
+    },
+    "tail_chopping_ask_contract/mutantStepEndsWithDelivery": {
+      "spec": "crates/actor/kernel/specs/interface/tail_chopping_ask_contract.qnt",
+      "trace": "itf-cache/traces/tail_chopping_ask_contract/mutantStepEndsWithDelivery.itf.json",
+      "kind": "run",
+      "main": "tail_chopping_ask_contract",
+      "init": "init",
+      "step": "mutantStepEndsWithDelivery",
+      "seed": "0x4240",
+      "max_samples": 80,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "f04ce3dd1daaeaec8032829e8e6d3cd9c4327c8f3d36ba5540adaede2e771d8a",
+      "itf_json_hash": "48558bae0e64f1e38c969848e1e2a12bfa80d6b9f5835487b3c3033bfc5e0a3d"
+    },
+    "tail_chopping_ask_contract/mutantStepRoundHasNoDeadline": {
+      "spec": "crates/actor/kernel/specs/interface/tail_chopping_ask_contract.qnt",
+      "trace": "itf-cache/traces/tail_chopping_ask_contract/mutantStepRoundHasNoDeadline.itf.json",
+      "kind": "run",
+      "main": "tail_chopping_ask_contract",
+      "init": "init",
+      "step": "mutantStepRoundHasNoDeadline",
+      "seed": "0x4240",
+      "max_samples": 80,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "f04ce3dd1daaeaec8032829e8e6d3cd9c4327c8f3d36ba5540adaede2e771d8a",
+      "itf_json_hash": "72e5a5b69c79fe8afeb3bfa39740390849ba0822a7a3e2a6decfd7419160632c"
+    },
+    "tail_chopping_ask_contract/mutantStepWaitsForTerminated": {
+      "spec": "crates/actor/kernel/specs/interface/tail_chopping_ask_contract.qnt",
+      "trace": "itf-cache/traces/tail_chopping_ask_contract/mutantStepWaitsForTerminated.itf.json",
+      "kind": "run",
+      "main": "tail_chopping_ask_contract",
+      "init": "init",
+      "step": "mutantStepWaitsForTerminated",
+      "seed": "0x4240",
+      "max_samples": 80,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "f04ce3dd1daaeaec8032829e8e6d3cd9c4327c8f3d36ba5540adaede2e771d8a",
+      "itf_json_hash": "5293f4e2698043935f89649cebb3f47c41d8cee53d7cc01c167812c0d1891ce6"
+    }
+  }
+}
