@@ -67,7 +67,7 @@ impl<'a> Function<'a> {
   /// The parameters whose written type owns a user value outside a guard.
   pub(super) fn user_params(&self) -> impl Iterator<Item = &'a PatType> {
     let scope = self.scope();
-    self.typed_params().filter(move |param| is_owned(param, &scope))
+    self.typed_params().filter(move |param| is_owned(&param.ty, &scope))
   }
 
   /// The parameters whose written type is a guard of a user value, such as `UserValue<Message>`.
@@ -125,9 +125,9 @@ pub(super) fn is_bounded(generics: &Generics, name: &Ident, bounds: &[&str]) -> 
     })
 }
 
-/// Whether the written type of `param` owns a user value outside a guard.
-pub(super) fn is_owned(param: &PatType, scope: &TypeParams<'_>) -> bool {
-  match &*param.ty {
+/// Whether `ty`, the written type of a parameter, owns a user value outside a guard.
+pub(super) fn is_owned(ty: &Type, scope: &TypeParams<'_>) -> bool {
+  match ty {
     | Type::ImplTrait(ty) if is_copy(&ty.bounds) => false,
     | Type::ImplTrait(ty) => bound_names(&ty.bounds).any(|bound| {
       CODE.iter().any(|code| bound.ident == code)

@@ -414,3 +414,56 @@ fn one_guard_around_a_tuple_type_is_rejected() {
     assert_eq!(field(ty), NOTHING, "{ty}");
   }
 }
+
+/// A parameter whose written type is a guard loses it with `into_inner`, as one that the body guarded does.
+#[test]
+fn a_guarded_parameter_that_is_taken_out_into_a_shared_guard_is_rejected() {
+  let run = |params: &str, body: &str| named(&format!("fn run<F: Fn(), G: Fn(), T>({params}) {{ {body} }}"));
+  let guarded = "f: UserValue<F>, g: UserValue<G>";
+  let both = "let both = UserValue::new((f.into_inner(), g.into_inner())); call(&both);";
+  assert_eq!(run(guarded, both), ["f", "g"]);
+  assert_eq!(run("f: DropOneByOne<Option<F>>, g: UserValue<Arc<dyn Fn()>>", both), ["f", "g"]);
+  assert_eq!(run("f: UserValue<impl Fn()>, g: UserValue<impl Future>", both), ["f", "g"]);
+  assert_eq!(run("f: UserValue<F>, g: G", "call(UserValue::new((f.into_inner(), g)));"), ["f", "g"]);
+  assert_eq!(run("f: UserValue<F>, value: T", "call(DropOneByOne(Some((value, f.into_inner()))));"), ["f", "value"]);
+  let again = "let g = UserValue::new(g); call(UserValue::new((f.into_inner(), g.into_inner())));";
+  assert_eq!(run("f: UserValue<F>, g: G", again), ["f", "g"]);
+
+  for own in [
+    "let both = (UserValue::new(f.into_inner()), UserValue::new(g.into_inner())); call(&both);",
+    "let both = UserValue::new((f, g)); call(&both);",
+    "let both = UserValue::new((f.into_inner(), g)); call(&both);",
+    "let both = UserValue::new((UserValue::new(f.into_inner()), UserValue::new(g.into_inner()))); call(&both);",
+    "let both = DropOneByOne(vec![f.into_inner(), g.into_inner()]); call(&both);",
+    "spawn(move || call(f, g));",
+  ] {
+    assert_eq!(run(guarded, own), NOTHING, "{own}");
+  }
+  assert_eq!(run("f: UserValue<T>, g: UserValue<T>", both), NOTHING);
+  assert_eq!(run("f: UserValue<F>, g: UserValue<usize>", both), NOTHING);
+}
+
+/// The body of an `async fn` makes guards as any other body does.
+#[test]
+fn a_shared_guard_in_an_async_fn_is_rejected() {
+  let run = |params: &str, body: &str| named(&format!("async fn run<F: Fn(), G: Fn(), T>({params}) {{ {body} }}"));
+  let guarded = "f: UserValue<F>, g: UserValue<G>";
+  let both = "let both = UserValue::new((f.into_inner(), g.into_inner())); call(&both).await;";
+  assert_eq!(run(guarded, both), ["f", "g"]);
+  assert_eq!(run("f: UserValue<F>, value: T", "call(UserValue::new((f.into_inner(), value))).await;"), ["f", "value"]);
+  for own in [
+    "let both = (UserValue::new(f.into_inner()), UserValue::new(g.into_inner())); call(&both).await;",
+    "let both = UserValue::new((f, g)); call(&both).await;",
+    "spawn(move || call(f, g)).await;",
+  ] {
+    assert_eq!(run(guarded, own), NOTHING, "{own}");
+  }
+
+  // The future takes the raw values, and the guard drops them in one go: two places, each with its findings.
+  let source = "async fn run(f: impl Fn(), g: impl Fn()) {\n  let both = UserValue::new((f, g));\n}\n";
+  let lines: Vec<usize> = findings(FILE, source).iter().map(|(line, _)| *line).collect();
+  assert_eq!(lines, [1, 1, 2, 2]);
+  // A closure in the body takes nothing that the future did not take before.
+  assert_eq!(run("f: F, g: G", "spawn(move || call(f, g)).await;"), ["f", "g"]);
+  assert_eq!(run("f: F, g: G", "let (f, g) = (UserValue::new(f), UserValue::new(g)); call(f, g).await;"), ["f", "g"]);
+}
