@@ -30482,7 +30482,7 @@ nodes:
     module: remote
     class: DaemonMsgCreateSerializerAllowListSpec
     test_cases_approx: 6
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -30493,14 +30493,34 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/daemon_msg_create/allow_list_spec.rs
+    tests_not_counted:
+    - test: daemon_msg_create_for_a_class_listed_by_its_binary_name_is_refused
+      kind: auxiliary
+      reason: 'RemoteDaemon.scala:312-314, the list has canonical names while the binary name is on the wire (#2931).'
+    - test: daemon_msg_create_for_a_class_without_a_factory_is_refused
+      kind: auxiliary
+      reason: 'DaemonMsgCreateSerializer.scala:184, a class that the node does not have (#2931).'
+    - test: daemon_msg_create_is_refused_by_a_system_without_factories
+      kind: auxiliary
+      reason: 'DaemonMsgCreateSerializer.scala:184, the default setup knows no class (#2931).'
+    - test: daemon_msg_create_of_a_refused_class_is_reported_under_the_security_marker
+      kind: auxiliary
+      reason: 'DaemonMsgCreateSerializer.scala:246-256, the error log of a refusal (#2931).'
+    - test: an_actor_factory_is_registered_once
+      kind: auxiliary
+      reason: 'The factory registry that stands in for the class loader of DaemonMsgCreateSerializer.scala:184 (#2931).'
+    - test: an_allow_list_has_exactly_its_names
+      kind: auxiliary
+      reason: 'RemoteDaemon.scala:305-315, the allow list by itself (#2931).'
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/serialization/ScalaPbSerializationSpec.scala
   name: remote:ScalaPbSerializationSpec
   kind: test
