@@ -96,34 +96,62 @@ impl<'a, T: 'static> LentMessage<'a, T> {
   /// Calls `f` with the message as a `U`, as [`view`](Self::view) returns it, or in a box.
   ///
   /// While somebody else holds a boxed message, no box around it is left, so the box that `f` gets has
-  /// a clone. There is none of a type that was not registered as one that can be cloned.
-  pub(crate) fn read<U: 'static, R>(&self, f: impl FnOnce(&U) -> R) -> Option<R> {
+  /// a clone. There is none of a type that was not registered as one that can be cloned. The message is
+  /// back in its envelope before it is cloned.
+  pub(crate) fn read<U: 'static, R>(self, f: impl FnOnce(&U) -> R) -> Option<R> {
+    // The `Clone` may panic, and what `f` has captured would go while that panic unwinds (#4178).
+    let f = UserValue::new(f);
     if let Some(message) = self.view::<U>() {
-      return Some(f(message));
+      return Some(f.into_inner()(message));
     }
-    let Some(Held::Shared(shared)) = &self.message else { return None };
     if TypeId::of::<U>() != TypeId::of::<Box<dyn Any + Send>>() {
       return None;
     }
     // A panic of its drop stays inside, as no reader owns the clone.
-    let boxed = UserValue::new(shared.cast.copy(&shared.message)?);
+    let boxed = UserValue::new(self.into_copy()?);
     let boxed: &dyn Any = &*boxed;
-    boxed.downcast_ref::<U>().map(f)
+    Some(f.into_inner()(boxed.downcast_ref::<U>()?))
+  }
+
+  /// Puts the message back, and returns a clone of it if somebody else holds it too and its type was
+  /// registered as one that can be cloned.
+  ///
+  /// In Pekko a reader may read the message of an event at any time, also inside another reading
+  /// (`ActorRef.scala:564`). The `Clone` of the user may do so as well, and would wait for itself if
+  /// the message were still lent out. It reads a second handle of the message instead (#4178).
+  fn into_copy(self) -> Option<Box<dyn Any + Send>> {
+    let Some(Held::Shared(shared)) = &self.message else { return None };
+    let cast = shared.cast;
+    if !cast.can_copy() {
+      // A second handle would keep the others from owning a message that they cannot clone.
+      return None;
+    }
+    // It may be the last one in the end, and the drop of the message may panic beside the clone.
+    let message = UserValue::new(shared.message.clone());
+    drop(self);
+    cast.copy(&message)
   }
 
   /// Takes the message for good. While somebody else holds it, this takes a clone if its type was
   /// registered as one that can be cloned, and otherwise leaves the message in its envelope.
   pub(crate) fn into_value(mut self) -> Option<T> {
-    // The message stays in `self` while a `Clone` of the user runs, which may panic.
-    let copied = match self.message.as_ref()? {
-      | Held::Shared(shared) => Some(shared.cast.copy(&shared.message).and_then(Self::unerased)?),
-      | Held::Owned(_) => None,
-    };
-    let held = self.message.take();
-    self.envelope.close();
+    let envelope = self.envelope;
+    if let Some(Held::Owned(value)) = self.message.take_if(|held| matches!(held, Held::Owned(_))) {
+      envelope.close();
+      return Some(value);
+    }
+    let copied = UserValue::new(self.into_copy().and_then(Self::unerased)?);
+    // Whoever took the message while it was cloned has it, and nobody else gets the clone.
+    let held = envelope.lend_out()?;
+    envelope.close();
     match held {
-      | Some(Held::Owned(value)) => Some(value),
-      | _ => copied,
+      // The others let go of it meanwhile, so nobody needs the clone.
+      | Held::Owned(value) => Some(value),
+      | Held::Shared(shared) => {
+        // The others may let go of it now, and the drop of the message may panic beside the clone.
+        drop(UserValue::new(shared));
+        Some(copied.into_inner())
+      },
     }
   }
 
