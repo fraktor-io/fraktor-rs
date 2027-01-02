@@ -12,7 +12,9 @@ fn a_trace_without_a_row_may_reach_the_cap() {
     (Some(CAP + 1), SizeCapVerdict::Unlocked),
     (Some(u64::MAX), SizeCapVerdict::Unlocked),
   ] {
-    assert_eq!(size_cap_verdict(bytes, CAP, None), expected, "{bytes:?}");
+    for named in [true, false] {
+      assert_eq!(size_cap_verdict(bytes, named, CAP, None), expected, "{bytes:?} {named}");
+    }
   }
 }
 
@@ -24,12 +26,21 @@ fn a_row_holds_only_while_its_trace_needs_it() {
     (Some(CAP + 2), CAP + 1, SizeCapVerdict::CeilingExceeded),
     (Some(u64::MAX), u64::MAX, SizeCapVerdict::Frozen),
     (Some(CAP), CAP + 1, SizeCapVerdict::StaleRow),
-    (None, CAP + 1, SizeCapVerdict::StaleRow),
     (None, CAP, SizeCapVerdict::NeedlessRow),
     (Some(CAP + 1), CAP, SizeCapVerdict::NeedlessRow),
     (Some(0), 0, SizeCapVerdict::NeedlessRow),
   ] {
-    assert_eq!(size_cap_verdict(bytes, CAP, Some(ceiling)), expected, "{bytes:?} {ceiling}");
+    for named in [true, false] {
+      assert_eq!(size_cap_verdict(bytes, named, CAP, Some(ceiling)), expected, "{bytes:?} {named} {ceiling}");
+    }
+  }
+}
+
+#[test]
+fn a_row_without_its_trace_holds_while_a_manifest_names_it() {
+  for ceiling in [CAP + 1, u64::MAX] {
+    assert_eq!(size_cap_verdict(None, true, CAP, Some(ceiling)), SizeCapVerdict::Unfetched, "{ceiling}");
+    assert_eq!(size_cap_verdict(None, false, CAP, Some(ceiling)), SizeCapVerdict::StaleRow, "{ceiling}");
   }
 }
 

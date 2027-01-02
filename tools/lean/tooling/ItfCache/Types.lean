@@ -21,22 +21,26 @@ set_option maxRecDepth 2048
 namespace itf_cache_domain
 
 /-- [itf_cache_domain::fetch_source::SourceFacts]
-    Source: 'itf-cache-domain/src/fetch_source.rs', lines 10:0-19:1
+    Source: 'itf-cache-domain/src/fetch_source.rs', lines 10:0-24:1
     Visibility: public -/
 structure fetch_source.SourceFacts where
   already_local : Bool
   offline : Bool
   s3_available : Bool
   mirror_available : Bool
+  seed_available : Bool
+  may_generate : Bool
 
 /-- [itf_cache_domain::fetch_source::SourceVerdict]
-    Source: 'itf-cache-domain/src/fetch_source.rs', lines 23:0-32:1
+    Source: 'itf-cache-domain/src/fetch_source.rs', lines 28:0-41:1
     Visibility: public -/
 @[discriminant isize]
 inductive fetch_source.SourceVerdict where
 | NoOp : fetch_source.SourceVerdict
 | FetchS3 : fetch_source.SourceVerdict
 | FetchMirror : fetch_source.SourceVerdict
+| SeedMirror : fetch_source.SourceVerdict
+| Generate : fetch_source.SourceVerdict
 | FailMissing : fetch_source.SourceVerdict
 
 /-- [itf_cache_domain::layout::PlacementVerdict]
@@ -282,7 +286,7 @@ inductive MutantEditListVerdict where
 | ClosureUnchanged : MutantEditListVerdict
 
 /-- [itf_cache_domain::size_cap::SizeCapVerdict]
-    Source: 'itf-cache-domain/src/size_cap.rs', lines 13:0-26:1
+    Source: 'itf-cache-domain/src/size_cap.rs', lines 13:0-29:1
     Visibility: public -/
 @[discriminant isize]
 inductive size_cap.SizeCapVerdict where
@@ -291,10 +295,11 @@ inductive size_cap.SizeCapVerdict where
 | Unlocked : size_cap.SizeCapVerdict
 | CeilingExceeded : size_cap.SizeCapVerdict
 | StaleRow : size_cap.SizeCapVerdict
+| Unfetched : size_cap.SizeCapVerdict
 | NeedlessRow : size_cap.SizeCapVerdict
 
 /-- [itf_cache_domain::size_cap::RatchetVerdict]
-    Source: 'itf-cache-domain/src/size_cap.rs', lines 30:0-37:1
+    Source: 'itf-cache-domain/src/size_cap.rs', lines 33:0-40:1
     Visibility: public -/
 @[discriminant isize]
 inductive size_cap.RatchetVerdict where

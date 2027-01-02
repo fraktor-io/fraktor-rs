@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `xtask itf-cache round-trip` (#4112): fetches the traces into an empty directory from one source
-//! and compares them with the checkout.
+//! and checks them against the manifests and against the traces that the checkout has (#4205).
 
 use std::{
-  fs,
+  fs, io,
   path::{Path, PathBuf},
 };
 
@@ -11,7 +11,7 @@ use tempfile::TempDir;
 
 use super::{
   content::Trace,
-  fetch::{fetch, report_missing, FetchFailure, FetchOptions, Fetched, Objects, Shard},
+  fetch::{fetch, report_missing, FetchFailure, FetchOptions, Fetched, Objects, Seed, Shard},
   in_parallel,
   s3::Bucket,
 };
@@ -50,7 +50,7 @@ impl Mode {
 }
 
 pub(super) struct RoundTripOptions {
-  /// The checkout that has the traces.
+  /// The checkout with the manifests. It may have traces.
   pub(super) root:       PathBuf,
   pub(super) mode:       Mode,
   /// Why there is no bucket, when there is none.
@@ -71,19 +71,24 @@ fn empty_root(checkout: &Path) -> Result<TempDir, String> {
   Ok(root)
 }
 
-fn compare(checkout: &Path, fetched: &Path, traces: &[Trace]) -> Result<(), String> {
+/// Reads every trace again and compares it with the hash of its manifest, and with the file of the
+/// checkout if there is one. Returns the number of these files.
+fn compare(checkout: &Path, fetched: &Path, traces: &[Trace]) -> Result<usize, String> {
   if traces.is_empty() {
     return Err("no trace was selected, so nothing was proven".to_owned());
   }
-  in_parallel(traces, |trace| {
-    let read = |root: &Path| fs::read(root.join(&trace.path)).map_err(|err| format!("read `{}`: {err}", trace.path));
-    if read(checkout)? == read(fetched)? {
-      Ok(())
-    } else {
-      Err(format!("[ROUND_TRIP_MISMATCH] `{}`: the fetched bytes differ from the checkout", trace.path))
+  let compared = in_parallel(traces, |trace| {
+    let differs =
+      |from: &str| format!("[ROUND_TRIP_MISMATCH] `{}`: the fetched bytes differ from the {from}", trace.path);
+    let bytes = trace.read_local(fetched)?.ok_or_else(|| differs("manifest"))?;
+    match fs::read(checkout.join(&trace.path)) {
+      | Ok(tracked) if tracked == bytes => Ok(true),
+      | Ok(_) => Err(differs("checkout")),
+      | Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+      | Err(err) => Err(format!("read `{}`: {err}", trace.path)),
     }
-  })
-  .map(|_| ())
+  })?;
+  Ok(compared.into_iter().filter(|in_checkout| *in_checkout).count())
 }
 
 fn round_trip(options: RoundTripOptions) -> Result<String, String> {
@@ -97,7 +102,9 @@ fn round_trip(options: RoundTripOptions) -> Result<String, String> {
     | Mode::NegativeControl => (unused(), Objects::Any, String::new()),
   };
   let root = empty.path().to_owned();
-  let outcome = fetch(&FetchOptions { root, offline: false, bucket, objects, mirror_url, shard });
+  // A base snapshot or Quint would hide that the source lacks a trace.
+  let (seed, generation) = (Seed::Off, None);
+  let outcome = fetch(&FetchOptions { root, offline: false, bucket, objects, mirror_url, shard, seed, generation });
   match (mode, outcome) {
     | (Mode::NegativeControl, Err(FetchFailure::Missing { traces, total, .. })) if traces.len() == total => {
       report_missing(&traces);
@@ -106,8 +113,15 @@ fn round_trip(options: RoundTripOptions) -> Result<String, String> {
     | (Mode::NegativeControl, Ok(_)) => Err("the fetch passed without a source".to_owned()),
     | (_, Err(failure)) => Err(failure.report()),
     | (_, Ok(Fetched { traces, .. })) => {
-      compare(&checkout, empty.path(), &traces)?;
-      Ok(format!("{} trace(s) fetched, each equal to the checkout", traces.len()))
+      let tracked = compare(&checkout, empty.path(), &traces)?;
+      let fetched = traces.len();
+      Ok(
+        if tracked == fetched {
+          format!("{fetched} trace(s) fetched, each equal to the checkout")
+        } else {
+          format!("{fetched} trace(s) fetched, each equal to its manifest, and {tracked} also to the checkout")
+        },
+      )
     },
   }
 }

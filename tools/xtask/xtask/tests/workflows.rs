@@ -1387,8 +1387,8 @@ fn workflow_and_local_drift_are_rejected() {
     // Another commit's cache says nothing about the traces that itf-mbt replays.
     (
       ci,
-      "      - uses: ./.github/actions/workspace-rust\n      - name: Verify ITF trace cache (1:1 coverage)\n",
-      "        with:\n          ref: main\n      - uses: ./.github/actions/workspace-rust\n      - name: Verify ITF trace cache (1:1 coverage)\n",
+      "      - uses: ./.github/actions/workspace-rust\n      # A runner of GitHub gets no key, so this asks the public mirror alone (#4205).\n",
+      "        with:\n          ref: main\n      - uses: ./.github/actions/workspace-rust\n      # A runner of GitHub gets no key, so this asks the public mirror alone (#4205).\n",
       ITF_CACHE_CADENCE,
     ),
     // itf-mbt must never pull in Node.js or weaken cache mode.
@@ -1402,7 +1402,7 @@ fn workflow_and_local_drift_are_rejected() {
       ci,
       "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache verify --require-full-coverage\n",
       "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache verify\n",
-      ITF_CACHE_CADENCE,
+      "ci.yml: itf-cache-verify: its command that reads the traces changed (TraceJob::reading_command)",
     ),
     (
       ci,

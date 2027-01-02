@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `xtask itf-cache size-cap` (#4084): no trace above 1 MiB without a row in
-//! `docs/verification/itf-cache-size-cap.lock`, and no row that is new, raised or stale.
+//! `docs/verification/itf-cache-size-cap.lock`, and no row that is new, raised or stale. A
+//! row whose trace nobody has fetched yet is not stale while a manifest names the trace (#4205).
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -12,7 +13,10 @@ use itf_cache_domain::{
   ratchet_verdict, size_cap_verdict, RatchetVerdict, SizeCapVerdict, TRACE_CAP_BYTES, TRACE_DIR_REL,
 };
 
-use super::manifest_dir::collect_files;
+use super::{
+  manifest_dir::{collect_files, load_manifests},
+  DEFAULT_MANIFEST_DIR_REL,
+};
 use crate::mbt_replay_policy::git_diff::{git_cmd, git_show, resolve_base};
 
 const LOCK_REL: &str = "docs/verification/itf-cache-size-cap.lock";
@@ -104,10 +108,19 @@ fn base_ceilings(root: &Path, base: &str) -> Result<Sizes, String> {
   Ok(oversized(sizes))
 }
 
-fn size_fault(path: &str, bytes: Option<u64>, row: Option<u64>) -> Option<String> {
+/// The traces that the manifests name, or none when the repository has no manifests.
+fn named_traces(root: &Path) -> Result<BTreeSet<String>, String> {
+  if !root.join(DEFAULT_MANIFEST_DIR_REL).is_dir() {
+    return Ok(BTreeSet::new());
+  }
+  let manifest = load_manifests(root, DEFAULT_MANIFEST_DIR_REL)?.manifest;
+  Ok(manifest.entries.into_values().map(|entry| entry.trace).collect())
+}
+
+fn size_fault(path: &str, bytes: Option<u64>, named: bool, row: Option<u64>) -> Option<String> {
   let (size, ceiling) = (bytes.unwrap_or(0), row.unwrap_or(0));
-  let (code, detail) = match size_cap_verdict(bytes, TRACE_CAP_BYTES, row) {
-    | SizeCapVerdict::Within | SizeCapVerdict::Frozen => return None,
+  let (code, detail) = match size_cap_verdict(bytes, named, TRACE_CAP_BYTES, row) {
+    | SizeCapVerdict::Within | SizeCapVerdict::Frozen | SizeCapVerdict::Unfetched => return None,
     | SizeCapVerdict::Unlocked => (
       "UNLOCKED_TRACE",
       format!(
@@ -164,6 +177,10 @@ fn warn_about_rows(rows: &Sizes) {
 }
 
 fn write_lock(root: &Path, sizes: Sizes) -> Result<(), String> {
+  // The size of a trace that is not there is not known, and its row would be lost.
+  if let Some(path) = named_traces(root)?.iter().find(|path| !sizes.contains_key(*path)) {
+    return Err(format!("itf-cache size-cap: `{path}` is missing; run `xtask itf-cache fetch` before `--write-lock`"));
+  }
   let rows = oversized(sizes);
   let lines: String = rows.iter().map(|(path, bytes)| format!("{path} {bytes}\n")).collect();
   fs::write(root.join(LOCK_REL), format!("{LOCK_HEADER}{lines}")).map_err(|err| format!("write {LOCK_REL}: {err}"))?;
@@ -182,9 +199,10 @@ pub(crate) fn run_size_cap(options: &SizeCapOptions) -> Result<(), String> {
   let lock = load_lock(root)?;
   let rows = lock.clone().unwrap_or_default();
 
+  let named = named_traces(root)?;
   let paths: BTreeSet<&String> = sizes.keys().chain(rows.keys()).collect();
-  let mut faults: Vec<String> =
-    paths.into_iter().filter_map(|path| size_fault(path, sizes.get(path).copied(), rows.get(path).copied())).collect();
+  let judge = |path: &String| size_fault(path, sizes.get(path).copied(), named.contains(path), rows.get(path).copied());
+  let mut faults: Vec<String> = paths.into_iter().filter_map(judge).collect();
   if let Some(base) = resolve_base(root, options.base.as_deref(), options.no_base)? {
     let allowed = base_ceilings(root, &base)?;
     faults.extend(
@@ -204,5 +222,9 @@ pub(crate) fn run_size_cap(options: &SizeCapOptions) -> Result<(), String> {
     return Err(format!("itf-cache size-cap: {} fault(s)", faults.len()));
   }
   println!("itf-cache size-cap: ok ({} traces, {} frozen above {TRACE_CAP_BYTES} bytes)", sizes.len(), rows.len());
+  let unfetched = named.iter().filter(|path| !sizes.contains_key(*path)).count();
+  if unfetched > 0 {
+    println!("itf-cache size-cap: {unfetched} trace(s) are not fetched, so their sizes were not checked");
+  }
   Ok(())
 }

@@ -36,15 +36,18 @@ def noSecret : SecretUse := ⟨false, false, false, false, false, false⟩
 /-- The address and the keys that can only read. -/
 def readSecrets : SecretUse := ⟨true, true, true, false, false, false⟩
 
-/-- The address and the keys that can write. -/
-def writeSecrets : SecretUse := ⟨true, false, false, true, true, false⟩
+/-- The address, the keys that can write, and the keys with which the job first fetches what its checkout
+lacks (#4205). -/
+def writeSecrets : SecretUse := ⟨true, true, true, true, true, false⟩
 
 /-- The reviewed contract of each job. -/
 def contract : PublishJob → Contract
   | .PublishS3 =>
-    ⟨frameOf .Light .ReadContents .Nothing .Reviewed .Absent, writeSecrets, [.Checkout], [.PushSnapshot]⟩
+    ⟨frameOf .Light .ReadContents .Nothing .Reviewed .Absent, writeSecrets, [.Checkout, .FetchTraces],
+      [.PushSnapshot]⟩
   | .Snapshot =>
-    ⟨frameOf .Hosted .ReadContents .Nothing .Absent .Absent, noSecret, [.Checkout, .UploadArtifact],
+    ⟨frameOf .Hosted .ReadContents .Nothing .Absent .Absent, noSecret,
+      [.Checkout, .FetchFromMirror, .UploadArtifact],
       [.WriteSnapshot]⟩
   | .PublishMirror =>
     ⟨frameOf .Hosted .WriteContents (.Only .Snapshot) .Absent .Reviewed, noSecret, [.DownloadArtifact], []⟩
@@ -212,9 +215,18 @@ theorem usize_is (x y : Std.Usize) : x = y ↔ x.val = y.val := by
 
 private theorem actions_decides (job : PublishJob) (actions : Slice PublishAction) :
     Decides (reviewed_actions job actions) (actions.val = (contract job).actions) := by
-  cases job <;> rcases items : actions.val with _ | ⟨a, _ | ⟨b, _ | ⟨c, rest⟩⟩⟩ <;> try cases a
-  all_goals try cases b
-  all_goals simp [Decides, reviewed_actions, contract, usize_is, Slice.index_usize, items]
+  cases job
+  case Snapshot =>
+    rcases items : actions.val with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, rest⟩⟩⟩⟩
+    case cons.cons.cons.nil =>
+      cases a <;> try (simp [Decides, reviewed_actions, contract, usize_is, Slice.index_usize, items]; done)
+      cases b <;> try (simp [Decides, reviewed_actions, contract, usize_is, Slice.index_usize, items]; done)
+      cases c <;> simp [Decides, reviewed_actions, contract, usize_is, Slice.index_usize, items]
+    all_goals simp [Decides, reviewed_actions, contract, items]
+  all_goals
+    rcases items : actions.val with _ | ⟨a, _ | ⟨b, _ | ⟨c, rest⟩⟩⟩ <;> try cases a
+    all_goals try cases b
+    all_goals simp [Decides, reviewed_actions, contract, usize_is, Slice.index_usize, items]
 
 private theorem commands_decides (job : PublishJob) (commands : Slice CacheCommand) :
     Decides (reviewed_commands job commands) (commands.val = (contract job).commands) := by

@@ -5,7 +5,7 @@ import WorkflowsPolicy.ItfCachePublish
 
 The logs are public, a fork has no secret, and a build runs code of its dependencies. So the action masks
 every form of the address before a step gets a secret, gives the keys to the fetch alone, and fetches in
-every run. A job reads no trace before it has called the action, and no workflow names a write key. The
+every run. Quint and its packages, which write what no source has (#4205), come last and get no secret. A job reads no trace before it has called the action, and no workflow names a write key. The
 definitions are propositions about lists of steps of any length, and the theorems range over every
 combination of facts, with no hypothesis about what a workflow looks like. They do not speak about the text
 of the YAML: how `xtask` reads it is tested with weakened files in
@@ -26,7 +26,7 @@ def nothing : InputUse := ⟨false, false, false, false⟩
 def needs : FetchCommand → InputUse
   | .Mask => ⟨true, false, false, false⟩
   | .Fetch => ⟨true, true, true, false⟩
-  | .Build | .Other => nothing
+  | .Build | .Install | .Generate | .Other => nothing
 
 /-- The address, its authority, and its host, as written and in lower case. -/
 def everyForm : MaskForms := ⟨true, true, true, true⟩
@@ -50,8 +50,8 @@ def ActionKeeps (action : FetchAction) : FetchActionFault → Prop
   | .Credentials => (∀ step ∈ action.steps.val, step.reads = needs step.command) ∧
       ∀ at_ step, action.steps.val[at_]? = some step → UsesSecret step → Before Masks action.steps.val at_
   | .Mask => ∀ step ∈ action.steps.val, step.command = .Mask → step.masks = everyForm
-  | .Steps => action.steps.val.map (·.command) = [.Build, .Mask, .Fetch] ∧
-      ∀ step ∈ action.steps.val, step.conditional = false
+  | .Steps => action.steps.val.map (·.command) = [.Build, .Mask, .Fetch, .Install, .Generate] ∧
+      ∀ step ∈ action.steps.val, step.other_condition = false
   | .UnsafeStep => ∀ step ∈ action.steps.val,
       step.writes_github_env = false ∧ step.ignores_failure = false ∧ step.unknown_key = false
 
@@ -181,6 +181,12 @@ private theorem credentials_scan (steps : Slice FetchStep) (masked : Bool) (inde
       case Build.false =>
         simpa [Guarded, Masks, UsesSecret, needs, nothing, reads_no_credential] using tail false
       case Build.true => simpa [Guarded, Masks, UsesSecret, needs] using tail true
+      case Install.false =>
+        simpa [Guarded, Masks, UsesSecret, needs, nothing, reads_no_credential] using tail false
+      case Install.true => simpa [Guarded, Masks, UsesSecret, needs] using tail true
+      case Generate.false =>
+        simpa [Guarded, Masks, UsesSecret, needs, nothing, reads_no_credential] using tail false
+      case Generate.true => simpa [Guarded, Masks, UsesSecret, needs] using tail true
       case Other.false =>
         simpa [Guarded, Masks, UsesSecret, needs, nothing, reads_no_credential] using tail false
       case Other.true => simpa [Guarded, Masks, UsesSecret, needs] using tail true
@@ -227,16 +233,21 @@ termination_by steps.length - index.val
 decreasing_by scalar_decr_tac
 
 private theorem steps_decides (steps : Slice FetchStep) :
-    Decides (reviewed_steps steps) (steps.val.map (·.command) = [.Build, .Mask, .Fetch] ∧
-      ∀ step ∈ steps.val, step.conditional = false) := by
-  rcases items : steps.val with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, rest⟩⟩⟩⟩
-  case cons.cons.cons.nil =>
+    Decides (reviewed_steps steps) (steps.val.map (·.command) = [.Build, .Mask, .Fetch, .Install, .Generate] ∧
+      ∀ step ∈ steps.val, step.other_condition = false) := by
+  rcases items : steps.val with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | ⟨e, _ | ⟨f, rest⟩⟩⟩⟩⟩⟩
+  case cons.cons.cons.cons.cons.nil =>
     obtain ⟨commandA, _, _, conditionA, _, _, _⟩ := a
     obtain ⟨commandB, _, _, conditionB, _, _, _⟩ := b
     obtain ⟨commandC, _, _, conditionC, _, _, _⟩ := c
+    obtain ⟨commandD, _, _, conditionD, _, _, _⟩ := d
+    obtain ⟨commandE, _, _, conditionE, _, _, _⟩ := e
     cases commandA <;> try (simp [Decides, reviewed_steps, usize_is, Slice.index_usize, items]; done)
     cases commandB <;> try (simp [Decides, reviewed_steps, usize_is, Slice.index_usize, items]; done)
-    cases commandC <;> cases conditionA <;> cases conditionB <;> cases conditionC <;>
+    cases commandC <;> try (simp [Decides, reviewed_steps, usize_is, Slice.index_usize, items]; done)
+    cases commandD <;> try (simp [Decides, reviewed_steps, usize_is, Slice.index_usize, items]; done)
+    cases commandE <;> try (simp [Decides, reviewed_steps, usize_is, Slice.index_usize, items]; done)
+    cases conditionA <;> cases conditionB <;> cases conditionC <;> cases conditionD <;> cases conditionE <;>
       simp [Decides, reviewed_steps, usize_is, Slice.index_usize, items]
   all_goals simp [Decides, reviewed_steps, items]
 
@@ -396,7 +407,7 @@ theorem action_accepted_iff (action : FetchAction) :
 a condition runs the fetch and reports its failure. -/
 theorem fork_still_fetches (action : FetchAction) (accepted : fetch_action_fault action = ok none) :
     action.reviewed_inputs = true ∧ ∃ step ∈ action.steps.val,
-      step.command = .Fetch ∧ step.conditional = false ∧ step.ignores_failure = false := by
+      step.command = .Fetch ∧ step.other_condition = false ∧ step.ignores_failure = false := by
   have keeps := (action_accepted_iff action).mp accepted
   have order : _ ∧ _ := keeps .Steps
   have listed : FetchCommand.Fetch ∈ action.steps.val.map (·.command) := by rw [order.1]; simp
@@ -408,7 +419,7 @@ address, in every run. -/
 theorem address_masked_before_use (action : FetchAction) (accepted : fetch_action_fault action = ok none)
     (at_ : Nat) (step : FetchStep) (here : action.steps.val[at_]? = some step) (uses : UsesSecret step) :
     ∃ first mask, first < at_ ∧ action.steps.val[first]? = some mask ∧ mask.command = .Mask ∧
-      mask.masks = everyForm ∧ mask.conditional = false ∧ mask.ignores_failure = false := by
+      mask.masks = everyForm ∧ mask.other_condition = false ∧ mask.ignores_failure = false := by
   have keeps := (action_accepted_iff action).mp accepted
   have credentials : _ ∧ _ := keeps .Credentials
   obtain ⟨first, mask, low, there, masks⟩ := credentials.2 at_ step here uses
@@ -432,29 +443,38 @@ theorem other_read_rejected (action : FetchAction) (step : FetchStep) (member : 
   rw [credentials.1 step member] at other
   cases command : step.command <;> simp [command, needs, nothing] at other
 
-/-- A build that could see a secret is never accepted, because it runs the code of its dependencies. -/
+/-- A build, an installation, or a run of Quint that could see a secret is never accepted, because it runs
+the code of its dependencies. -/
 theorem secret_build_rejected (action : FetchAction) (step : FetchStep) (member : step ∈ action.steps.val)
-    (build : step.command = .Build) (secret : step.reads ≠ nothing) : fetch_action_fault action ≠ ok none := by
+    (foreign : step.command = .Build ∨ step.command = .Install ∨ step.command = .Generate)
+    (secret : step.reads ≠ nothing) : fetch_action_fault action ≠ ok none := by
   intro accepted
   have credentials : _ ∧ _ := (action_accepted_iff action).mp accepted .Credentials
-  exact secret (by rw [credentials.1 step member, build]; rfl)
+  refine secret ?_
+  rw [credentials.1 step member]
+  rcases foreign with command | command | command <;> rw [command] <;> rfl
 
 /-- The rules can be kept together. -/
 theorem action_can_be_accepted : ∃ action, fetch_action_fault action = ok none := by
   let plain (command : FetchCommand) : FetchStep :=
     ⟨command, needs command, everyForm, false, false, false, false⟩
-  refine ⟨⟨true, Slice.from [plain .Build, plain .Mask, plain .Fetch] (by scalar_tac)⟩, ?_⟩
+  refine ⟨⟨true, Slice.from [plain .Build, plain .Mask, plain .Fetch, plain .Install, plain .Generate]
+    (by scalar_tac)⟩, ?_⟩
   rw [action_accepted_iff]
   intro rule
   cases rule
   case Credentials =>
     refine ⟨by simp [plain], fun at_ step here uses => ?_⟩
-    rcases at_ with _ | _ | _ | more
+    rcases at_ with _ | _ | _ | _ | _ | more
     · have same : plain .Build = step := by simpa using here
       exact absurd rfl (same ▸ uses).1
     · have same : plain .Mask = step := by simpa using here
       exact absurd rfl (same ▸ uses).2
     · exact ⟨1, plain .Mask, by decide, by simp, rfl⟩
+    · have same : plain .Install = step := by simpa using here
+      exact absurd rfl (same ▸ uses).1
+    · have same : plain .Generate = step := by simpa using here
+      exact absurd rfl (same ▸ uses).1
     · simp at here
   all_goals simp [ActionKeeps, plain]
 

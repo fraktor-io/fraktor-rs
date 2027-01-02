@@ -1,16 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `xtask itf-cache fetch` (#4084).
 
-use std::path::PathBuf;
+use std::{
+  cell::OnceCell,
+  collections::{BTreeMap, BTreeSet},
+  env, fs,
+  io::Write,
+  path::{Path, PathBuf},
+};
 
 use itf_cache_domain::{advance, source_verdict, SourceFacts, SourceVerdict};
-use tempfile::NamedTempFile;
+use serde_json::Value;
+use tempfile::{NamedTempFile, TempDir};
 
 use super::{
   content::{decompress_blob, unpack_snapshot, Catalogue, Trace},
   curl::{send, Patience, Request, Transfer},
   in_parallel,
   s3::Bucket,
+};
+use crate::{
+  itf_cache::{domain::DEFAULT_MANIFEST_DIR_REL, generate::regenerate_trace, manifest_dir::load_manifests},
+  mbt_replay_policy::git_diff::{git_cmd, resolve_base},
 };
 
 /// From this number of missing traces on, the snapshot is tried before the blobs.
@@ -43,6 +54,21 @@ pub(super) enum Objects {
   Blobs,
 }
 
+/// Whose snapshot has the traces that did not change, when the checkout's own one is missing
+/// (#4205).
+pub(super) enum Seed {
+  Off,
+  /// The commit on which the run of CI or the branch is based.
+  Detected,
+  /// The commit of `--seed-base`.
+  Commit(String),
+}
+
+/// Runs Quint for the traces that no source has (#4205).
+pub(super) struct Generation {
+  pub(super) quint_bin: Option<String>,
+}
+
 pub(super) struct FetchOptions {
   pub(super) root:       PathBuf,
   pub(super) offline:    bool,
@@ -53,6 +79,9 @@ pub(super) struct FetchOptions {
   /// mirror.
   pub(super) mirror_url: String,
   pub(super) shard:      Option<Shard>,
+  pub(super) seed:       Seed,
+  /// Without it, a trace that no source has is an error.
+  pub(super) generation: Option<Generation>,
 }
 
 /// Why a fetch failed.
@@ -95,6 +124,89 @@ pub(super) struct Fetched {
   pub(super) already_local: usize,
 }
 
+fn is_commit_id(text: &str) -> bool {
+  text.len() == 40 && text.bytes().all(|byte| byte.is_ascii_hexdigit()) && text.bytes().any(|byte| byte != b'0')
+}
+
+/// The standard output of a `git` command that only reads, or `None` when it fails.
+fn git_output(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
+  git_cmd(root, args).ok().filter(|output| output.status.success()).map(|output| output.stdout)
+}
+
+fn first_parent(root: &Path) -> Option<String> {
+  let commit = String::from_utf8(git_output(root, &["cat-file", "commit", "HEAD"])?).ok()?;
+  commit.lines().take_while(|line| !line.is_empty()).find_map(|line| line.strip_prefix("parent ")).map(str::to_owned)
+}
+
+/// The commits on which the run is based, the nearest first. A snapshot of `main` exists for each
+/// commit of `main` that was pushed last, and the event names it.
+fn detected_bases(root: &Path) -> Vec<String> {
+  let event = env::var("GITHUB_EVENT_PATH").ok().and_then(|path| fs::read(path).ok());
+  let event: Value = event.and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
+  let named = |value: &Value| value.as_str().map(str::to_owned);
+  let bases = match env::var("GITHUB_EVENT_NAME").unwrap_or_default().as_str() {
+    | "push" => vec![named(&event["before"])],
+    | "merge_group" => vec![named(&event["merge_group"]["base_sha"])],
+    | "pull_request" => vec![first_parent(root), named(&event["pull_request"]["base"]["sha"])],
+    | _ => vec![resolve_base(root, None, false).ok().flatten()],
+  };
+  bases.into_iter().flatten().filter(|base| is_commit_id(base)).collect()
+}
+
+/// The manifests of `commit`, read from Git without a change of the working tree.
+fn catalogue_of(root: &Path, commit: &str) -> Result<Catalogue, String> {
+  let commitish = format!("{commit}^{{commit}}");
+  let resolve = || git_output(root, &["rev-parse", "--verify", "--quiet", "--end-of-options", &commitish]);
+  let is_shallow = || git_output(root, &["rev-parse", "--is-shallow-repository"]).is_some_and(|text| text == b"true\n");
+  // The checkout of CI has one commit. In a full clone this would cut the history.
+  if resolve().is_none() && is_commit_id(commit) && is_shallow() {
+    git_output(root, &["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--depth=1", "origin", commit]);
+  }
+  let id = resolve().ok_or_else(|| format!("no commit `{commit}`"))?;
+  let id = String::from_utf8_lossy(&id).trim().to_owned();
+  let files = git_output(root, &["archive", "--format=tar", &id, "--", DEFAULT_MANIFEST_DIR_REL, "package.json"])
+    .ok_or_else(|| format!("commit {id} has no ITF manifests"))?;
+  let dir = TempDir::new().map_err(|err| format!("create a temporary directory: {err}"))?;
+  tar::Archive::new(files.as_slice())
+    .unpack(dir.path())
+    .map_err(|err| format!("unpack the manifests of {id}: {err}"))?;
+  Catalogue::load(dir.path())
+}
+
+/// The manifests of the base commit, read at most once and only when traces are missing.
+struct Base<'a> {
+  options: &'a FetchOptions,
+  own_key: String,
+  found:   OnceCell<Vec<Catalogue>>,
+}
+
+impl Base<'_> {
+  /// The manifests of the first base that has another snapshot than the checkout and names one of
+  /// the `missing` traces.
+  fn naming(&self, missing: &[Trace]) -> Result<Option<&Catalogue>, String> {
+    if self.found.get().is_none() {
+      // Nobody else sets the cell, so the value is always taken.
+      drop(self.found.set(self.load()?));
+    }
+    let wanted: BTreeSet<&str> = missing.iter().map(|trace| trace.hash.as_str()).collect();
+    let names_one = |base: &&Catalogue| base.traces.iter().any(|trace| wanted.contains(trace.hash.as_str()));
+    Ok(self.found.get().into_iter().flatten().find(names_one))
+  }
+
+  fn load(&self) -> Result<Vec<Catalogue>, String> {
+    let root = self.options.root.as_path();
+    let loaded = match &self.options.seed {
+      | Seed::Off => Vec::new(),
+      | Seed::Commit(commit) => vec![catalogue_of(root, commit).map_err(|err| format!("`--seed-base`: {err}"))?],
+      | Seed::Detected => {
+        let warn = |err: &String| eprintln!("warning[itf-cache-fetch]: no base snapshot: {err}");
+        detected_bases(root).iter().filter_map(|base| catalogue_of(root, base).inspect_err(warn).ok()).collect()
+      },
+    };
+    Ok(loaded.into_iter().filter(|base| base.snapshot_key() != self.own_key).collect())
+  }
+}
+
 fn download_target() -> Result<NamedTempFile, String> {
   NamedTempFile::new().map_err(|err| format!("create a temporary file: {err}"))
 }
@@ -104,21 +216,32 @@ fn download_target() -> Result<NamedTempFile, String> {
 fn fetch_s3(
   options: &FetchOptions,
   catalogue: &Catalogue,
+  base: &Base<'_>,
   bucket: &Bucket,
   wanted: Vec<Trace>,
 ) -> Result<Vec<Trace>, String> {
   let mut missing = wanted;
-  let ask_snapshot = match options.objects {
+  let asks_snapshot = |missing: &[Trace]| match options.objects {
     | Objects::Any => missing.len() >= SNAPSHOT_THRESHOLD,
     | Objects::Snapshot => true,
     | Objects::Blobs => false,
   };
-  if ask_snapshot {
-    let (key, target) = (catalogue.snapshot_key(), download_target()?);
+  let take_snapshot = |key: String, missing: Vec<Trace>| {
+    let target = download_target()?;
     match bucket.get(&key, target.path()) {
-      | Ok(200) => missing = unpack_snapshot(&options.root, target.path(), missing, &key)?,
+      | Ok(200) => return unpack_snapshot(&options.root, target.path(), missing, &key),
       | Ok(status) => eprintln!("warning[itf-cache-fetch]: {key}: status {status}"),
       | Err(err) => eprintln!("warning[itf-cache-fetch]: {err}"),
+    }
+    Ok(missing)
+  };
+  if asks_snapshot(&missing) {
+    missing = take_snapshot(catalogue.snapshot_key(), missing)?;
+  }
+  // One object instead of thousands of blobs, when the manifests are newer than the last snapshot.
+  if asks_snapshot(&missing) {
+    if let Some(base) = base.naming(&missing)? {
+      missing = take_snapshot(base.snapshot_key(), missing)?;
     }
   }
   if options.objects == Objects::Snapshot {
@@ -157,17 +280,63 @@ fn fetch_mirror(options: &FetchOptions, catalogue: &Catalogue, wanted: Vec<Trace
   }
 }
 
+/// Lets Quint write the traces of `wanted`. Bytes with another hash than the manifest says are an
+/// error, and neither they nor a manifest are written.
+fn generate(options: &FetchOptions, generation: &Generation, wanted: &[Trace]) -> Result<(), String> {
+  let manifest = load_manifests(&options.root, DEFAULT_MANIFEST_DIR_REL)?.manifest;
+  let entries: BTreeMap<&str, _> =
+    manifest.entries.iter().map(|(id, entry)| (entry.trace.as_str(), (id, entry))).collect();
+  println!("itf-cache fetch: no source has {} trace(s), so quint generates them", wanted.len());
+  in_parallel(wanted, |trace| {
+    let (id, entry) = entries.get(trace.path.as_str()).ok_or_else(|| format!("no manifest names `{}`", trace.path))?;
+    let bytes = regenerate_trace(&options.root, generation.quint_bin.as_deref(), id, entry)?;
+    trace.store(&options.root, &bytes, &format!("quint for `{id}`")).map_err(|err| {
+      format!(
+        "{err}. Quint cannot repeat a mutant that was made from an edited spec, or a trace that holds the time of its \
+         run. Publish it, or renew the entry with `xtask itf-cache generate`"
+      )
+    })
+  })
+  .map(|_| ())
+}
+
 /// The bucket, if it is configured and its health probe answers.
 fn healthy_bucket(options: &FetchOptions) -> Option<&Bucket> {
   let probed = options.bucket.as_ref().map_err(Clone::clone).and_then(|bucket| bucket.probe().map(|()| bucket));
   probed.inspect_err(|err| eprintln!("warning[itf-cache-fetch]: S3 is not available: {err}")).ok()
 }
 
-pub(super) fn run_fetch(options: &FetchOptions) -> Result<(), String> {
-  let Fetched { traces, already_local } =
-    fetch(options).map_err(|failure| format!("itf-cache fetch: {}", failure.report()))?;
-  println!("itf-cache fetch: ok ({} fetched, {already_local} already local)", traces.len() - already_local);
-  Ok(())
+/// With `defer_to`, traces that no source has are no error: their number goes to this file as the
+/// step output `missing`, and a later step without credentials generates them or fails (#4205).
+pub(super) fn run_fetch(options: &FetchOptions, defer_to: Option<&Path>) -> Result<(), String> {
+  let report = |missing: usize| match defer_to {
+    | Some(path) => fs::OpenOptions::new()
+      .create(true)
+      .append(true)
+      .open(path)
+      .and_then(|mut file| writeln!(file, "missing={missing}"))
+      .map_err(|err| format!("itf-cache fetch: write {}: {err}", path.display())),
+    | None => Ok(()),
+  };
+  match fetch(options) {
+    | Ok(Fetched { traces, already_local }) => {
+      report(0)?;
+      println!("itf-cache fetch: ok ({} fetched, {already_local} already local)", traces.len() - already_local);
+      Ok(())
+    },
+    | Err(FetchFailure::Missing { traces, total, .. }) if defer_to.is_some() => {
+      report(traces.len())?;
+      println!("itf-cache fetch: {} of {total} trace(s) are still missing and left to the next step", traces.len());
+      Ok(())
+    },
+    | Err(failure) => Err(format!("itf-cache fetch: {}", failure.report())),
+  }
+}
+
+/// The traces of `wanted` that the checkout lacks or has with another hash.
+fn still_missing(root: &Path, wanted: Vec<Trace>) -> Result<Vec<Trace>, String> {
+  let local = in_parallel(&wanted, |trace| Ok(trace.read_local(root)?.is_some()))?;
+  Ok(wanted.into_iter().zip(local).filter(|(_, local)| !local).map(|(trace, _)| trace).collect())
 }
 
 /// Brings every selected trace into `options.root`.
@@ -176,9 +345,8 @@ pub(super) fn fetch(options: &FetchOptions) -> Result<Fetched, FetchFailure> {
   let in_shard = |position: usize| options.shard.as_ref().is_none_or(|shard| position % shard.count == shard.index - 1);
   let selected: Vec<Trace> =
     catalogue.traces.iter().enumerate().filter(|(position, _)| in_shard(*position)).map(|(_, t)| t.clone()).collect();
-  let local = in_parallel(&selected, |trace| Ok(trace.read_local(&options.root)?.is_some()))?;
   let total = selected.len();
-  let mut missing: Vec<Trace> = selected.iter().zip(local).filter(|(_, l)| !l).map(|(t, _)| t.clone()).collect();
+  let mut missing = still_missing(&options.root, selected.clone())?;
   let already_local = total - missing.len();
 
   let use_network = !options.offline && !missing.is_empty();
@@ -188,14 +356,27 @@ pub(super) fn fetch(options: &FetchOptions) -> Result<Fetched, FetchFailure> {
     offline:          options.offline,
     s3_available:     bucket.is_some(),
     mirror_available: !options.mirror_url.is_empty(),
+    seed_available:   !options.mirror_url.is_empty() && !matches!(options.seed, Seed::Off),
+    may_generate:     options.generation.is_some(),
   };
+  let base = Base { options, own_key: catalogue.snapshot_key(), found: OnceCell::new() };
   // `advance` uses up the source that was asked, and the verdict on the rest names the next one.
   loop {
     let verdict = source_verdict(facts);
     missing = match (verdict, bucket) {
       | (SourceVerdict::NoOp, _) => break,
-      | (SourceVerdict::FetchS3, Some(bucket)) => fetch_s3(options, &catalogue, bucket, missing)?,
+      | (SourceVerdict::FetchS3, Some(bucket)) => fetch_s3(options, &catalogue, &base, bucket, missing)?,
       | (SourceVerdict::FetchMirror, _) => fetch_mirror(options, &catalogue, missing)?,
+      | (SourceVerdict::SeedMirror, _) => match base.naming(&missing)? {
+        | Some(base) => fetch_mirror(options, base, missing)?,
+        | None => missing,
+      },
+      | (SourceVerdict::Generate, _) => {
+        if let Some(generation) = &options.generation {
+          generate(options, generation, &missing)?;
+        }
+        still_missing(&options.root, missing)?
+      },
       | (SourceVerdict::FailMissing | SourceVerdict::FetchS3, _) => {
         return Err(FetchFailure::Missing { traces: missing, total, offline: options.offline });
       },
