@@ -11,6 +11,9 @@
 //! The journal holds the recovery and each write until the run completes them, so the stop arrives during
 //! the write and with a command in the stash, as in `EventSourcedBehaviorStashSpec.scala:779-789`.
 //!
+//! An actor whose commands write nothing handles its whole stash in one turn, so nobody can look at it
+//! between two commands. The replay then takes what the actor did one command at a time.
+//!
 //! Each run plays twice: with the actors on the thread of the test, and with the actors on the worker
 //! threads of their dispatcher, where nobody but the dispatcher starts the work of a journal reply.
 
@@ -54,8 +57,12 @@ const SEED: &str = "0x2879";
 /// The probe applies the time factor to it.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// The runs that end with a stop, with the number of their states.
-const RUNS: [(&str, usize); 3] =
-  [("stopDuringWriteTest", 13), ("stopDuringRecoveryTest", 6), ("stopWhileReadyTest", 4)];
+const RUNS: [(&str, Commands, usize); 4] = [
+  ("stopDuringWriteTest", Commands::Write, 13),
+  ("stopDuringRecoveryTest", Commands::Write, 6),
+  ("stopAfterReadOnlyCommandsTest", Commands::ReadOnly, 9),
+  ("stopWhileReadyTest", Commands::Write, 4),
+];
 /// More writes than any run has.
 const WRITES: usize = 4;
 
@@ -109,11 +116,24 @@ enum Seen {
   PostStop,
 }
 
+/// What the commands of a run do before the actor replies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Commands {
+  Write,
+  ReadOnly,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Command {
+  Write(u64),
+  Read(u64),
+}
+
 /// Which host a run plays on.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Host {
   Real,
-  /// After the first write that completes with a stop pending, the actor ends.
+  /// After the first command that it completes with a stop pending, the actor ends.
   StopsEarly,
 }
 
@@ -126,14 +146,28 @@ enum Threads {
   Workers,
 }
 
-fn aggregate(to: ActorRef<Seen>) -> Behavior<u64> {
+/// How a run plays.
+#[derive(Clone, Copy, Debug)]
+struct Stage {
+  commands: Commands,
+  host: Host,
+  threads: Threads,
+}
+
+fn aggregate(to: ActorRef<Seen>, host: Host) -> Behavior<Command> {
   let signals = to.clone();
   EventSourcedBehavior::new(
     "stops",
     0,
-    move |_, command: &u64| {
-      let reply = Seen::Reply(*command);
-      Effect::persist(command.to_string()).then_reply(to.clone(), move |_| reply)
+    move |_, command: &Command| -> Effect<String, u64> {
+      match *command {
+        | Command::Write(id) => Effect::persist(id.to_string()).then_reply(to.clone(), move |_| Seen::Reply(id)).into(),
+        // `then_stop` leaves the commands in the stash unhandled.
+        | Command::Read(id) if host == Host::StopsEarly => {
+          Effect::reply(to.clone(), Seen::Reply(id)).then_stop().into()
+        },
+        | Command::Read(id) => Effect::reply(to.clone(), Seen::Reply(id)).into(),
+      }
     },
     |handled: u64, _: &String| handled + 1,
   )
@@ -149,13 +183,16 @@ fn aggregate(to: ActorRef<Seen>) -> Behavior<u64> {
 }
 
 struct Running {
+  stage: Stage,
   kit: ActorTestKit,
   probe: TestProbe<()>,
-  actor: ActorRef<u64>,
+  actor: ActorRef<Command>,
   seen: Arc<Mutex<Vec<Seen>>>,
   recovery: WakeGate,
   writes: Vec<WakeGate>,
   completed: usize,
+  /// The commands that the run has completed without a write.
+  handled: usize,
   sent: u64,
   /// The commands that were sent before the stop.
   admitted: Vec<u64>,
@@ -164,7 +201,7 @@ struct Running {
 }
 
 impl Running {
-  fn start(threads: Threads) -> Self {
+  fn start(stage: Stage) -> Self {
     let (journal, recovery) = (InMemoryJournal::new(), WakeGate::new());
     let writes: Vec<_> = (0..WRITES).map(|_| WakeGate::new()).collect();
     for gate in [&recovery].into_iter().chain(&writes) {
@@ -176,7 +213,7 @@ impl Running {
     });
     let persistence = PersistenceSetup::new().with_plugin("held", plugin).with_default_journal("held");
     let setup = ActorSystemSetup::empty().with_setup(persistence);
-    let setup = match threads {
+    let setup = match stage.threads {
       | Threads::Test => setup,
       | Threads::Workers => setup.with_setup(StdRuntimeSetup),
     };
@@ -189,8 +226,9 @@ impl Running {
       log.lock().expect("the log").push(event);
       Behaviors::same()
     }));
-    let (probe, actor) = (kit.create_test_probe(), kit.spawn(aggregate(to)));
+    let (probe, actor) = (kit.create_test_probe(), kit.spawn(aggregate(to, stage.host)));
     let running = Self {
+      stage,
       kit,
       probe,
       actor,
@@ -198,6 +236,7 @@ impl Running {
       recovery,
       writes,
       completed: 0,
+      handled: 0,
       sent: 0,
       admitted: Vec::new(),
       stop_requested: false,
@@ -216,6 +255,14 @@ impl Running {
     self.seen.lock().expect("the log").contains(&Seen::PostStop)
   }
 
+  /// The replies that the run has reached. Without writes the actor may be ahead of the run.
+  fn reached(&self, replies: usize) -> usize {
+    match self.stage.commands {
+      | Commands::Write => replies,
+      | Commands::ReadOnly => replies.min(self.handled),
+    }
+  }
+
   fn is_writing(&self) -> bool {
     self.writes[self.completed].is_parked()
   }
@@ -227,7 +274,7 @@ impl Running {
       let replied = self.replies().len();
       let idle =
         replied == self.admitted.len() && !self.stop_requested && self.seen.lock().unwrap().contains(&Seen::Recovered);
-      let rests = self.recovery.is_parked() || (replied == self.completed && (self.is_writing() || idle));
+      let rests = self.recovery.is_parked() || (replied == self.completed && self.is_writing()) || idle;
       assert!(self.has_ended() || rests, "the actor still works: {:?}", self.seen);
     });
   }
@@ -237,17 +284,20 @@ impl Running {
     if !self.stop_requested {
       self.admitted.push(self.sent);
     }
-    self.actor.tell(self.sent);
+    self.actor.tell(match self.stage.commands {
+      | Commands::Write => Command::Write(self.sent),
+      | Commands::ReadOnly => Command::Read(self.sent),
+    });
   }
 
-  fn take(&mut self, event: Event, host: Host) -> Result<()> {
+  fn take(&mut self, event: Event) -> Result<()> {
     match event {
       | Event::RecoveryCompleted => self.recovery.release(),
       | Event::PersistStarted => ensure!(self.is_writing(), "the journal has no write: {:?}", self.seen),
       | Event::PersistCompleted => {
         self.writes[self.completed].release();
         self.completed += 1;
-        if host == Host::StopsEarly && self.stop_requested {
+        if self.stage.host == Host::StopsEarly && self.stop_requested {
           self.settle();
           self.kit.stop(&self.actor);
           self.probe.await_assert_within(PATIENCE, || assert!(self.has_ended(), "no end: {:?}", self.seen));
@@ -258,7 +308,10 @@ impl Running {
         self.actor.clone().unsafe_upcast::<PoisonPill>().tell(PoisonPill);
       },
       | Event::Terminated => self.probe.expect_terminated_within(&self.actor, PATIENCE),
-      | Event::CommandHandled => return Err(anyhow!("every command of this aggregate writes")),
+      | Event::CommandHandled => {
+        ensure!(self.stage.commands == Commands::ReadOnly, "the commands of this run write");
+        self.handled += 1;
+      },
     }
     Ok(())
   }
@@ -275,15 +328,13 @@ impl Drop for Running {
 }
 
 struct HostDriver {
-  host: Host,
-  threads: Threads,
   running: Running,
   log: Log<View>,
 }
 
 impl HostDriver {
-  fn new(host: Host, threads: Threads, log: Log<View>) -> Self {
-    Self { host, threads, running: Running::start(threads), log }
+  fn new(stage: Stage, log: Log<View>) -> Self {
+    Self { running: Running::start(stage), log }
   }
 }
 
@@ -302,13 +353,13 @@ impl ReplayDriver for HostDriver {
       | "Unstash" => {},
       | "TakeEvent" => {
         let event = step.nondet_pick("event").ok_or_else(|| anyhow!("no event"))?;
-        self.running.take(Event::deserialize(event.clone())?, self.host)?;
+        self.running.take(Event::deserialize(event.clone())?)?;
       },
       | other => return Err(anyhow!("unknown action `{other}`")),
     }
     self.running.settle();
     ensure!(
-      self.threads == Threads::Test || !self.running.ran_on_the_test_thread.load(Ordering::Relaxed),
+      self.running.stage.threads == Threads::Test || !self.running.ran_on_the_test_thread.load(Ordering::Relaxed),
       "the test thread ran an actor"
     );
     let view = self.observe_state()?;
@@ -322,7 +373,8 @@ impl ReplayDriver for HostDriver {
     let seen = self.running.seen.lock().expect("the log");
     let ended = seen.contains(&Seen::PostStop);
     ensure!(!ended || seen.last() == Some(&Seen::PostStop), "a stopped actor replied: {seen:?}");
-    Ok(View { replied: replies.len() as u64, ended })
+    let reached = self.running.reached(replies.len());
+    Ok(View { replied: reached as u64, ended: ended && reached == replies.len() })
   }
 }
 
@@ -344,7 +396,7 @@ impl Driver for HostDriver {
   }
 }
 
-fn replay_run(run: &str, host: Host, threads: Threads, log: &Log<View>) -> Result<()> {
+fn replay_run(run: &str, stage: Stage, log: &Log<View>) -> Result<()> {
   let config = TestRunner {
     test_name: run.to_string(),
     gen_config: TestConfig {
@@ -355,7 +407,7 @@ fn replay_run(run: &str, host: Host, threads: Threads, log: &Log<View>) -> Resul
       seed: SEED.to_string(),
     },
   };
-  let driver = HostDriver::new(host, threads, log.clone());
+  let driver = HostDriver::new(stage, log.clone());
   match ReplayMode::from_env()? {
     | ReplayMode::Cache => ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver),
     | ReplayMode::Live => run_test(driver, config),
@@ -363,9 +415,9 @@ fn replay_run(run: &str, host: Host, threads: Threads, log: &Log<View>) -> Resul
 }
 
 fn replay_the_stop_runs(threads: Threads) {
-  for (run, states) in RUNS {
+  for (run, commands, states) in RUNS {
     let log = Log::default();
-    replay_run(run, Host::Real, threads, &log).unwrap_or_else(|err| panic!("{run}: {err:#}"));
+    replay_run(run, Stage { commands, host: Host::Real, threads }, &log).unwrap_or_else(|err| panic!("{run}: {err:#}"));
     assert_eq!(log.borrow().len(), states, "{run} must replay from its first state to its last");
   }
 }
@@ -383,26 +435,34 @@ fn a_stop_waits_for_the_write_and_every_stashed_command_on_worker_threads() {
   replay_the_stop_runs(Threads::Workers);
 }
 
-/// The model stops with a command in the stash, and the actor writes that command instead.
+/// The model stops with a command in the stash, and the actor handles that command instead.
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn a_model_that_stops_before_the_stash_diverges() {
-  for run in ["mutantStopSkipsTheStashTest", "mutantStopDropsTheStashTest"] {
+  for (run, commands, before) in [
+    ("mutantStopSkipsTheStashTest", Commands::Write, 7),
+    ("mutantStopDropsTheStashTest", Commands::Write, 7),
+    ("mutantHandledCommandSkipsTheStashTest", Commands::ReadOnly, 6),
+  ] {
     for threads in [Threads::Test, Threads::Workers] {
-      let log = Log::default();
-      let answer = answer_at(replay_run(run, Host::Real, threads, &log), &log, 7, "TakeEvent");
+      let (log, stage) = (Log::default(), Stage { commands, host: Host::Real, threads });
+      let answer = answer_at(replay_run(run, stage, &log), &log, before, "TakeEvent");
       assert_eq!(answer, View { replied: 1, ended: false }, "{run} on {threads:?}");
     }
   }
 }
 
-/// The actor stops with a command in the stash, and the contract rejects it at the completed write.
+/// The actor stops with a command in the stash, and the contract rejects it at the command before.
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn a_host_that_stops_before_the_stash_diverges() {
-  for threads in [Threads::Test, Threads::Workers] {
-    let log = Log::default();
-    let answer = answer_at(replay_run("stopDuringWriteTest", Host::StopsEarly, threads, &log), &log, 7, "TakeEvent");
-    assert_eq!(answer, View { replied: 1, ended: true }, "{threads:?}");
+  for (run, commands, before) in
+    [("stopDuringWriteTest", Commands::Write, 7), ("stopAfterReadOnlyCommandsTest", Commands::ReadOnly, 6)]
+  {
+    for threads in [Threads::Test, Threads::Workers] {
+      let (log, stage) = (Log::default(), Stage { commands, host: Host::StopsEarly, threads });
+      let answer = answer_at(replay_run(run, stage, &log), &log, before, "TakeEvent");
+      assert_eq!(answer, View { replied: 1, ended: true }, "{run} on {threads:?}");
+    }
   }
 }
