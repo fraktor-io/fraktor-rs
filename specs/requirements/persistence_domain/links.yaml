@@ -253,11 +253,14 @@ scenarios:
     - persistence_effector_contract::unstash
     mbt_replays:
     - mbt-replays/persistence-effector.json
+    - mbt-replays/persistence-effector-host.json
+    - mbt-replays/persistence-effector-host-threads.json
     rust_tests:
     - crates/persistence/kernel/tests/quint_replays/persistence_effector_mbt_test.rs::persistence_effector_replays_the_runs
     - crates/persistence/domain/src/effector_test.rs::effector_recovers_persists_and_returns_to_ready
     - crates/persistence/domain/src/effector_test.rs::persisting_is_illegal_outside_ready
     - crates/persistence/domain/src/effector_test.rs::a_stop_waits_for_recovery_or_the_write_and_then_terminates
+    - crates/persistence/domain/src/effector_test.rs::a_stop_waits_for_the_stashed_commands
     - crates/persistence/domain/src/effector_test.rs::commands_are_handled_only_when_ready_and_stashed_up_to_capacity
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:43-72
