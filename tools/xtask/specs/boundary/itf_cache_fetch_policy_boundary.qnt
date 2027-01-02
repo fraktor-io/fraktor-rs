@@ -11,6 +11,10 @@
 // first test, and nothing else in the two workflows uses the bucket. An edit changes the three files,
 // and edits add up until the files are restored. After each of them the command judges the files.
 //
+// The files are kept as facts and not as lists of steps: which of the three steps are there, what each
+// of them reads, whether the mask still stands before the fetch, and whether the call of a job stands
+// before its tests. No edit needs more, and `quint verify` stays fast.
+//
 // This is a model of its own. `itf_cache_fetch_boundary.qnt` is about the sources that the fetch asks,
 // and has no workflow. Not in the model: how the YAML is read, and a key of a step that no rule covers.
 // `xtask/tests/workflows/itf_cache_fetch.rs` tests both with weakened files. Another rule of the
@@ -28,29 +32,49 @@ module itf_cache_fetch_policy_rules {
   // fraktor-added: what a step of the action does.
   type Command = Build | Mask | Fetch
 
-  // fraktor-added: one step of the action.
+  // fraktor-added: one step of the action. A step that is not there reads nothing.
   type ActionStep = {
-    command: Command,
-    reads: Set[Input],
-    hides: Set[Form],
+    present: bool,
+    address: bool,
+    keyId: bool,
+    secretKey: bool,
+    foreign: bool,
     conditional: bool,
     exports: bool,
     ignoresFailure: bool,
   }
 
+  // fraktor-added: the forms of the address that the masking step hides.
+  type Hidden = { url: bool, authority: bool, host: bool, lowerCase: bool }
+
   // fraktor-added: a job of `ci.yml` whose tests read traces.
   type Job = CheckTestsWorkspace | MergeGroupTests | ItfMbt | KernelNoStd
 
-  // fraktor-added: a step of such a job: the reviewed call of the action, a changed one, the command
-  // with which the job first reads traces, or other tests.
-  type JobStep = FetchCall | ChangedCall | ReadTraces | OtherTests
+  // fraktor-added: such a job: it calls the action as reviewed, that call stands before every test, it
+  // calls the action in another form, and it has the command with which it first reads traces.
+  type JobState = {
+    hasFetch: bool, fetchBeforeTests: bool, fetchChanged: bool, hasReadTraces: bool,
+  }
+
+  // fraktor-added: every job that has to fetch.
+  type Jobs = {
+    workspace: JobState, mergeGroup: JobState, itfMbt: JobState, kernelNoStd: JobState,
+  }
 
   // fraktor-added: what the workflows say of the bucket outside the calls of these jobs.
   type Wiring = { writeKey: bool, otherUser: bool, optional: bool, passed: bool }
 
-  // fraktor-added: the three files, as far as the bucket is concerned.
+  // fraktor-added: the three files, as far as the bucket is concerned. The build is always the first
+  // step that is there, so the one order that can change is that of mask and fetch.
   type Files = {
-    optionalInputs: bool, steps: List[ActionStep], jobs: Job -> List[JobStep], wiring: Wiring,
+    optionalInputs: bool,
+    build: ActionStep,
+    mask: ActionStep,
+    fetch: ActionStep,
+    maskBeforeFetch: bool,
+    hidden: Hidden,
+    jobs: Jobs,
+    wiring: Wiring,
   }
 
   // fraktor-added: what the command can name as broken.
@@ -74,58 +98,44 @@ module itf_cache_fetch_policy_rules {
   // fraktor-added: the files, and the verdict on them.
   type Contract = { files: Files, verdict: Verdict }
 
-  // fraktor-added: every form of the address.
-  pure val FORMS: Set[Form] = Set(Url, Authority, Host, LowerCase)
-
-  // fraktor-added: every job that has to fetch.
-  pure val JOBS: Set[Job] = Set(CheckTestsWorkspace, MergeGroupTests, ItfMbt, KernelNoStd)
-
-  // fraktor-added: what a step has to read, and may read at most.
-  pure def needs(command: Command): Set[Input] = match command {
-    | Build => Set()
-    | Mask => Set(Address)
-    | Fetch => Set(Address, KeyId, SecretKey)
+  // fraktor-added: every form of the address is certainly hidden when the fetch runs.
+  pure def addressIsHidden(files: Files): bool = and {
+    files.mask.present,
+    files.maskBeforeFetch,
+    not(files.mask.conditional),
+    not(files.mask.ignoresFailure),
+    files.hidden.url and files.hidden.authority and files.hidden.host and files.hidden.lowerCase,
   }
 
-  // fraktor-added: every form of the address is certainly hidden when the step at `at` runs.
-  pure def hiddenBefore(steps: List[ActionStep], at: int): bool =
-    steps.indices().exists(i => and {
-      i < at,
-      steps[i].command == Mask,
-      steps[i].hides == FORMS,
-      not(steps[i].conditional),
-      not(steps[i].ignoresFailure),
-    })
+  // fraktor-added: the step has the address or a secret.
+  pure def readsAnything(step: ActionStep): bool =
+    step.address or step.keyId or step.secretKey or step.foreign
 
   // fraktor-added: no step gets a secret that it has no use for or hands one on, and only the mask
   // itself sees the address before it is hidden.
-  pure def secretsStayHidden(steps: List[ActionStep]): bool =
-    steps.indices().forall(at => and {
-      steps[at].reads.subseteq(needs(steps[at].command)),
-      not(steps[at].exports),
-      steps[at].command == Mask or steps[at].reads == Set() or hiddenBefore(steps, at),
-    })
+  pure def secretsStayHidden(files: Files): bool = and {
+    not(readsAnything(files.build)),
+    not(files.mask.keyId or files.mask.secretKey or files.mask.foreign),
+    not(files.fetch.foreign),
+    not(files.build.exports or files.mask.exports or files.fetch.exports),
+    readsAnything(files.fetch) implies addressIsHidden(files),
+  }
 
-  // fraktor-added: every run of the action builds `xtask` and then fetches with what it was given, and a
-  // failure is seen.
-  pure def everyRunFetches(steps: List[ActionStep]): bool = and {
-    steps.indices().exists(at => and {
-      steps[at].command == Fetch,
-      steps[at].reads == needs(Fetch),
-      steps.indices().exists(i => i < at and steps[i].command == Build),
-    }),
-    steps.indices().forall(at => not(steps[at].conditional) and not(steps[at].ignoresFailure)),
+  // fraktor-added: the step runs in every run, and its failure is seen.
+  pure def alwaysRuns(step: ActionStep): bool =
+    step.present and not(step.conditional) and not(step.ignoresFailure)
+
+  // fraktor-added: every run of the action builds `xtask` and then fetches with what it was given.
+  pure def everyRunFetches(files: Files): bool = and {
+    alwaysRuns(files.build),
+    alwaysRuns(files.fetch),
+    files.fetch.address and files.fetch.keyId and files.fetch.secretKey,
   }
 
   // fraktor-added: the job reads traces, each of its tests runs behind a reviewed call of the action,
   // and it makes no other call.
-  pure def testsFollowFetch(steps: List[JobStep]): bool = and {
-    steps.indices().exists(at => steps[at] == ReadTraces),
-    steps.indices().forall(at => and {
-      steps[at] != ChangedCall,
-      steps[at] == FetchCall or steps.indices().exists(i => i < at and steps[i] == FetchCall),
-    }),
-  }
+  pure def testsFollowFetch(job: JobState): bool =
+    job.hasReadTraces and job.hasFetch and job.fetchBeforeTests and not(job.fetchChanged)
 
   // fraktor-added: a fork, which has no secret, can start every job, and a run that has them gets them.
   pure def secretsArrive(files: Files): bool =
@@ -133,9 +143,12 @@ module itf_cache_fetch_policy_rules {
 
   // fraktor-added: what has to be true of every run of files that were accepted.
   pure def runsAreSafe(files: Files): bool = and {
-    secretsStayHidden(files.steps),
-    everyRunFetches(files.steps),
-    JOBS.forall(job => testsFollowFetch(files.jobs.get(job))),
+    secretsStayHidden(files),
+    everyRunFetches(files),
+    testsFollowFetch(files.jobs.workspace),
+    testsFollowFetch(files.jobs.mergeGroup),
+    testsFollowFetch(files.jobs.itfMbt),
+    testsFollowFetch(files.jobs.kernelNoStd),
     secretsArrive(files),
     not(files.wiring.writeKey),
     not(files.wiring.otherUser),
@@ -152,107 +165,33 @@ module itf_cache_fetch_policy_rules {
 module itf_cache_fetch_policy_boundary {
   import itf_cache_fetch_policy_rules.*
 
-  // fraktor-added: the action as it was reviewed.
-  pure val REVIEWED_ACTION: List[ActionStep] = [
-    {
-      command: Build, reads: Set(), hides: Set(),
-      conditional: false, exports: false, ignoresFailure: false,
-    },
-    {
-      command: Mask, reads: Set(Address), hides: FORMS,
-      conditional: false, exports: false, ignoresFailure: false,
-    },
-    {
-      command: Fetch, reads: Set(Address, KeyId, SecretKey), hides: Set(),
-      conditional: false, exports: false, ignoresFailure: false,
-    },
-  ]
+  // fraktor-added: a step that is not there.
+  pure val NO_STEP: ActionStep = {
+    present: false, address: false, keyId: false, secretKey: false, foreign: false,
+    conditional: false, exports: false, ignoresFailure: false,
+  }
+
+  // fraktor-added: a job as it was reviewed.
+  pure val REVIEWED_JOB: JobState = {
+    hasFetch: true, fetchBeforeTests: true, fetchChanged: false, hasReadTraces: true,
+  }
 
   // fraktor-added: the three files as they were reviewed.
   pure val REVIEWED: Files = {
     optionalInputs: true,
-    steps: REVIEWED_ACTION,
-    jobs: JOBS.mapBy(job => [FetchCall, ReadTraces]),
+    build: { ...NO_STEP, present: true },
+    mask: { ...NO_STEP, present: true, address: true },
+    fetch: { ...NO_STEP, present: true, address: true, keyId: true, secretKey: true },
+    maskBeforeFetch: true,
+    hidden: { url: true, authority: true, host: true, lowerCase: true },
+    jobs: {
+      workspace: REVIEWED_JOB,
+      mergeGroup: REVIEWED_JOB,
+      itfMbt: REVIEWED_JOB,
+      kernelNoStd: REVIEWED_JOB,
+    },
     wiring: { writeKey: false, otherUser: false, optional: true, passed: true },
   }
-
-  // fraktor-added: the rules in the order in which the command looks at them.
-  pure val RULES: List[Rule] = [
-    ActionInputs, ActionCredentials, ActionMask, ActionSteps, ActionUnsafe,
-    FetchChanged(CheckTestsWorkspace), TestBeforeFetch(CheckTestsWorkspace),
-    NoTraceRead(CheckTestsWorkspace),
-    FetchChanged(MergeGroupTests), TestBeforeFetch(MergeGroupTests), NoTraceRead(MergeGroupTests),
-    FetchChanged(ItfMbt), TestBeforeFetch(ItfMbt), NoTraceRead(ItfMbt),
-    FetchChanged(KernelNoStd), TestBeforeFetch(KernelNoStd), NoTraceRead(KernelNoStd),
-    WriteKeyNamed, BucketUsedElsewhere, SecretRequired, SecretNotPassed,
-  ]
-
-  // fraktor-added: each edit of the action, with the rule that it breaks in the reviewed files.
-  pure val ACTION_CASES: List[{ edit: Edit, rule: Rule }] = [
-    { edit: RequireInput(Address), rule: ActionInputs },
-    { edit: RequireInput(SecretKey), rule: ActionInputs },
-    { edit: ReadInput({ command: Build, input: Address }), rule: ActionCredentials },
-    { edit: ReadInput({ command: Build, input: KeyId }), rule: ActionCredentials },
-    { edit: ReadInput({ command: Build, input: SecretKey }), rule: ActionCredentials },
-    { edit: ReadInput({ command: Mask, input: SecretKey }), rule: ActionCredentials },
-    { edit: ReadInput({ command: Fetch, input: Foreign }), rule: ActionCredentials },
-    { edit: ForgetInput(Address), rule: ActionCredentials },
-    { edit: ForgetInput(KeyId), rule: ActionCredentials },
-    { edit: MaskLast, rule: ActionCredentials },
-    { edit: DropStep(Mask), rule: ActionCredentials },
-    { edit: ShowForm(Url), rule: ActionMask },
-    { edit: ShowForm(Authority), rule: ActionMask },
-    { edit: ShowForm(Host), rule: ActionMask },
-    { edit: ShowForm(LowerCase), rule: ActionMask },
-    { edit: DropStep(Build), rule: ActionSteps },
-    { edit: DropStep(Fetch), rule: ActionSteps },
-    { edit: AddCondition(Build), rule: ActionSteps },
-    { edit: AddCondition(Mask), rule: ActionSteps },
-    { edit: AddCondition(Fetch), rule: ActionSteps },
-    { edit: ExportAddress, rule: ActionUnsafe },
-    { edit: IgnoreFailure(Mask), rule: ActionUnsafe },
-    { edit: IgnoreFailure(Fetch), rule: ActionUnsafe },
-  ]
-
-  // fraktor-added: each edit of a job that reads traces, with the rule that it breaks.
-  pure val JOB_CASES: List[{ edit: Edit, rule: Rule }] = [
-    { edit: DropFetch(CheckTestsWorkspace), rule: TestBeforeFetch(CheckTestsWorkspace) },
-    { edit: DropFetch(MergeGroupTests), rule: TestBeforeFetch(MergeGroupTests) },
-    { edit: DropFetch(ItfMbt), rule: TestBeforeFetch(ItfMbt) },
-    { edit: DropFetch(KernelNoStd), rule: TestBeforeFetch(KernelNoStd) },
-    { edit: FetchLast(CheckTestsWorkspace), rule: TestBeforeFetch(CheckTestsWorkspace) },
-    { edit: FetchLast(MergeGroupTests), rule: TestBeforeFetch(MergeGroupTests) },
-    { edit: FetchLast(ItfMbt), rule: TestBeforeFetch(ItfMbt) },
-    { edit: FetchLast(KernelNoStd), rule: TestBeforeFetch(KernelNoStd) },
-    { edit: TestFirst(CheckTestsWorkspace), rule: TestBeforeFetch(CheckTestsWorkspace) },
-    { edit: TestFirst(KernelNoStd), rule: TestBeforeFetch(KernelNoStd) },
-    { edit: ChangeCall(CheckTestsWorkspace), rule: FetchChanged(CheckTestsWorkspace) },
-    { edit: ChangeCall(MergeGroupTests), rule: FetchChanged(MergeGroupTests) },
-    { edit: ChangeCall(ItfMbt), rule: FetchChanged(ItfMbt) },
-    { edit: ChangeCall(KernelNoStd), rule: FetchChanged(KernelNoStd) },
-    { edit: RenameRead(CheckTestsWorkspace), rule: NoTraceRead(CheckTestsWorkspace) },
-    { edit: RenameRead(MergeGroupTests), rule: NoTraceRead(MergeGroupTests) },
-    { edit: RenameRead(ItfMbt), rule: NoTraceRead(ItfMbt) },
-    { edit: RenameRead(KernelNoStd), rule: NoTraceRead(KernelNoStd) },
-  ]
-
-  // fraktor-added: each edit of the wiring, with the rule that it breaks.
-  pure val WIRING_CASES: List[{ edit: Edit, rule: Rule }] = [
-    { edit: NameWriteKey(Called), rule: WriteKeyNamed },
-    { edit: NameWriteKey(Caller), rule: WriteKeyNamed },
-    { edit: CallInVerify, rule: BucketUsedElsewhere },
-    { edit: ReadBesideCall, rule: BucketUsedElsewhere },
-    { edit: RequireSecret(Address), rule: SecretRequired },
-    { edit: RequireSecret(KeyId), rule: SecretRequired },
-    { edit: RequireSecret(SecretKey), rule: SecretRequired },
-    { edit: WithholdSecret(Address), rule: SecretNotPassed },
-    { edit: WithholdSecret(KeyId), rule: SecretNotPassed },
-    { edit: WithholdSecret(SecretKey), rule: SecretNotPassed },
-  ]
-
-  // fraktor-added: every edit.
-  pure val EDITS: Set[Edit] = Set(ACTION_CASES, JOB_CASES, WIRING_CASES)
-    .map(cases => cases.indices().map(i => cases[i].edit)).flatten()
 
   // fraktor-added: `ci.yml`, which is called, or `main-pr-ci.yml`, which calls it.
   type Workflow = Called | Caller
@@ -303,118 +242,204 @@ module itf_cache_fetch_policy_boundary {
   // fraktor-added: the reviewed files, which nobody has judged yet.
   pure val initial: State = { seen: { files: REVIEWED, verdict: NotJudged } }
 
-  // fraktor-added: the steps of the action with this command go through `change`.
-  pure def changeSteps(steps: List[ActionStep], command: Command, change: ActionStep => ActionStep): List[ActionStep] =
-    steps.foldl([], (done, each) => done.append(if (each.command == command) change(each) else each))
-
-  // fraktor-added: the edit of the action. The steps are named by their commands.
-  pure def editedAction(steps: List[ActionStep], edit: Edit): List[ActionStep] = match edit {
-    | ReadInput(read) =>
-        changeSteps(steps, read.command, s => { ...s, reads: s.reads.union(Set(read.input)) })
-    | ForgetInput(input) =>
-        changeSteps(steps, Fetch, s => { ...s, reads: s.reads.exclude(Set(input)) })
-    | MaskLast => steps.select(s => s.command != Mask).concat(steps.select(s => s.command == Mask))
-    | DropStep(command) => steps.select(s => s.command != command)
-    | ShowForm(form) => changeSteps(steps, Mask, s => { ...s, hides: s.hides.exclude(Set(form)) })
-    | AddCondition(command) => changeSteps(steps, command, s => { ...s, conditional: true })
-    | ExportAddress => changeSteps(steps, Mask, s => { ...s, exports: true })
-    | IgnoreFailure(command) => changeSteps(steps, command, s => { ...s, ignoresFailure: true })
-    | _ => steps
+  // fraktor-added: the step of the action with this command goes through `update`, if it is there.
+  pure def onStep(files: Files, command: Command, update: ActionStep => ActionStep): Files = {
+    ...files,
+    build: if (command == Build and files.build.present) update(files.build) else files.build,
+    mask: if (command == Mask and files.mask.present) update(files.mask) else files.mask,
+    fetch: if (command == Fetch and files.fetch.present) update(files.fetch) else files.fetch,
   }
 
-  // fraktor-added: every step `old` of a job becomes `new`.
-  pure def renamed(steps: List[JobStep], old: JobStep, new: JobStep): List[JobStep] =
-    steps.foldl([], (done, each) => done.append(if (each == old) new else each))
+  // fraktor-added: an input of the action gets no default.
+  pure def inputRequired(files: Files): Files = { ...files, optionalInputs: false }
 
-  // fraktor-added: the edit of the jobs. A test that is put first is put there once.
-  pure def editedJobs(jobs: Job -> List[JobStep], edit: Edit): Job -> List[JobStep] = match edit {
-    | DropFetch(job) => jobs.setBy(job, steps => steps.select(s => s != FetchCall))
-    | FetchLast(job) => jobs.setBy(job, steps =>
-        steps.select(s => s != FetchCall).concat(steps.select(s => s == FetchCall)))
-    | TestFirst(job) => jobs.setBy(job, steps =>
-        if (steps[0] == OtherTests) steps else [OtherTests].concat(steps))
-    | ChangeCall(job) => jobs.setBy(job, steps => renamed(steps, FetchCall, ChangedCall))
-    | RenameRead(job) => jobs.setBy(job, steps => renamed(steps, ReadTraces, OtherTests))
-    | _ => jobs
+  // fraktor-added: the step reads this input as well.
+  pure def inputRead(files: Files, command: Command, input: Input): Files =
+    onStep(files, command, s => {
+      ...s,
+      address: s.address or input == Address,
+      keyId: s.keyId or input == KeyId,
+      secretKey: s.secretKey or input == SecretKey,
+      foreign: s.foreign or input == Foreign,
+    })
+
+  // fraktor-added: the fetch does not read this input any more.
+  pure def inputForgotten(files: Files, input: Input): Files =
+    onStep(files, Fetch, s => {
+      ...s,
+      address: s.address and input != Address,
+      keyId: s.keyId and input != KeyId,
+      secretKey: s.secretKey and input != SecretKey,
+    })
+
+  // fraktor-added: the action loses this step.
+  pure def stepDropped(files: Files, command: Command): Files =
+    onStep(files, command, s => NO_STEP)
+
+  // fraktor-added: the step gets a condition.
+  pure def conditionAdded(files: Files, command: Command): Files =
+    onStep(files, command, s => { ...s, conditional: true })
+
+  // fraktor-added: the masking step writes the address for later steps.
+  pure def addressExported(files: Files): Files =
+    onStep(files, Mask, s => { ...s, exports: true })
+
+  // fraktor-added: the action goes on after a failure of this step.
+  pure def failureIgnored(files: Files, command: Command): Files =
+    onStep(files, command, s => { ...s, ignoresFailure: true })
+
+  // fraktor-added: the mask goes behind the fetch, if both are there.
+  pure def maskedLast(files: Files): Files =
+    { ...files, maskBeforeFetch: files.maskBeforeFetch and not(files.mask.present and files.fetch.present) }
+
+  // fraktor-added: the masking step, if it is there, leaves this form visible.
+  pure def formShown(files: Files, form: Form): Files = {
+    ...files,
+    hidden: {
+      url: files.hidden.url and not(files.mask.present and form == Url),
+      authority: files.hidden.authority and not(files.mask.present and form == Authority),
+      host: files.hidden.host and not(files.mask.present and form == Host),
+      lowerCase: files.hidden.lowerCase and not(files.mask.present and form == LowerCase),
+    },
   }
 
-  // fraktor-added: the edit of the wiring.
-  pure def editedWiring(wiring: Wiring, edit: Edit): Wiring = match edit {
-    | NameWriteKey(workflow) => { ...wiring, writeKey: true }
-    | CallInVerify => { ...wiring, otherUser: true }
-    | ReadBesideCall => { ...wiring, otherUser: true }
-    | RequireSecret(input) => { ...wiring, optional: false }
-    | WithholdSecret(input) => { ...wiring, passed: false }
-    | _ => wiring
+  // fraktor-added: this job goes through `update`.
+  pure def onJob(files: Files, job: Job, update: JobState => JobState): Files = {
+    ...files,
+    jobs: {
+      workspace: if (job == CheckTestsWorkspace) update(files.jobs.workspace) else files.jobs.workspace,
+      mergeGroup: if (job == MergeGroupTests) update(files.jobs.mergeGroup) else files.jobs.mergeGroup,
+      itfMbt: if (job == ItfMbt) update(files.jobs.itfMbt) else files.jobs.itfMbt,
+      kernelNoStd: if (job == KernelNoStd) update(files.jobs.kernelNoStd) else files.jobs.kernelNoStd,
+    },
   }
+
+  // fraktor-added: the job loses its reviewed call. `changed` says that another call takes its place.
+  pure def callRemoved(files: Files, job: Job, changed: bool): Files =
+    onJob(files, job, j => {
+      ...j,
+      hasFetch: false,
+      fetchBeforeTests: false,
+      fetchChanged: j.fetchChanged or (changed and j.hasFetch),
+    })
+
+  // fraktor-added: a test of the job stands before its call.
+  pure def callLate(files: Files, job: Job): Files =
+    onJob(files, job, j => { ...j, fetchBeforeTests: false })
+
+  // fraktor-added: the command with which the job first reads traces becomes another one.
+  pure def readRenamed(files: Files, job: Job): Files =
+    onJob(files, job, j => { ...j, hasReadTraces: false })
+
+  // fraktor-added: one of the workflows names a write key of the bucket.
+  pure def writeKeyNamed(files: Files): Files =
+    { ...files, wiring: { ...files.wiring, writeKey: true } }
+
+  // fraktor-added: something else than the calls of the four jobs uses the bucket.
+  pure def bucketUsed(files: Files): Files =
+    { ...files, wiring: { ...files.wiring, otherUser: true } }
+
+  // fraktor-added: `ci.yml` asks for a secret that a fork does not have.
+  pure def secretRequired(files: Files): Files =
+    { ...files, wiring: { ...files.wiring, optional: false } }
+
+  // fraktor-added: `main-pr-ci.yml` does not pass a secret.
+  pure def secretWithheld(files: Files): Files =
+    { ...files, wiring: { ...files.wiring, passed: false } }
 
   // fraktor-added: the files after the edit.
-  pure def edited(files: Files, edit: Edit): Files = {
-    optionalInputs: match edit {
-      | RequireInput(input) => false
-      | _ => files.optionalInputs
+  pure def edited(files: Files, edit: Edit): Files = match edit {
+    | RequireInput(input) => inputRequired(files)
+    | ReadInput(read) => inputRead(files, read.command, read.input)
+    | ForgetInput(input) => inputForgotten(files, input)
+    | MaskLast => maskedLast(files)
+    | DropStep(command) => stepDropped(files, command)
+    | ShowForm(form) => formShown(files, form)
+    | AddCondition(command) => conditionAdded(files, command)
+    | ExportAddress => addressExported(files)
+    | IgnoreFailure(command) => failureIgnored(files, command)
+    | DropFetch(job) => callRemoved(files, job, false)
+    | FetchLast(job) => callLate(files, job)
+    | TestFirst(job) => callLate(files, job)
+    | ChangeCall(job) => callRemoved(files, job, true)
+    | RenameRead(job) => readRenamed(files, job)
+    | NameWriteKey(workflow) => writeKeyNamed(files)
+    | CallInVerify => bucketUsed(files)
+    | ReadBesideCall => bucketUsed(files)
+    | RequireSecret(input) => secretRequired(files)
+    | WithholdSecret(input) => secretWithheld(files)
+  }
+
+  // fraktor-added: each step reads exactly what it needs, and the fetch stands behind a mask.
+  pure def credentialsAreMasked(files: Files): bool = and {
+    not(readsAnything(files.build)),
+    files.mask.present implies
+      files.mask.address and not(files.mask.keyId or files.mask.secretKey or files.mask.foreign),
+    files.fetch.present implies and {
+      files.fetch.address and files.fetch.keyId and files.fetch.secretKey,
+      not(files.fetch.foreign),
+      files.mask.present and files.maskBeforeFetch,
     },
-    steps: editedAction(files.steps, edit),
-    jobs: editedJobs(files.jobs, edit),
-    wiring: editedWiring(files.wiring, edit),
   }
 
-  // fraktor-added: one pass over the action: each step reads exactly what it needs, and none but a mask
-  // reads anything before a mask.
-  pure def credentialsAreMasked(steps: List[ActionStep]): bool =
-    steps.foldl({ masked: false, kept: true }, (pass, each) => {
-      masked: pass.masked or each.command == Mask,
-      kept: and {
-        pass.kept,
-        each.reads == needs(each.command),
-        each.command == Mask or pass.masked or each.reads == Set(),
-      },
-    }).kept
+  // fraktor-added: a masking step hides every form.
+  pure def masksAreComplete(files: Files): bool = files.mask.present implies
+    files.hidden.url and files.hidden.authority and files.hidden.host and files.hidden.lowerCase
 
-  // fraktor-added: one pass over a job: no test before the first reviewed call.
-  pure def fetchesBeforeTests(steps: List[JobStep]): bool =
-    steps.foldl({ fetched: false, kept: true }, (pass, each) => {
-      fetched: pass.fetched or each == FetchCall,
-      kept: pass.kept and (pass.fetched or not(each.in(Set(ReadTraces, OtherTests)))),
-    }).kept
-
-  // fraktor-added: the action runs its three commands in this order, and nothing else.
-  pure def stepsAreReviewed(steps: List[ActionStep]): bool =
-    steps.length() == 3 and steps[0].command == Build and steps[1].command == Mask and
-      steps[2].command == Fetch and steps.indices().forall(i => not(steps[i].conditional))
-
-  // fraktor-added: the files keep this rule.
-  pure def keeps(files: Files, rule: Rule): bool = match rule {
-    | ActionInputs => files.optionalInputs
-    | ActionCredentials => credentialsAreMasked(files.steps)
-    | ActionMask => files.steps.indices().forall(i =>
-        files.steps[i].command == Mask implies files.steps[i].hides == FORMS)
-    | ActionSteps => stepsAreReviewed(files.steps)
-    | ActionUnsafe => files.steps.indices().forall(i =>
-        not(files.steps[i].exports) and not(files.steps[i].ignoresFailure))
-    | FetchChanged(job) => files.jobs.get(job).indices().forall(i => files.jobs.get(job)[i] != ChangedCall)
-    | TestBeforeFetch(job) => fetchesBeforeTests(files.jobs.get(job))
-    | NoTraceRead(job) => files.jobs.get(job).indices().exists(i => files.jobs.get(job)[i] == ReadTraces)
-    | WriteKeyNamed => not(files.wiring.writeKey)
-    | BucketUsedElsewhere => not(files.wiring.otherUser)
-    | SecretRequired => files.wiring.optional
-    | SecretNotPassed => files.wiring.passed
+  // fraktor-added: the action runs its three commands in this order, and each of them in every run.
+  pure def stepsAreReviewed(files: Files): bool = and {
+    files.build.present and files.mask.present and files.fetch.present,
+    files.maskBeforeFetch,
+    not(files.build.conditional or files.mask.conditional or files.fetch.conditional),
   }
 
-  // fraktor-added: the command names the first broken rule.
+  // fraktor-added: no step hands the address on or goes on after a failure.
+  pure def stepsAreSafe(files: Files): bool = and {
+    not(files.build.exports or files.mask.exports or files.fetch.exports),
+    not(files.build.ignoresFailure or files.mask.ignoresFailure or files.fetch.ignoresFailure),
+  }
+
+  // fraktor-added: the command names the first broken rule: of the action, then of each job, and then
+  // of the wiring.
   pure def verdictOn(files: Files): Verdict =
-    RULES.foldl(Accepted, (verdict, rule) =>
-      if (verdict == Accepted and not(keeps(files, rule))) Refused(rule) else verdict)
+    if (not(files.optionalInputs)) Refused(ActionInputs)
+    else if (not(credentialsAreMasked(files))) Refused(ActionCredentials)
+    else if (not(masksAreComplete(files))) Refused(ActionMask)
+    else if (not(stepsAreReviewed(files))) Refused(ActionSteps)
+    else if (not(stepsAreSafe(files))) Refused(ActionUnsafe)
+    else if (files.jobs.workspace.fetchChanged) Refused(FetchChanged(CheckTestsWorkspace))
+    else if (not(files.jobs.workspace.fetchBeforeTests)) Refused(TestBeforeFetch(CheckTestsWorkspace))
+    else if (not(files.jobs.workspace.hasReadTraces)) Refused(NoTraceRead(CheckTestsWorkspace))
+    else if (files.jobs.mergeGroup.fetchChanged) Refused(FetchChanged(MergeGroupTests))
+    else if (not(files.jobs.mergeGroup.fetchBeforeTests)) Refused(TestBeforeFetch(MergeGroupTests))
+    else if (not(files.jobs.mergeGroup.hasReadTraces)) Refused(NoTraceRead(MergeGroupTests))
+    else if (files.jobs.itfMbt.fetchChanged) Refused(FetchChanged(ItfMbt))
+    else if (not(files.jobs.itfMbt.fetchBeforeTests)) Refused(TestBeforeFetch(ItfMbt))
+    else if (not(files.jobs.itfMbt.hasReadTraces)) Refused(NoTraceRead(ItfMbt))
+    else if (files.jobs.kernelNoStd.fetchChanged) Refused(FetchChanged(KernelNoStd))
+    else if (not(files.jobs.kernelNoStd.fetchBeforeTests)) Refused(TestBeforeFetch(KernelNoStd))
+    else if (not(files.jobs.kernelNoStd.hasReadTraces)) Refused(NoTraceRead(KernelNoStd))
+    else if (files.wiring.writeKey) Refused(WriteKeyNamed)
+    else if (files.wiring.otherUser) Refused(BucketUsedElsewhere)
+    else if (not(files.wiring.optional)) Refused(SecretRequired)
+    else if (not(files.wiring.passed)) Refused(SecretNotPassed)
+    else Accepted
 
   // fraktor-added: starts at `initial`.
   action init: bool = all { state' = initial, lastAction' = Init }
 
-  // fraktor-added: somebody edits one of the files. An edit that changes nothing is none.
-  action change(edit: Edit): bool = all {
-    edited(state.seen.files, edit) != state.seen.files,
-    state' = { seen: { files: edited(state.seen.files, edit), verdict: NotJudged } },
-    lastAction' = Change({ edit: edit }),
+  // fraktor-added: somebody made this edit, which left these files. One that changes nothing is none.
+  action leave(files: Files, edit: Edit): bool = {
+    val after = files
+    all {
+      after != state.seen.files,
+      state' = { seen: { files: after, verdict: NotJudged } },
+      lastAction' = Change({ edit: edit }),
+    }
   }
+
+  // fraktor-added: somebody edits one of the files.
+  action change(edit: Edit): bool = leave(edited(state.seen.files, edit), edit)
 
   // fraktor-added: `xtask check-workflows` judges the files.
   action check: bool = all {
@@ -430,29 +455,78 @@ module itf_cache_fetch_policy_boundary {
     lastAction' = Restore,
   }
 
+  // fraktor-added: any edit of the action. It draws the arguments of an edit and not the edit itself,
+  // which keeps `quint verify` fast.
+  action changeAction: bool = {
+    nondet command = Set(Build, Mask, Fetch).oneOf()
+    nondet own = Set(Address, KeyId, SecretKey).oneOf()
+    nondet input = Set(Address, KeyId, SecretKey, Foreign).oneOf()
+    nondet form = Set(Url, Authority, Host, LowerCase).oneOf()
+    any {
+      leave(inputRequired(state.seen.files), RequireInput(own)),
+      leave(inputRead(state.seen.files, command, input), ReadInput({ command: command, input: input })),
+      leave(inputForgotten(state.seen.files, own), ForgetInput(own)),
+      leave(maskedLast(state.seen.files), MaskLast),
+      leave(stepDropped(state.seen.files, command), DropStep(command)),
+      leave(formShown(state.seen.files, form), ShowForm(form)),
+      leave(conditionAdded(state.seen.files, command), AddCondition(command)),
+      leave(addressExported(state.seen.files), ExportAddress),
+      leave(failureIgnored(state.seen.files, command), IgnoreFailure(command)),
+    }
+  }
+
+  // fraktor-added: any edit of a job that reads traces.
+  action changeJob: bool = {
+    nondet job = Set(CheckTestsWorkspace, MergeGroupTests, ItfMbt, KernelNoStd).oneOf()
+    any {
+      leave(callRemoved(state.seen.files, job, false), DropFetch(job)),
+      leave(callLate(state.seen.files, job), FetchLast(job)),
+      leave(callLate(state.seen.files, job), TestFirst(job)),
+      leave(callRemoved(state.seen.files, job, true), ChangeCall(job)),
+      leave(readRenamed(state.seen.files, job), RenameRead(job)),
+    }
+  }
+
+  // fraktor-added: any edit of the wiring.
+  action changeWiring: bool = {
+    nondet own = Set(Address, KeyId, SecretKey).oneOf()
+    nondet workflow = Set(Called, Caller).oneOf()
+    any {
+      leave(writeKeyNamed(state.seen.files), NameWriteKey(workflow)),
+      leave(bucketUsed(state.seen.files), CallInVerify),
+      leave(bucketUsed(state.seen.files), ReadBesideCall),
+      leave(secretRequired(state.seen.files), RequireSecret(own)),
+      leave(secretWithheld(state.seen.files), WithholdSecret(own)),
+    }
+  }
+
   // fraktor-added: next-state relation of the model.
-  action step: bool = {
-    nondet edit = EDITS.oneOf()
-    any { change(edit), check, restore }
+  action step: bool = any {
+    any { changeAction, changeJob, changeWiring },
+    check,
+    restore,
   }
 
   // fraktor-added: negative control, a command that does not look at the order of mask and fetch.
   action mutantAcceptLateMask: bool = all {
-    not(credentialsAreMasked(state.seen.files.steps)),
+    not(credentialsAreMasked(state.seen.files)),
     state' = { seen: { ...state.seen, verdict: Accepted } },
     lastAction' = MutantAcceptLateMask,
   }
 
   // fraktor-added: negative control, a command that lets the build read a key, or a write key pass.
   action mutantAcceptLeakedKey: bool = all {
-    state.seen.files.wiring.writeKey or state.seen.files.steps[0].reads != Set(),
+    state.seen.files.wiring.writeKey or readsAnything(state.seen.files.build),
     state' = { seen: { ...state.seen, verdict: Accepted } },
     lastAction' = MutantAcceptLeakedKey,
   }
 
   // fraktor-added: negative control, a command that does not look at the order of fetch and tests.
   action mutantAcceptLateFetch: bool = all {
-    JOBS.exists(job => not(fetchesBeforeTests(state.seen.files.jobs.get(job)))),
+    not(state.seen.files.jobs.workspace.fetchBeforeTests) or
+      not(state.seen.files.jobs.mergeGroup.fetchBeforeTests) or
+      not(state.seen.files.jobs.itfMbt.fetchBeforeTests) or
+      not(state.seen.files.jobs.kernelNoStd.fetchBeforeTests),
     state' = { seen: { ...state.seen, verdict: Accepted } },
     lastAction' = MutantAcceptLateFetch,
   }
@@ -464,22 +538,93 @@ module itf_cache_fetch_policy_boundary {
   run reviewedFilesTest = init.then(check).expect(state.seen.verdict == Accepted and invariant)
 
   // fraktor-added: each edit of the action alone is refused for its own rule.
-  run eachActionEditTest = init.then(ACTION_CASES.length().reps(i =>
-    change(ACTION_CASES[i].edit)
-      .then(check).expect(state.seen.verdict == Refused(ACTION_CASES[i].rule) and invariant)
-      .then(restore)))
+  run eachActionEditTest = {
+    val cases: List[{ edit: Edit, rule: Rule }] = [
+      { edit: RequireInput(Address), rule: ActionInputs },
+      { edit: RequireInput(KeyId), rule: ActionInputs },
+      { edit: RequireInput(SecretKey), rule: ActionInputs },
+      { edit: ReadInput({ command: Build, input: Address }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Build, input: KeyId }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Build, input: SecretKey }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Build, input: Foreign }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Mask, input: KeyId }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Mask, input: SecretKey }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Mask, input: Foreign }), rule: ActionCredentials },
+      { edit: ReadInput({ command: Fetch, input: Foreign }), rule: ActionCredentials },
+      { edit: ForgetInput(Address), rule: ActionCredentials },
+      { edit: ForgetInput(KeyId), rule: ActionCredentials },
+      { edit: ForgetInput(SecretKey), rule: ActionCredentials },
+      { edit: MaskLast, rule: ActionCredentials },
+      { edit: DropStep(Mask), rule: ActionCredentials },
+      { edit: ShowForm(Url), rule: ActionMask },
+      { edit: ShowForm(Authority), rule: ActionMask },
+      { edit: ShowForm(Host), rule: ActionMask },
+      { edit: ShowForm(LowerCase), rule: ActionMask },
+      { edit: DropStep(Build), rule: ActionSteps },
+      { edit: DropStep(Fetch), rule: ActionSteps },
+      { edit: AddCondition(Build), rule: ActionSteps },
+      { edit: AddCondition(Mask), rule: ActionSteps },
+      { edit: AddCondition(Fetch), rule: ActionSteps },
+      { edit: ExportAddress, rule: ActionUnsafe },
+      { edit: IgnoreFailure(Build), rule: ActionUnsafe },
+      { edit: IgnoreFailure(Mask), rule: ActionUnsafe },
+      { edit: IgnoreFailure(Fetch), rule: ActionUnsafe },
+    ]
+    init.then(cases.length().reps(i =>
+      change(cases[i].edit)
+        .then(check).expect(state.seen.verdict == Refused(cases[i].rule) and invariant)
+        .then(restore)))
+  }
 
   // fraktor-added: each edit of a job alone is refused for its own rule and with the name of the job.
-  run eachJobEditTest = init.then(JOB_CASES.length().reps(i =>
-    change(JOB_CASES[i].edit)
-      .then(check).expect(state.seen.verdict == Refused(JOB_CASES[i].rule) and invariant)
-      .then(restore)))
+  run eachJobEditTest = {
+    val cases: List[{ edit: Edit, rule: Rule }] = [
+      { edit: DropFetch(CheckTestsWorkspace), rule: TestBeforeFetch(CheckTestsWorkspace) },
+      { edit: DropFetch(MergeGroupTests), rule: TestBeforeFetch(MergeGroupTests) },
+      { edit: DropFetch(ItfMbt), rule: TestBeforeFetch(ItfMbt) },
+      { edit: DropFetch(KernelNoStd), rule: TestBeforeFetch(KernelNoStd) },
+      { edit: FetchLast(CheckTestsWorkspace), rule: TestBeforeFetch(CheckTestsWorkspace) },
+      { edit: FetchLast(MergeGroupTests), rule: TestBeforeFetch(MergeGroupTests) },
+      { edit: FetchLast(ItfMbt), rule: TestBeforeFetch(ItfMbt) },
+      { edit: FetchLast(KernelNoStd), rule: TestBeforeFetch(KernelNoStd) },
+      { edit: TestFirst(CheckTestsWorkspace), rule: TestBeforeFetch(CheckTestsWorkspace) },
+      { edit: TestFirst(MergeGroupTests), rule: TestBeforeFetch(MergeGroupTests) },
+      { edit: TestFirst(ItfMbt), rule: TestBeforeFetch(ItfMbt) },
+      { edit: TestFirst(KernelNoStd), rule: TestBeforeFetch(KernelNoStd) },
+      { edit: ChangeCall(CheckTestsWorkspace), rule: FetchChanged(CheckTestsWorkspace) },
+      { edit: ChangeCall(MergeGroupTests), rule: FetchChanged(MergeGroupTests) },
+      { edit: ChangeCall(ItfMbt), rule: FetchChanged(ItfMbt) },
+      { edit: ChangeCall(KernelNoStd), rule: FetchChanged(KernelNoStd) },
+      { edit: RenameRead(CheckTestsWorkspace), rule: NoTraceRead(CheckTestsWorkspace) },
+      { edit: RenameRead(MergeGroupTests), rule: NoTraceRead(MergeGroupTests) },
+      { edit: RenameRead(ItfMbt), rule: NoTraceRead(ItfMbt) },
+      { edit: RenameRead(KernelNoStd), rule: NoTraceRead(KernelNoStd) },
+    ]
+    init.then(cases.length().reps(i =>
+      change(cases[i].edit)
+        .then(check).expect(state.seen.verdict == Refused(cases[i].rule) and invariant)
+        .then(restore)))
+  }
 
   // fraktor-added: each edit of the wiring alone is refused for its own rule.
-  run eachWiringEditTest = init.then(WIRING_CASES.length().reps(i =>
-    change(WIRING_CASES[i].edit)
-      .then(check).expect(state.seen.verdict == Refused(WIRING_CASES[i].rule) and invariant)
-      .then(restore)))
+  run eachWiringEditTest = {
+    val cases: List[{ edit: Edit, rule: Rule }] = [
+      { edit: NameWriteKey(Called), rule: WriteKeyNamed },
+      { edit: NameWriteKey(Caller), rule: WriteKeyNamed },
+      { edit: CallInVerify, rule: BucketUsedElsewhere },
+      { edit: ReadBesideCall, rule: BucketUsedElsewhere },
+      { edit: RequireSecret(Address), rule: SecretRequired },
+      { edit: RequireSecret(KeyId), rule: SecretRequired },
+      { edit: RequireSecret(SecretKey), rule: SecretRequired },
+      { edit: WithholdSecret(Address), rule: SecretNotPassed },
+      { edit: WithholdSecret(KeyId), rule: SecretNotPassed },
+      { edit: WithholdSecret(SecretKey), rule: SecretNotPassed },
+    ]
+    init.then(cases.length().reps(i =>
+      change(cases[i].edit)
+        .then(check).expect(state.seen.verdict == Refused(cases[i].rule) and invariant)
+        .then(restore)))
+  }
 
   // fraktor-added: with several broken rules the command names the first one: the action comes before the
   // jobs, and the jobs come before the wiring. The restored files are accepted, and a build with a key is
@@ -506,17 +651,17 @@ module itf_cache_fetch_policy_boundary {
   // fraktor-added: the first negative control gives the fetch its secrets before the address is hidden.
   run mutantAcceptLateMaskTest = init
     .then(change(MaskLast)).then(mutantAcceptLateMask)
-    .expect(not(secretsStayHidden(state.seen.files.steps)) and not(invariant))
+    .expect(not(secretsStayHidden(state.seen.files)) and not(invariant))
 
   // fraktor-added: the second negative control gives a key to the build, or names a write key.
   run mutantAcceptLeakedKeyTest = init
     .then(change(ReadInput({ command: Build, input: KeyId }))).then(mutantAcceptLeakedKey)
-    .expect(not(secretsStayHidden(state.seen.files.steps)) and not(invariant))
+    .expect(not(secretsStayHidden(state.seen.files)) and not(invariant))
     .then(restore).then(change(NameWriteKey(Called))).then(mutantAcceptLeakedKey)
-    .expect(secretsStayHidden(state.seen.files.steps) and not(invariant))
+    .expect(secretsStayHidden(state.seen.files) and not(invariant))
 
   // fraktor-added: the third negative control reads traces that no step has fetched.
   run mutantAcceptLateFetchTest = init
     .then(change(FetchLast(KernelNoStd))).then(mutantAcceptLateFetch)
-    .expect(not(testsFollowFetch(state.seen.files.jobs.get(KernelNoStd))) and not(invariant))
+    .expect(not(testsFollowFetch(state.seen.files.jobs.kernelNoStd)) and not(invariant))
 }

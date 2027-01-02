@@ -1196,12 +1196,12 @@ mod itf_cache_fetch {
     // The run, the number of its states, and the number of its verdicts.
     const RUNS: [(&str, usize, usize); 7] = [
       ("reviewedFilesTest", 2, 1),
-      ("eachActionEditTest", 70, 23),
-      ("eachJobEditTest", 55, 18),
+      ("eachActionEditTest", 88, 29),
+      ("eachJobEditTest", 61, 20),
       ("eachWiringEditTest", 31, 10),
       (FIRST_BROKEN, 11, 5),
       ("returnedKeyTest", 5, 2),
-      ("init", 68, 20),
+      ("init", 68, 18),
     ];
     thread::scope(|scope| {
       for (name, states, verdicts) in RUNS {
