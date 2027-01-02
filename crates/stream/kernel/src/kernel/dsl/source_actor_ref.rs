@@ -18,7 +18,7 @@
 
 use core::any::Any;
 
-use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
+use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message, UserValue};
 use fraktor_stream_domain::graph_ops::PortName;
 
 use super::{source_stage_graph::SourceStageGraph, Source};
@@ -80,8 +80,17 @@ impl<Out: Any + Clone + Send + Sync> Source<Out> {
     completion_matcher: CompletionMatcher,
     failure_matcher: FailureMatcher,
   ) -> Source<Out, ActorRef> {
-    let stage =
-      ActorRefBackpressureSource::<Out>::acking(ack_to, ack_message.into(), completion_matcher, failure_matcher);
+    // The conversion of the acknowledgement may run code of the user, whose panic unwinds through the others.
+    let ack_to = UserValue::new(ack_to);
+    let completion_matcher = UserValue::new(completion_matcher);
+    let failure_matcher = UserValue::new(failure_matcher);
+    let ack_message = ack_message.into();
+    let stage = ActorRefBackpressureSource::<Out>::acking(
+      ack_to.into_inner(),
+      ack_message,
+      completion_matcher.into_inner(),
+      failure_matcher.into_inner(),
+    );
     Self::of_actor("actorRefWithBackpressureSource", stage)
   }
 
