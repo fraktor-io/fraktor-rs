@@ -11,6 +11,7 @@ pub(crate) mod drop_isolated_unwind;
 pub(crate) mod exception_type_name;
 pub(crate) mod function_complexity;
 pub(crate) mod generic_exception_usage;
+mod guarded_names;
 mod hand_over_order;
 mod inline_qualified_path;
 pub(crate) mod internal_pub_fn;

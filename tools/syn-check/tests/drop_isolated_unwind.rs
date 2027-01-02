@@ -309,3 +309,73 @@ fn a_closure_that_runs_in_the_argument_of_a_guard_has_no_guard_yet() {
     assert_eq!(run(&held), NOTHING, "{held}");
   }
 }
+
+/// The `Clone` of a container runs the `Clone` of each value in it.
+#[test]
+fn the_clone_of_a_container_of_user_values_counts() {
+  let run = |ty: &str, clone: &str| {
+    let signature = format!("fn run<T: Clone, N: Copy>(value: {ty}, f: impl FnOnce())");
+    let before = named(&format!("{signature} {{ value.{clone}(); f(); }}"));
+    let after = named(&format!("{signature} {{ let f = UserValue::new(f); value.{clone}(); }}"));
+    assert_eq!(after, NOTHING, "{ty}");
+    before
+  };
+  for ty in [
+    "&Option<T>",
+    "&Result<u64, T>",
+    "&Box<T>",
+    "&Vec<T>",
+    "&BTreeMap<u64, Vec<T>>",
+    "&(u64, T)",
+    "&[T; 2]",
+    "&Box<[T]>",
+    "&Option<Option<T>>",
+    "&DropOneByOne<Option<T>>",
+  ] {
+    assert_eq!(run(ty, "clone"), ["f .clone()"], "{ty}");
+  }
+  // A handle counts its owners, a reference is copied, and the others hold no `T`.
+  for ty in [
+    "&Arc<T>",
+    "&Option<Arc<T>>",
+    "&Rc<T>",
+    "&ActorRef<T>",
+    "&Option<ActorRef<T>>",
+    "&PhantomData<T>",
+    "&Option<Weak<T>>",
+    "&Option<&T>",
+    "&Option<fn(T)>",
+    "&Option<Message>",
+    "&Option<N>",
+    "&Vec<u64>",
+    "&Source<T, u64>",
+  ] {
+    assert_eq!(run(ty, "clone"), NOTHING, "{ty}");
+  }
+  // `.cloned()` clones what the reference points to.
+  assert_eq!(run("Option<&T>", "cloned"), ["f .cloned()"]);
+  assert_eq!(run("Option<&Arc<T>>", "cloned"), NOTHING);
+}
+
+/// An owned container is itself held while its `Clone` runs.
+#[test]
+fn a_container_that_is_cloned_without_a_guard_is_rejected() {
+  let run = |guard: &str| named(&format!("fn run<T: Clone>(value: Option<T>) {{ {guard} push(value.clone()); }}"));
+  assert_eq!(run(""), ["value .clone()"]);
+  assert_eq!(run("let value = UserValue::new(value);"), NOTHING);
+}
+
+/// A conversion bound says nothing about the `Clone` of the type.
+#[test]
+fn the_clone_of_a_parameter_with_a_conversion_bound_counts() {
+  let run = |bound: &str, guard: &str| {
+    named(&format!("fn run<T: Clone + {bound}>(value: &T, f: impl FnOnce()) {{ {guard} value.clone(); }}"))
+  };
+  for bound in ["AsRef<str>", "Into<String>", "TryInto<u64>"] {
+    assert_eq!(run(bound, ""), ["f .clone()"], "{bound}");
+    assert_eq!(run(bound, "let f = UserValue::new(f);"), NOTHING, "{bound}");
+  }
+  assert_eq!(run("Into<u64> + Copy", ""), NOTHING);
+  let in_the_clause = "fn run<T>(value: &Option<T>, f: impl FnOnce()) where T: Clone + AsRef<str> { value.clone(); }";
+  assert_eq!(named(in_the_clause), ["f .clone()"]);
+}

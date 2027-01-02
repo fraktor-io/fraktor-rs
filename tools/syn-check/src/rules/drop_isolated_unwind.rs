@@ -2,7 +2,7 @@
 //! `drop-isolated-unwind`: a function guards the user values it takes before it clones one, throws a panic again, or
 //! hands a closure to a sender that does. The reasons, the tables and the limits are in `notes/drop-isolated-unwind.md`.
 use syn::{
-  Expr, ExprAsync, ExprCall, ExprClosure, ExprMethodCall, FnArg, Ident, Item, Macro, Pat, Type,
+  Expr, ExprAsync, ExprCall, ExprClosure, ExprMethodCall, Ident, Item, Macro, Pat, Type,
   visit::{self, Visit},
 };
 
@@ -14,7 +14,8 @@ use crate::{
   rule::Rule,
   rules::{
     body_uses::{ASSERTIONS, Body, macro_arguments},
-    drop_isolated_field, out_of_guard,
+    drop_isolated_field::{self, COLLECTIONS, GUARDS, TypeParams, held_types, is_one_of},
+    out_of_guard,
     user_params::{Function, param_name},
   },
   sink::Sink,
@@ -25,6 +26,10 @@ pub(crate) const ID: &str = "drop-isolated-unwind";
 
 /// Methods that run the `Clone` of a parameter that is a value of the user.
 const CLONES: [&str; 2] = ["clone", "cloned"];
+
+/// Types whose `Clone` runs that of the values in them, besides `COLLECTIONS` and `GUARDS`. The `Clone` of an `Arc`, an
+/// `ActorRef` and the like only counts a handle.
+const CONTAINERS: [&str; 3] = ["Box", "Option", "Result"];
 
 /// The method of a registered cast, such as `MessageCast::copy`, that runs the `Clone` of a message.
 const CAST_CLONE: &str = "copy";
@@ -89,22 +94,33 @@ fn check_lets(function: &Function<'_>, sink: &mut Sink) {
   }
 }
 
-/// The parameters, by value or by reference, whose written type is a type parameter. Their `Clone` is of the user, and
-/// that of a `Message` only counts a handle.
-fn cloneable_params(function: &Function<'_>) -> Vec<String> {
-  let scope = function.scope();
-  let is_param = |ty: &Type| {
-    let ty = if let Type::Reference(reference) = ty { &*reference.elem } else { ty };
-    matches!(ty, Type::Path(ty) if ty.path.get_ident().is_some_and(|name| scope.contains(name)))
-  };
-  let names = function.sig.inputs.iter().filter_map(|input| match input {
-    | FnArg::Typed(param) if is_param(&param.ty) => match &*param.pat {
-      | Pat::Ident(pat) => Some(pat.ident.to_string()),
-      | _ => None,
+/// Each method of `CLONES` with each parameter, by value or by reference, on which it runs the `Clone` of the user. That
+/// of a `Message` only counts a handle.
+fn cloneable_params(function: &Function<'_>) -> Vec<(&'static str, String)> {
+  let scope = function.cloneable();
+  let mut params = Vec::new();
+  for param in function.typed_params() {
+    let Pat::Ident(pat) = &*param.pat else { continue };
+    let ty = if let Type::Reference(reference) = &*param.ty { &*reference.elem } else { &*param.ty };
+    let runs = CLONES.into_iter().filter(|method| clones_user_value(ty, &scope, *method == "cloned"));
+    params.extend(runs.map(|method| (method, pat.ident.to_string())));
+  }
+  params
+}
+
+/// Whether the `Clone` of a `ty` runs that of a type parameter in `scope`: `ty` is one, or a container that holds one.
+/// `.clone()` copies a reference in a container, and `.cloned()` clones what is behind it.
+fn clones_user_value(ty: &Type, scope: &TypeParams<'_>, follows_references: bool) -> bool {
+  let is_container = match ty {
+    | Type::Path(path) if path.path.get_ident().is_some_and(|name| scope.contains(name)) => return true,
+    | Type::Path(_) => is_one_of(ty, &CONTAINERS) || is_one_of(ty, &COLLECTIONS) || is_one_of(ty, &GUARDS),
+    | Type::Reference(reference) => {
+      return follows_references && clones_user_value(&reference.elem, scope, follows_references);
     },
-    | _ => None,
-  });
-  names.collect()
+    | Type::Tuple(_) | Type::Array(_) | Type::Slice(_) | Type::Paren(_) => true,
+    | _ => false,
+  };
+  is_container && held_types(ty).into_iter().any(|held| clones_user_value(held, scope, follows_references))
 }
 
 /// An operation that can start an unwind, or go on with one.
@@ -121,7 +137,8 @@ struct Unwind {
 /// Collects the operations of one body from top to bottom.
 #[derive(Default)]
 struct Unwinds {
-  cloneable: Vec<String>,
+  /// What `cloneable_params` gives.
+  cloneable: Vec<(&'static str, String)>,
   found: Vec<Unwind>,
   /// The macros of `ASSERTIONS`.
   asserts: Vec<Unwind>,
@@ -155,8 +172,8 @@ impl<'ast> Visit<'ast> for Unwinds {
 
   fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {
     let is_any = |names: &[&str]| names.iter().any(|name| call.method == name);
-    let is_user_clone = is_any(&CLONES)
-      && plain_name(&call.receiver).is_some_and(|name| self.cloneable.iter().any(|param| name == param));
+    let is_user_clone = plain_name(&call.receiver)
+      .is_some_and(|name| self.cloneable.iter().any(|(method, param)| call.method == method && name == param));
     if is_user_clone || is_any(&SENDERS) || call.method == CAST_CLONE && !call.args.is_empty() {
       self.add(format!(".{}()", call.method), ast::end(call), None);
     }

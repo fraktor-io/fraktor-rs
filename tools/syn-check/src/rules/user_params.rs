@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The functions of a file and the parameters that own a value of the user, for the drop isolation rules.
 use syn::{
-  Block, File, FnArg, GenericParam, Generics, Ident, ImplItem, ItemFn, ItemImpl, ItemTrait, Pat, PatType, Signature,
-  Token, TraitItem, Type, TypeParamBound, WherePredicate,
+  Block, File, FnArg, GenericParam, Generics, Ident, ImplItem, ItemFn, ItemImpl, ItemTrait, Pat, PatType, Receiver,
+  Signature, Token, TraitItem, Type, TypeParamBound, WherePredicate,
   punctuated::Punctuated,
   visit::{self, Visit},
 };
@@ -23,6 +23,8 @@ const PLAIN_BOUNDS: [&str; 4] = ["Copy", "Into", "AsRef", "TryInto"];
 pub(super) struct Function<'a> {
   /// The generics of the function and of the block around it.
   generics: Vec<&'a Generics>,
+  /// What `Self` is in an `impl`.
+  pub(super) self_ty: Option<&'a Type>,
   pub(super) sig: &'a Signature,
   pub(super) block: &'a Block,
 }
@@ -46,6 +48,20 @@ impl<'a> Function<'a> {
   /// The type parameters in scope that may stand for a value of the user.
   pub(super) fn scope(&self) -> TypeParams<'a> {
     TypeParams::of(self.generics.iter().copied()).without(|name| self.is_bounded(name, &PLAIN_BOUNDS))
+  }
+
+  /// The type parameters in scope whose `Clone` may run code of the user. A conversion bound says nothing about it.
+  pub(super) fn cloneable(&self) -> TypeParams<'a> {
+    TypeParams::of(self.generics.iter().copied()).without(|name| self.is_bounded(name, &["Copy"]))
+  }
+
+  /// The `self` that the function takes by value, also in a pointer such as `Box<Self>`.
+  pub(super) fn owned_receiver(&self) -> Option<&'a Receiver> {
+    let is_reference = |ty: &Type| matches!(ty, Type::Reference(_));
+    self.sig.receiver().filter(|receiver| {
+      let is_pinned = is_one_of(&receiver.ty, &["Pin"]) && held_types(&receiver.ty).into_iter().any(is_reference);
+      !is_reference(&receiver.ty) && !is_pinned
+    })
   }
 
   /// The parameters whose written type owns a user value outside a guard.
@@ -128,7 +144,7 @@ struct Functions<F> {
 
 impl<'ast, F: FnMut(&Function<'ast>)> Visit<'ast> for Functions<F> {
   fn visit_item_fn(&mut self, item: &'ast ItemFn) {
-    (self.check)(&Function { generics: vec![&item.sig.generics], sig: &item.sig, block: &item.block });
+    (self.check)(&Function { generics: vec![&item.sig.generics], self_ty: None, sig: &item.sig, block: &item.block });
     visit::visit_item_fn(self, item);
   }
 
@@ -136,7 +152,8 @@ impl<'ast, F: FnMut(&Function<'ast>)> Visit<'ast> for Functions<F> {
     for function in &item.items {
       if let ImplItem::Fn(function) = function {
         let generics = vec![&item.generics, &function.sig.generics];
-        (self.check)(&Function { generics, sig: &function.sig, block: &function.block });
+        let self_ty = Some(&*item.self_ty);
+        (self.check)(&Function { generics, self_ty, sig: &function.sig, block: &function.block });
       }
     }
     visit::visit_item_impl(self, item);
@@ -147,7 +164,8 @@ impl<'ast, F: FnMut(&Function<'ast>)> Visit<'ast> for Functions<F> {
       if let TraitItem::Fn(function) = function
         && let Some(block) = &function.default
       {
-        (self.check)(&Function { generics: vec![&item.generics, &function.sig.generics], sig: &function.sig, block });
+        let generics = vec![&item.generics, &function.sig.generics];
+        (self.check)(&Function { generics, self_ty: None, sig: &function.sig, block });
       }
     }
     visit::visit_item_trait(self, item);
