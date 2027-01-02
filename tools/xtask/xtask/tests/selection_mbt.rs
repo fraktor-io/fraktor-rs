@@ -48,6 +48,11 @@ const PRODUCT_SPEC: &str = "crates/fraktor-actor-kernel/specs/boundary/fixture_b
 const PRODUCT_BUILD_SCRIPT: &str = "crates/fraktor-actor-kernel/build.rs";
 const DOCS_FILE: &str = "docs/guide.md";
 
+/// The directory of the workspace, from which the shared replayer takes the repository root.
+fn tools_xtask() -> &'static Path {
+  Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the package lies in the workspace tools/xtask")
+}
+
 fn cli() -> &'static Path {
   static CLI: OnceLock<PathBuf> = OnceLock::new();
   CLI.get_or_init(|| {
@@ -910,9 +915,7 @@ fn replay_halves(mode: ReplayMode, mutant: Mutant) -> (Result<(), String>, Vec<V
   let result = match mode {
     | ReplayMode::Cache => {
       let entry = format!("{HALVES_MAIN}/everyCaptureTest");
-      replay_cached_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry, |action, arguments| {
-        driver.apply_json_step(action, arguments)
-      })
+      replay_cached_entry(tools_xtask(), &entry, |action, arguments| driver.apply_json_step(action, arguments))
     },
     | ReplayMode::Live => run_test(driver, Config {
       test_name:  format!("{HALVES_MAIN} everyCaptureTest"),
@@ -935,9 +938,7 @@ fn replay(mutant: Mutant) -> (Result<(), String>, Vec<Verdicts>) {
   let mut driver = Replay { mutant, log: Rc::clone(&log) };
   let result = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
-      replay_cached_entry(Path::new(env!("CARGO_MANIFEST_DIR")), "selection/verdictsTest", |tag, obj| {
-        driver.apply_json_step(tag, obj)
-      })
+      replay_cached_entry(tools_xtask(), "selection/verdictsTest", |tag, obj| driver.apply_json_step(tag, obj))
     },
     | ReplayMode::Live => run_test(driver, Config {
       test_name:  "selection verdictsTest".into(),
