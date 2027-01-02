@@ -6,6 +6,8 @@ The two-lane witnesses for `ordered` and `fanout` generalize to any machine word
 
 namespace ArteryCodecStages
 open Aeneas Aeneas.Std Result
+open fraktor_remote_domain.artery_codec_stage.encode_failure
+open fraktor_remote_domain.artery_codec_stage.encode_failure_action
 open fraktor_remote_domain.artery_codec_stage.inbound_lane_partition
 open fraktor_remote_domain.artery_codec_stage.lane_duplication_plan
 open fraktor_remote_domain.artery_codec_stage.recipient_retry
@@ -118,5 +120,18 @@ theorem banned_recipients_stay_bounded (count : Std.Usize) (h : count.val ≤ 10
   unfold forgets_banned_recipients
   simp only [WP.spec_ok, BANNED_RECIPIENT_CAPACITY, decide_eq_true_eq]
   split <;> scalar_tac
+
+/-- `encoded` of `crates/remote/kernel/specs/interface/artery_encode_failure_contract.qnt`. The stage fails for a
+system message, whatever refused it, and for nothing else (Codecs.scala:179-184). -/
+theorem only_a_system_message_fails_the_stage (system overflow : Bool) :
+    on_encode_failure system overflow ⦃ action => action = .FailStage ↔ system = true ⦄ := by
+  cases system <;> cases overflow <;> simp [on_encode_failure]
+
+/-- `onlyOversizedMessagesAreDropped` of the same contract. A message is published as dropped exactly when it
+overflowed the buffer and is no system message (Codecs.scala:185-206). -/
+theorem only_an_oversized_ordinary_message_is_dropped (system overflow : Bool) :
+    on_encode_failure system overflow ⦃ action =>
+      action = .DropOversized ↔ (system = false ∧ overflow = true) ⦄ := by
+  cases system <;> cases overflow <;> simp [on_encode_failure]
 
 end ArteryCodecStages

@@ -18,14 +18,14 @@ mod support {
   mod serializing_system;
   #[expect(dead_code, reason = "other tests share this module and use the rest of it")]
   mod stage_pipe;
-  pub(super) use scripted_failure::FailureKind;
+  pub(super) use scripted_failure::{FailureKind, ScriptedFailure};
 }
 
-use std::{env, process::Command};
+use std::{env, panic::panic_any, process::Command, sync::atomic::AtomicUsize};
 
 use support::{
   codec_failures::{CodecHost, FailingCall, Logged, Script, Sent, Way},
-  FailureKind,
+  FailureKind, ScriptedFailure,
 };
 
 const IN_CHILD: &str = "FRAKTOR_ARTERY_CODEC_FAILURE_CHILD";
@@ -231,6 +231,52 @@ fn a_panic_behind_a_full_frame_is_an_oversized_message() {
   assert!(logged[0].text.starts_with("Failed to serialize oversized message ["), "{logged:?}");
   assert_eq!(logged[0].kind, None, "{logged:?}");
   assert_eq!(host.send("after"), Sent::Arrived("after".to_owned()));
+}
+
+/// Sends a message that fails as `script` says, and returns the one error in the log.
+fn logged_of_a_lost_message(host: &mut CodecHost, script: Script) -> Logged {
+  host.serializer.fail_next(script);
+  assert_eq!(host.send("lost"), Sent::Lost, "{script:?}");
+  let mut logged = host.take_logged();
+  assert_eq!(logged.len(), 1, "{script:?}: {logged:?}");
+  host.assert_returned();
+  assert_eq!(host.send("after"), Sent::Arrived("after".to_owned()), "{script:?}");
+  logged.remove(0)
+}
+
+/// `Codecs.scala:185-206` takes the `BufferOverflowException` of any of the three calls for an oversized message, and
+/// `Codecs.scala:179-184` looks at the system message first.
+#[test]
+fn an_overflow_of_the_serializer_is_an_oversized_message() {
+  in_a_child_process("an_overflow_of_the_serializer_is_an_oversized_message", || {
+    for script in SENDING.into_iter().flat_map(|call| WAYS.map(|way| failing(call, way, true))) {
+      let mut host = CodecHost::new();
+      host.serializer.judge_with(|_| true);
+      let logged = logged_of_a_lost_message(&mut host, script);
+      assert!(logged.text.starts_with("Failed to serialize oversized message ["), "{script:?}: {logged:?}");
+      assert_eq!(logged.kind, None, "{script:?}: {logged:?}");
+      host.serializer.fail_next(script);
+      assert_eq!(host.send_system("lost"), Sent::StageFailed(Some(script.kind)), "{script:?}");
+    }
+  });
+}
+
+/// The serializer also says which of its errors are overflows. When that panics, the error stays an ordinary one.
+#[test]
+fn a_panic_of_the_overflow_check_costs_one_message() {
+  in_a_child_process("a_panic_of_the_overflow_check_costs_one_message", || {
+    for script in SENDING.into_iter().flat_map(|call| WAYS.map(|way| failing(call, way, true))) {
+      let mut host = CodecHost::new();
+      host.serializer.judge_with(|failure| {
+        let (kind, text) = (failure.kind, "the check failed");
+        let texts = AtomicUsize::new(0);
+        panic_any(ScriptedFailure { kind, text, text_panics: true, gives_text_once: false, texts, drop_panics: true })
+      });
+      let logged = logged_of_a_lost_message(&mut host, script);
+      assert!(logged.text.starts_with("Failed to serialize message ["), "{script:?}: {logged:?}");
+      assert_eq!(logged.kind, Some(script.kind), "{script:?}: {logged:?}");
+    }
+  });
 }
 
 /// Negative control: two failures with one text differ in their kind, so a check of the text alone would pass both.

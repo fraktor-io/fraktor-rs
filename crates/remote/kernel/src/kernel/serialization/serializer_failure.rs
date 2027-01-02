@@ -36,6 +36,16 @@ impl<E> SerializerFailure<E> {
   }
 }
 
+impl<E: 'static> SerializerFailure<E> {
+  /// The error of the serializer, whether it returned it or panicked with it.
+  pub(crate) fn error(&self) -> Option<&E> {
+    match self {
+      | Self::Returned(error) => error.as_ref(),
+      | Self::Raised(payload) => payload.as_ref().and_then(|payload| payload.downcast_ref()),
+    }
+  }
+}
+
 impl<E: Error + Send + Sync + 'static> SerializerFailure<E> {
   /// The value itself, with its type, which tells one failure from another (`SerializationErrorSpec.scala:57`).
   ///

@@ -1448,6 +1448,7 @@ pub const fn fraktor_remote_domain::allow_list::ParseVerdict::of(class: Manifest
 pub const fn fraktor_remote_domain::artery_codec_stage::duplication_count(lanes: usize, is_handshake_req: bool, is_flush: bool) -> usize	remote-artery-codec-routing
 pub const fn fraktor_remote_domain::artery_codec_stage::forgets_banned_recipients(banned: usize) -> bool	remote-artery-recipient-retry
 pub const fn fraktor_remote_domain::artery_codec_stage::on_decoded_recipient(unresolved: bool, banned: bool) -> RecipientRetryAction	remote-artery-recipient-retry
+pub const fn fraktor_remote_domain::artery_codec_stage::on_encode_failure(is_system_message: bool, is_overflow: bool) -> EncodeFailureAction	remote-artery-encode-failure
 pub const fn fraktor_remote_domain::artery_codec_stage::on_retried_recipient(unresolved: bool, attempts_left: u32) -> RecipientRetryAction	remote-artery-recipient-retry
 pub const fn fraktor_remote_domain::artery_codec_stage::partition_inbound_lane(lanes: usize, recipient_hash: u64, origin_uid: u64) -> usize	remote-artery-codec-routing
 pub const fn fraktor_remote_domain::artery_control_stage::delivery_expired(pending: bool, elapsed: i64, limit: i64) -> bool	remote-artery-control-stages
@@ -3494,6 +3495,7 @@ pub enum fraktor_remote_adaptor_tokio::TokioTransportKind	remote-adaptor-tokio-t
 pub enum fraktor_remote_domain::ResolvedReference	data-value
 pub enum fraktor_remote_domain::allow_list::ManifestClass	remote-allow-list
 pub enum fraktor_remote_domain::allow_list::ParseVerdict	remote-allow-list
+pub enum fraktor_remote_domain::artery_codec_stage::EncodeFailureAction	remote-artery-encode-failure
 pub enum fraktor_remote_domain::artery_codec_stage::RecipientRetryAction	remote-artery-recipient-retry
 pub enum fraktor_remote_domain::artery_control_stage::InboundControlAction	remote-artery-control-stages
 pub enum fraktor_remote_domain::artery_control_stage::IncarnationStep	remote-artery-control-stages
@@ -7863,6 +7865,7 @@ pub fn fraktor_remote_port::RemoteFlightRecorderPort::transport_error(&self, rem
 pub fn fraktor_remote_port::RemoteFlightRecorderPort::transport_lifecycle(&self, event: &str, detail: &str)	remote-adaptor-std-tcp
 pub fn fraktor_remote_port::RemoteSerializerPort::deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<M, Self::Error>	remote-inbound-deserialization
 pub fn fraktor_remote_port::RemoteSerializerPort::identifier(&self, message: &M) -> Result<u32, Self::Error>	remote-message-serializer
+pub fn fraktor_remote_port::RemoteSerializerPort::is_overflow(&self, _error: &Self::Error) -> bool	remote-artery-encode-failure
 pub fn fraktor_remote_port::RemoteSerializerPort::manifest<'a>(&'a self, message: &'a M) -> Result<Cow<'a, str>, Self::Error>	remote-message-serializer
 pub fn fraktor_remote_port::RemoteSerializerPort::serialize(&self, message: &M, write: &mut dyn FnMut(&[u8])) -> Result<(), Self::Error>	remote-connection-serialize
 pub fn fraktor_remote_port::RemoteTimerPort::cancel(&mut self, key: TimerKey)	remote-handshake-runtime
@@ -11982,6 +11985,9 @@ pub fraktor_remote_domain::allow_list::ParseVerdict::NoParser	remote-allow-list
 pub fraktor_remote_domain::allow_list::ParseVerdict::NotAllowed	remote-allow-list
 pub fraktor_remote_domain::allow_list::ParseVerdict::Parses	remote-allow-list
 pub fraktor_remote_domain::allow_list::ParseVerdict::UnknownClass	remote-allow-list
+pub fraktor_remote_domain::artery_codec_stage::EncodeFailureAction::DropOversized	remote-artery-encode-failure
+pub fraktor_remote_domain::artery_codec_stage::EncodeFailureAction::FailStage	remote-artery-encode-failure
+pub fraktor_remote_domain::artery_codec_stage::EncodeFailureAction::LogAndContinue	remote-artery-encode-failure
 pub fraktor_remote_domain::artery_codec_stage::RecipientRetryAction::Ban	remote-artery-recipient-retry
 pub fraktor_remote_domain::artery_codec_stage::RecipientRetryAction::Forward	remote-artery-recipient-retry
 pub fraktor_remote_domain::artery_codec_stage::RecipientRetryAction::Wait { attempts_left: u32 }	remote-artery-recipient-retry

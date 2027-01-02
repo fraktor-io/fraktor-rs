@@ -163,6 +163,10 @@ impl RemoteSerializerPort<Message> for MessageSerializer {
     })
   }
 
+  fn is_overflow(&self, error: &SerializationError) -> bool {
+    error.kind() == SerializationErrorKind::BufferOverflow
+  }
+
   fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<Message, SerializationError> {
     self.read(SerializerId::new(serializer as i32), manifest, bytes)
   }

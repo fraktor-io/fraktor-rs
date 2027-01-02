@@ -28,7 +28,11 @@ use super::{encode_failure_log::EncodeFailureLog, send_log::SendLog};
 use alloc::boxed::Box;
 use core::{any::Any, error::Error};
 use fraktor_actor_kernel::kernel::{actor::actor_system::WeakActorSystem, message::Message, sync::Arc};
-use fraktor_remote_domain::{envelope_header::FixedHeader, framing::FrameLength};
+use fraktor_remote_domain::{
+  artery_codec_stage::{on_encode_failure, EncodeFailureAction},
+  envelope_header::FixedHeader,
+  framing::FrameLength,
+};
 use fraktor_remote_port::RemoteSerializerPort;
 
 use crate::kernel::{
@@ -151,10 +155,11 @@ where
       });
       let Err(failure) = encoded else { return forward(cx, Some(frame)) };
       drop(frame);
-      match failure {
-        | failure if system => return Err(failures.system(msg, failure.into_error())),
-        | EncodeFailure::Oversized => failures.oversized(lease.into_envelope(), encoder.limit),
-        | failure => failures.user(msg, failure.into_error()),
+      let is_overflow = failure.is_overflow(|error| serializer.is_overflow(error));
+      match on_encode_failure(system, is_overflow) {
+        | EncodeFailureAction::FailStage => return Err(failures.system(msg, failure.into_error())),
+        | EncodeFailureAction::DropOversized => failures.oversized(lease.into_envelope(), encoder.limit),
+        | EncodeFailureAction::LogAndContinue => failures.user(msg, failure.into_error()),
       }
       forward::<PooledFrame>(cx, None)
     });

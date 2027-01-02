@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "artery_encode_failure_contract/init": {
+      "spec": "crates/remote/kernel/specs/interface/artery_encode_failure_contract.qnt",
+      "trace": "itf-cache/traces/artery_encode_failure_contract/init.itf.json",
+      "kind": "run",
+      "main": "artery_encode_failure_contract",
+      "init": "init",
+      "step": "step",
+      "seed": "0x446",
+      "max_samples": 16,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "70db3bbf188330b19ce0bb370d95a60c6cbae8817675a480f00286a99fdd24aa",
+      "itf_json_hash": "941dfc5abeed102d3a89149e6210a264365cdb5dafa7a275b50bf1cc40fb41be"
+    }
+  }
+}

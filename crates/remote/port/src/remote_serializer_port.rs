@@ -48,6 +48,15 @@ pub trait RemoteSerializerPort<M> {
   /// discarded and the message is not sent (`Codecs.scala:157,175-209`).
   fn serialize(&self, message: &M, write: &mut dyn FnMut(&[u8])) -> Result<(), Self::Error>;
 
+  /// Whether `error` says that a message did not fit the buffer of the serializer.
+  ///
+  /// The message then counts as oversized, as one whose bytes exceed the frame. Pekko recognizes the
+  /// `BufferOverflowException` that such a serializer throws (`Codecs.scala:185`). A serializer without
+  /// a buffer of its own never reports one.
+  fn is_overflow(&self, _error: &Self::Error) -> bool {
+    false
+  }
+
   /// Rebuilds a message from its serializer, manifest, and bytes.
   ///
   /// The arguments come from the network, also from a peer that has not completed its handshake or is

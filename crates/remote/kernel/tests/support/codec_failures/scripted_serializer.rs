@@ -41,12 +41,20 @@ pub struct Script {
   pub kind: FailureKind,
 }
 
+/// Says whether a failure is an overflow.
+type Judge = fn(&ScriptedFailure) -> bool;
+
 #[derive(Clone, Default)]
-pub struct ScriptedSerializer(Arc<Mutex<Option<Script>>>);
+pub struct ScriptedSerializer(Arc<Mutex<Option<Script>>>, Arc<Mutex<Option<Judge>>>);
 
 impl ScriptedSerializer {
   pub fn fail_next(&self, script: Script) {
     *self.0.lock().unwrap() = Some(script);
+  }
+
+  /// From now on `judge` says which failures are overflows. Without it none is.
+  pub fn judge_with(&self, judge: Judge) {
+    *self.1.lock().unwrap() = Some(judge);
   }
 
   fn run(&self, call: FailingCall) -> Result<(), ScriptedFailure> {
@@ -85,6 +93,11 @@ impl RemoteSerializerPort<Message> for ScriptedSerializer {
       write(&[0; 513]);
     }
     self.run(FailingCall::SerializeTooMuch)
+  }
+
+  fn is_overflow(&self, error: &ScriptedFailure) -> bool {
+    let judge = *self.1.lock().unwrap();
+    judge.is_some_and(|judge| judge(error))
   }
 
   fn deserialize(&self, _: u32, _: &str, bytes: &[u8]) -> Result<Message, ScriptedFailure> {
