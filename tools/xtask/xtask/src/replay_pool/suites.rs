@@ -606,6 +606,8 @@ const CRATE_SUITES: &[Suite] = &[
       "--test",
       "malformed_selection_mbt_test",
       "--test",
+      "clock_extension_mbt_test",
+      "--test",
       "extension_scheduler_mbt_test",
       "--test",
       "system_log_filter_mbt_test",

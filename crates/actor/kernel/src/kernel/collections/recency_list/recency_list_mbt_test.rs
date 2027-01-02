@@ -26,13 +26,13 @@ use core::{
 };
 use std::io;
 
-use fraktor_actor_port::Clock;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::Deserialize;
 
 use super::RecencyList;
 use crate::kernel::tests::{assert_rejects_broken_runs, named_mbt_config, pick_value, BrokenRun};
+use crate::kernel::timing::clock::Clock;
 
 const SPEC: &str = "../../crates/actor/kernel/specs/boundary/recency_list_boundary.qnt";
 const SEED: &str = "0x1203";
@@ -44,8 +44,12 @@ const KEY_COUNT: u8 = 26;
 struct ManualClock(AtomicU64);
 
 impl Clock for ManualClock {
-  fn monotonic(&self) -> Duration {
-    Duration::from_secs(self.0.load(Ordering::Relaxed))
+  fn current_time(&self) -> i64 {
+    self.0.load(Ordering::Relaxed) as i64
+  }
+
+  fn earlier_time(&self, duration: Duration) -> i64 {
+    self.current_time() - duration.as_secs() as i64
   }
 }
 

@@ -31061,6 +31061,128 @@ def supervision.supervision_policy.SupervisionPolicy.decide
       =>
       ok supervision.supervision_directive.SupervisionDirective.Restart
 
+/-- [fraktor_actor_domain::timing::clock_choice::{impl core::clone::Clone for fraktor_actor_domain::timing::clock_choice::ClockChoice}::clone]:
+    Source: 'crates/actor/domain/src/timing/clock_choice.rs', lines 26:9-26:14
+    Visibility: public -/
+def timing.clock_choice.ClockChoice.Insts.CoreCloneClone.clone
+  (self : timing.clock_choice.ClockChoice) :
+  Result timing.clock_choice.ClockChoice
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::timing::clock_choice::{impl core::clone::Clone for fraktor_actor_domain::timing::clock_choice::ClockChoice}]
+    Source: 'crates/actor/domain/src/timing/clock_choice.rs', lines 26:9-26:14 -/
+@[reducible]
+def timing.clock_choice.ClockChoice.Insts.CoreCloneClone : core.clone.Clone
+  timing.clock_choice.ClockChoice := {
+  clone := timing.clock_choice.ClockChoice.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::timing::clock_choice::{impl core::marker::Copy for fraktor_actor_domain::timing::clock_choice::ClockChoice}]
+    Source: 'crates/actor/domain/src/timing/clock_choice.rs', lines 26:16-26:20 -/
+@[reducible]
+def timing.clock_choice.ClockChoice.Insts.CoreMarkerCopy : core.marker.Copy
+  timing.clock_choice.ClockChoice := {
+  cloneInst := timing.clock_choice.ClockChoice.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::timing::clock_choice::{impl core::fmt::Debug for fraktor_actor_domain::timing::clock_choice::ClockChoice}::fmt]:
+    Source: 'crates/actor/domain/src/timing/clock_choice.rs', lines 26:22-26:27
+    Visibility: public -/
+def timing.clock_choice.ClockChoice.Insts.CoreFmtDebug.fmt
+  (self : timing.clock_choice.ClockChoice) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | timing.clock_choice.ClockChoice.Nano =>
+    core.fmt.Formatter.write_str f (toStr "Nano")
+  | timing.clock_choice.ClockChoice.Scheduled __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU128) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr
+      "Scheduled update_nanos") __self_01
+
+/-- Trait implementation: [fraktor_actor_domain::timing::clock_choice::{impl core::fmt::Debug for fraktor_actor_domain::timing::clock_choice::ClockChoice}]
+    Source: 'crates/actor/domain/src/timing/clock_choice.rs', lines 26:22-26:27 -/
+@[reducible]
+def timing.clock_choice.ClockChoice.Insts.CoreFmtDebug : core.fmt.Debug
+  timing.clock_choice.ClockChoice := {
+  fmt := timing.clock_choice.ClockChoice.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::timing::clock_choice::{impl core::cmp::PartialEq<fraktor_actor_domain::timing::clock_choice::ClockChoice> for fraktor_actor_domain::timing::clock_choice::ClockChoice}::eq]:
+    Source: 'crates/actor/domain/src/timing/clock_choice.rs', lines 26:29-26:38
+    Visibility: public -/
+def timing.clock_choice.ClockChoice.Insts.CoreCmpPartialEqClockChoice.eq
+  (self : timing.clock_choice.ClockChoice)
+  (other : timing.clock_choice.ClockChoice) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | timing.clock_choice.ClockChoice.Nano => ok true
+    | timing.clock_choice.ClockChoice.Scheduled __self_0 =>
+      match other with
+      | timing.clock_choice.ClockChoice.Nano => ok true
+      | timing.clock_choice.ClockChoice.Scheduled __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU128.eq __self_0 __arg1_0)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_domain::timing::clock_choice::{impl core::cmp::PartialEq<fraktor_actor_domain::timing::clock_choice::ClockChoice> for fraktor_actor_domain::timing::clock_choice::ClockChoice}]
+    Source: 'crates/actor/domain/src/timing/clock_choice.rs', lines 26:29-26:38 -/
+@[reducible]
+impl_def timing.clock_choice.ClockChoice.Insts.CoreCmpPartialEqClockChoice :
+  core.cmp.PartialEq timing.clock_choice.ClockChoice
+  timing.clock_choice.ClockChoice := {
+  eq := timing.clock_choice.ClockChoice.Insts.CoreCmpPartialEqClockChoice.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    timing.clock_choice.ClockChoice.Insts.CoreCmpPartialEqClockChoice
+}
+
+/-- Trait implementation: [fraktor_actor_domain::timing::clock_choice::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::timing::clock_choice::ClockChoice}]
+    Source: 'crates/actor/domain/src/timing/clock_choice.rs', lines 26:29-26:38 -/
+@[reducible]
+def timing.clock_choice.ClockChoice.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq timing.clock_choice.ClockChoice := {
+}
+
+/-- [fraktor_actor_domain::timing::clock_choice::{impl core::cmp::Eq for fraktor_actor_domain::timing::clock_choice::ClockChoice}::assert_fields_are_eq]:
+    Source: 'crates/actor/domain/src/timing/clock_choice.rs', lines 26:40-26:42
+    Visibility: public -/
+def timing.clock_choice.ClockChoice.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : timing.clock_choice.ClockChoice) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_domain::timing::clock_choice::{impl core::cmp::Eq for fraktor_actor_domain::timing::clock_choice::ClockChoice}]
+    Source: 'crates/actor/domain/src/timing/clock_choice.rs', lines 26:40-26:42 -/
+@[reducible]
+def timing.clock_choice.ClockChoice.Insts.CoreCmpEq : core.cmp.Eq
+  timing.clock_choice.ClockChoice := {
+  partialEqInst :=
+    timing.clock_choice.ClockChoice.Insts.CoreCmpPartialEqClockChoice
+  assert_fields_are_eq :=
+    timing.clock_choice.ClockChoice.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_domain::timing::clock_choice::{fraktor_actor_domain::timing::clock_choice::ClockChoice}::NANOS_PER_MILLI]
+    Source: 'crates/actor/domain/src/timing/clock_choice.rs', lines 39:2-39:42 -/
+@[global_simps, irreducible]
+def timing.clock_choice.ClockChoice.NANOS_PER_MILLI : Std.U128 := 1000000#u128
+
+/-- [fraktor_actor_domain::timing::clock_choice::{fraktor_actor_domain::timing::clock_choice::ClockChoice}::decide]:
+    Source: 'crates/actor/domain/src/timing/clock_choice.rs', lines 46:2-53:3
+    Visibility: public -/
+def timing.clock_choice.ClockChoice.decide
+  (interval_nanos : Std.U128) : Result timing.clock_choice.ClockChoice := do
+  let i ← interval_nanos % timing.clock_choice.ClockChoice.NANOS_PER_MILLI
+  let update_nanos ← interval_nanos - i
+  if update_nanos > 0#u128
+  then ok (timing.clock_choice.ClockChoice.Scheduled update_nanos)
+  else ok timing.clock_choice.ClockChoice.Nano
+
 /-- [fraktor_actor_domain::timing::max_increment::{impl core::clone::Clone for fraktor_actor_domain::timing::max_increment::MaxIncrement}::clone]:
     Source: 'crates/actor/domain/src/timing/max_increment.rs', lines 26:9-26:14
     Visibility: public -/

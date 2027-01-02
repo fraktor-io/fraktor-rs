@@ -8,3 +8,7 @@ import ScheduledClock.Proofs
 #print axioms ScheduledClock.Proofs.between_updates_refines
 #print axioms ScheduledClock.Proofs.refutes_mutant_takes_the_real_time
 #print axioms ScheduledClock.Proofs.refutes_mutant_compares_the_numbers
+#print axioms ScheduledClock.Proofs.decide_refines
+#print axioms ScheduledClock.Proofs.the_updates_keep_to_the_interval
+#print axioms ScheduledClock.Proofs.refutes_mutant_short_interval_is_scheduled
+#print axioms ScheduledClock.Proofs.refutes_mutant_millisecond_is_too_short

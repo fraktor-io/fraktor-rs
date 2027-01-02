@@ -14,10 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The rules by which a clock counts between two updates.
+//! The rules by which a clock is chosen, and counts between two updates.
 
+mod clock_choice;
 mod max_increment;
 mod time_after_update;
 
+pub use clock_choice::ClockChoice;
 pub use max_increment::MaxIncrement;
 pub use time_after_update::time_after_update;

@@ -14,12 +14,20 @@ translated from `crates/actor/kernel/specs/boundary/scheduled_clock_boundary.qnt
 | `MAX_INCREMENT` | `between_updates_refines` |
 | `mutantTimeGoesBack` | `refutes_mutant_takes_the_real_time` |
 
-The theorems hold for every `i64`, also where a difference wraps around. -/
+and from `crates/actor/kernel/specs/interface/clock_extension_contract.qnt`:
+
+| `clock_extension_contract.qnt` | theorem |
+|---|---|
+| `extensionFor` | `decide_refines` |
+| `mutantShortIntervalIsScheduled` | `refutes_mutant_short_interval_is_scheduled` |
+| `mutantMillisecondIsTooShort` | `refutes_mutant_millisecond_is_too_short` |
+
+The theorems hold for every `i64`, also where a difference wraps around, and for every `u128`. -/
 
 namespace ScheduledClock.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_domain ScheduledClock.Spec
-open timing.max_increment timing.time_after_update
+open timing.clock_choice timing.max_increment timing.time_after_update
 
 private theorem ahead_self (time : Int) : ahead time time = 0 := by
   simp [ahead]
@@ -136,5 +144,71 @@ theorem refutes_mutant_compares_the_numbers :
     ¬∀ current now : I64, 0 ≤ ahead (mutantComparesTheNumbers current.val now.val) current.val := by
   intro h
   exact absurd (h (IScalar.ofInt (-(2 ^ 63)) (by decide)) (IScalar.ofInt (2 ^ 63 - 1) (by decide))) (by decide)
+
+/-- The extracted choice is the one of the Spec, with the same time between two updates. -/
+def Matches (chosen : ClockChoice) : Choice → Prop
+  | .nano => chosen = .Nano
+  | .scheduled millis => ∃ updateNanos, chosen = .Scheduled updateNanos ∧ updateNanos.val = millis * nanosPerMilli
+
+private theorem decide_val (interval : U128) :
+    ClockChoice.decide interval ⦃ r =>
+      if 0 < interval.val / 1000000
+      then ∃ updateNanos, r = .Scheduled updateNanos ∧ updateNanos.val = interval.val / 1000000 * 1000000
+      else r = .Nano ⦄ := by
+  have hparts := Nat.div_add_mod interval.val 1000000
+  unfold ClockChoice.decide
+  simp only [ClockChoice.NANOS_PER_MILLI]
+  step as ⟨rest, hrest⟩
+  step as ⟨updateNanos, hupdate⟩
+  have hval : updateNanos.val = interval.val / 1000000 * 1000000 := by scalar_tac
+  split
+  · have hpos : 0 < interval.val / 1000000 := by scalar_tac
+    simp only [WP.spec_ok, hpos, ite_true]
+    exact ⟨updateNanos, rfl, hval⟩
+  · have hzero : ¬0 < interval.val / 1000000 := by scalar_tac
+    simp only [WP.spec_ok, hzero, ite_false]
+
+/- Informal: what is left after the rest of the division by a million is the whole milliseconds. -/
+theorem decide_refines (interval : U128) :
+    ClockChoice.decide interval ⦃ r => Matches r (choice interval.val) ⦄ := by
+  apply WP.spec_mono (decide_val interval)
+  intro r hr
+  unfold choice nanosPerMilli
+  split at hr
+  · rename_i hpos
+    simpa only [hpos, ite_true, Matches, nanosPerMilli] using hr
+  · rename_i hzero
+    simpa only [hzero, ite_false, Matches] using hr
+
+/- Informal: the updates come at least as often as the setting asks, less than a millisecond early,
+and never without a rest, which the scheduler would refuse. -/
+theorem the_updates_keep_to_the_interval (interval : U128) :
+    ClockChoice.decide interval ⦃ r =>
+      ∀ updateNanos, r = .Scheduled updateNanos →
+        0 < updateNanos.val ∧ updateNanos.val ≤ interval.val ∧ interval.val < updateNanos.val + 1000000 ⦄ := by
+  apply WP.spec_mono (decide_val interval)
+  intro r hr updateNanos hsome
+  have hparts := Nat.div_add_mod interval.val 1000000
+  have hrest := Nat.mod_lt interval.val (show 0 < 1000000 by decide)
+  split at hr
+  · obtain ⟨found, hfound, hval⟩ := hr
+    rw [hsome] at hfound
+    injection hfound with heq
+    subst heq
+    scalar_tac
+  · rw [hsome] at hr
+    exact ClockChoice.noConfusion hr
+
+/-- Negative control: one nanosecond does not give the scheduled clock. -/
+theorem refutes_mutant_short_interval_is_scheduled :
+    ¬∀ interval, mutantShortIntervalIsScheduled interval = choice interval := by
+  intro h
+  exact absurd (h 1) (by simp [mutantShortIntervalIsScheduled, choice, nanosPerMilli])
+
+/-- Negative control: one millisecond gives the scheduled clock. -/
+theorem refutes_mutant_millisecond_is_too_short :
+    ¬∀ interval, mutantMillisecondIsTooShort interval = choice interval := by
+  intro h
+  exact absurd (h 1000000) (by simp [mutantMillisecondIsTooShort, choice, nanosPerMilli])
 
 end ScheduledClock.Proofs

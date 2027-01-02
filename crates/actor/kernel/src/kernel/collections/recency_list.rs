@@ -21,5 +21,7 @@ mod list_spec_test;
 #[cfg(test)]
 mod recency_list_mbt_test;
 mod recency_list_value;
+#[cfg(test)]
+mod system_clock_test;
 
 pub(crate) use recency_list_value::RecencyList;

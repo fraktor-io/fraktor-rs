@@ -4,6 +4,7 @@
   ],
   "rust_paths": [
     "crates/actor/domain/src/timing.rs",
+    "crates/actor/domain/src/timing/clock_choice.rs",
     "crates/actor/domain/src/timing/max_increment.rs",
     "crates/actor/domain/src/timing/time_after_update.rs"
   ],
