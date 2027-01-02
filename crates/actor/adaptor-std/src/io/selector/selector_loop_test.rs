@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use std::io::ErrorKind;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
@@ -111,7 +112,7 @@ fn tells_of_a_write_before_a_read_and_ends_only_what_is_ready() {
   assert!(!events.registrations[&key].requests().waits().is_any(), "both have ended");
 }
 
-/// A connection, and the address of its client. The host refuses a connect to it, and nobody else gets the port.
+/// A connection, and the address of its client. The host refuses a connect to it, and binds no other socket to it.
 /// macOS does not answer for a socket that is bound and neither listens nor is connected.
 fn refusing() -> ([Socket; 2], SocketAddr) {
   let request = ListenRequest { local: (Ipv4Addr::LOCALHOST, 0).into(), backlog: 1, options: SocketOptions::default() };
@@ -125,6 +126,48 @@ fn refusing() -> ([Socket; 2], SocketAddr) {
   ([client, server], remote)
 }
 
+/// A socket that does not block, on a port that the host chose when it was bound.
+fn bound() -> Socket {
+  let socket = Socket::new(Domain::IPV4, Type::STREAM, None).expect("a socket");
+  socket.set_nonblocking(true).expect("it is open");
+  socket.bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, 0)).into()).expect("a free port");
+  socket
+}
+
+/// The first socket of `open` that has another port than `remote`. Linux may give a socket that is not bound the
+/// port that it connects to, and then the socket connects to itself.
+fn apart_from(remote: SocketAddr, mut open: impl FnMut() -> Socket) -> Socket {
+  // A socket that is passed over stays open until the end, so the host does not give its port again.
+  let mut passed_over = Vec::new();
+  for _ in 0..8 {
+    let socket = open();
+    if local_address(&socket).expect("it is bound").port() != remote.port() {
+      return socket;
+    }
+    passed_over.push(socket);
+  }
+  panic!("{} sockets have the port of {remote}", passed_over.len());
+}
+
+#[test]
+fn passes_over_a_socket_with_the_port_that_it_would_connect_to() {
+  let taken = bound();
+  let remote = local_address(&taken).expect("it is bound");
+  let mut sockets = [taken, bound()].into_iter();
+  let socket = apart_from(remote, || sockets.next().expect("the second socket has another port"));
+  assert_ne!(local_address(&socket).expect("it is bound").port(), remote.port());
+  assert!(sockets.next().is_none(), "the first socket was passed over");
+}
+
+/// So no socket that is bound before it connects gets the port.
+#[test]
+fn keeps_the_refusing_port_from_every_other_socket() {
+  let (_connection, remote) = refusing();
+  let socket = Socket::new(Domain::IPV4, Type::STREAM, None).expect("a socket");
+  let error = socket.bind(&remote.into()).expect_err("the connection has the port");
+  assert_eq!(error.kind(), ErrorKind::AddrInUse);
+}
+
 /// `WSAPoll` may hide that a connect has failed. The receiver hears of the failure, and not of the connect that
 /// goes on.
 #[test]
@@ -135,8 +178,7 @@ fn tells_of_a_failed_connect_that_the_wait_did_not_find() {
   let (sender, told) = channel();
   let mut events = SelectorLoop::new(core, Box::new(Told(sender)), set);
   for (number, key) in (0..).zip(KEYS) {
-    let socket = Socket::new(Domain::IPV4, Type::STREAM, None).expect("a socket");
-    socket.set_nonblocking(true).expect("it is open");
+    let socket = apart_from(remote, bound);
     if key == KEYS[1] {
       start_connecting(&socket, remote).expect("the refusal comes later");
       wait_for(&socket, Readiness { read: false, write: true });
