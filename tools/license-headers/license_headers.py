@@ -44,7 +44,8 @@ from origin_decisions import (
     mit_decided_set,
     read_manifest,
 )
-from original_apache import is_self_authored_row, original_apache, read_evidence
+from origin_verdict import row_reserves
+from original_apache import original_apache, read_evidence
 from provenance import Provenance
 from renotice import UNPROVEN, error_code, has_header, original_text, pekko_text
 
@@ -180,7 +181,7 @@ def _plan_manifest_row(ctx, rel, cells):
     new_text = apply_header(
         old_text, kind, spdx=spdx, notice_lines=notice_lines, year=ctx["year"], allowed_external=allowed
     )
-    if new_text != old_text and is_self_authored_row(cells) and not cells.get("原典ファイル"):
+    if new_text != old_text and not cells.get("原典ファイル") and not row_reserves(cells):
         raise HeaderError("origin-unproven", UNPROVEN)
     return (rel, old_text, new_text, classify_state(new_text, allowed))
 

@@ -6,8 +6,9 @@ import re
 from pathlib import Path
 
 import notice_render
-from header_core import ANY_SPDX_TOKEN, SPDX_APACHE, HeaderError, has_c3_pekko_marker, newline_of, split_prefix
+from header_core import ANY_SPDX_TOKEN, HeaderError, has_c3_pekko_marker, newline_of, split_prefix
 from origin_decisions import DECISIONS_DEFAULT
+from origin_verdict import row_reserves
 
 LEDGER = Path("docs/design/original-apache.tsv")
 FIELDS = "path sha256 introduced upstream history comparison third_party".split()
@@ -26,11 +27,6 @@ HEADERS = ((LINE,), PROJECT_HEADER)
 ATTRIBUTION = re.compile(r"copyright|©|licensed (?:to|under)|lightbend|apache software foundation|SPDX-File", re.I)
 
 
-def is_self_authored_row(row):
-    """Whether the frozen manifest found no trace of Pekko in the file and settled on Apache-2.0 (#4168)."""
-    return row.get("判定") == "自分で書いた" and row.get("付けるSPDX") == SPDX_APACHE
-
-
 def read_evidence(root, decisions):
     path = root / LEDGER
     if not path.exists():
@@ -43,7 +39,7 @@ def read_evidence(root, decisions):
         rows = csv.DictReader(source, delimiter="\t", quoting=csv.QUOTE_NONE)
         if not rows.fieldnames or "path" not in rows.fieldnames:
             raise HeaderError("invalid-evidence", "missing manifest path column")
-        reserved.update(row["path"] for row in rows if not is_self_authored_row(row))
+        listed = {row["path"]: row for row in rows}
     evidence = {}
     with path.open(encoding="utf-8") as source:
         rows = csv.reader(source, delimiter="\t")
@@ -55,6 +51,7 @@ def read_evidence(root, decisions):
             rel, digest, introduced, upstream, history, comparison, third_party = row
             if (
                 rel in reserved
+                or row_reserves(listed.get(rel))
                 or rel in evidence
                 or not rel.startswith("crates/")
                 or not rel.endswith(".rs")

@@ -186,6 +186,16 @@ class ProvenanceGate(unittest.TestCase):
     FROM_LIGHTBEND = f"//! Ported from Pekko `{cli.CELL_SCALA}`.\npub fn cell() {{}}\n"
     GUESSED = cli.ProvenanceCliTest.GUESSED
     NETTY = ("Copyright 2017 The Netty Project（DnsSettings.scala）",)
+    SPELLINGS = (
+        "// Copyright 2009-2022 Lightbend, Inc.",
+        "// Copyright (c) 2009-2022 LIGHTBEND INC",
+        "// © 2009–2022 Lightbend",
+        "// (C) 2011 Typesafe Inc. <http://www.typesafe.com>",
+        "// Copyright (C) since 2016 Light bend Inc.",
+        "// Copyright 2009-2022 Example Authors and Lightbend Inc.",
+        "// Copyright (C) 2009-2022\n// Lightbend Inc.",
+        "// Copyright (C) 2009-2022 Ｌightbend Inc.",
+    )
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -225,6 +235,9 @@ class ProvenanceGate(unittest.TestCase):
         notice = cli.notice_of(self.pekko, *sources, third_party=third_party)
         return apply_header(body, "pekko", notice_lines=notice)
 
+    def cell_notice(self):
+        return next(line for line in cli.notice_of(self.pekko, cli.CELL_SCALA) if "Lightbend" in line)
+
     def commit_base(self, **files):
         for rel, text in files.items():
             self.write(rel, text)
@@ -255,6 +268,56 @@ class ProvenanceGate(unittest.TestCase):
             self.assert_fails("unproven-notice")
         self.write(self.REL, self.PROJECT + self.OWN)
         self.register(self.PROJECT + self.OWN)
+        self.assert_passes()
+
+    def test_words_that_do_not_name_pekko_are_no_evidence_for_lightbend(self):
+        self.commit_base()
+        for body in cli.ProvenanceCliTest.GENERIC:
+            with self.subTest(body):
+                self.write(self.REL, apply_header(body, "pekko"))
+                self.assert_fails("unproven-notice")
+                self.write(self.REL, apply_header(body + "// As Pekko does.\n", "pekko"))
+                self.assert_passes()
+
+    def test_an_equal_name_is_no_evidence_for_lightbend(self):
+        rel = "crates/a/src/actor_cell.rs"
+        self.commit_base()
+        for body in (self.OWN, "pub struct ActorCell;\n"):
+            self.write(rel, apply_header(body, "pekko"))
+            self.assert_fails("unproven-notice", rel)
+        self.map_to(cli.CELL_SCALA, rel)
+        self.assert_passes()
+
+    def test_each_spelling_of_a_lightbend_notice_needs_evidence(self):
+        self.commit_base()
+        for line in self.SPELLINGS:
+            with self.subTest(line):
+                self.write(self.REL, apply_header(self.OWN, "pekko").replace(LIGHTBEND, line))
+                self.assert_fails("unproven-notice")
+                self.write(self.REL, apply_header(self.FROM_LIGHTBEND, "pekko").replace(LIGHTBEND, line))
+                self.assert_passes()
+
+    def test_another_spelling_of_a_lightbend_notice_may_go_like_the_usual_one(self):
+        for line, rc in (
+            ("// Copyright 2016-2022 Lightbend, Inc.", 0),
+            ("// Copyright (c) 2016 Typesafe Inc.", 0),
+            ("// Copyright 2016-2022 Lightbend Inc. and Example Authors", 1),
+            ("// Copyright EPFL and Lightbend, Inc.", 1),
+        ):
+            with self.subTest(line):
+                wrong = self.headed(self.OWN, cli.CELL_SCALA).replace(self.cell_notice(), line)
+                self.commit_base(**{self.REL: wrong})
+                self.write(self.REL, self.PROJECT + self.OWN)
+                self.register(self.PROJECT + self.OWN)
+                self.assertEqual(self.gate()[0], rc)
+                self.commit_base(**{self.REL: apply_header(self.FROM_ASF, "pekko").replace(LIGHTBEND, line)})
+                self.write(self.REL, self.headed(self.FROM_ASF, cli.ID_SCALA))
+                self.assertEqual(self.gate()[0], rc)
+
+    def test_the_notice_of_the_scala_library_is_not_one_of_lightbend(self):
+        self.commit_base()
+        scala = "// Copyright EPFL and Lightbend, Inc."
+        self.write(self.REL, apply_header(self.OWN, "pekko").replace(LIGHTBEND, scala))
         self.assert_passes()
 
     def test_a_new_port_carries_lightbend(self):

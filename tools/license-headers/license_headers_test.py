@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -19,6 +20,7 @@ import license_headers_cli_test as cli  # noqa: E402
 import license_headers_pbt as pbt  # noqa: E402
 import notice_render as nr  # noqa: E402
 import origin_decisions as od  # noqa: E402
+import origin_verdict  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 APACHE_TERMS_END_MARKER = b"   END OF TERMS AND CONDITIONS\n"
@@ -422,6 +424,39 @@ def load_tests(loader, tests, _pattern):
     suite.addTests(loader.loadTestsFromModule(pbt))
     suite.addTests(loader.loadTestsFromModule(cli))
     return suite
+
+
+class OriginVerdictTest(unittest.TestCase):
+    def test_each_line_shows_whose_notice_it_is(self):
+        for line, expected in (
+            ("// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>", "lightbend"),
+            ("// Copyright (C) extends Event 2009-2019 Lightbend Inc.", "lightbend"),
+            ("// \u00a9 2011\u20132014 TYPESAFE, INC", "lightbend"),
+            ("// Copyright 2009 Light\u200bbend Inc.", "lightbend"),
+            ("// Lightbend Inc.", "shared"),
+            ("// Copyright 2009 Lightbend Inc. and Example Authors", "shared"),
+            ("// Copyright EPFL and Lightbend, Inc.", "other"),
+            ("// Copyright 2014 The Netty Project", "other"),
+            ("// this work for additional information regarding copyright ownership.", "nobody"),
+            ("//", "nobody"),
+        ):
+            with self.subTest(line):
+                self.assertEqual(origin_verdict.holder(line), expected)
+
+    def test_without_a_verdict_there_is_an_error_and_no_rule_of_its_own(self):
+        row = {"\u5224\u5b9a": "Pekko \u7531\u6765"}
+        for command in (
+            [sys.executable, "-c", "raise SystemExit(1)"],
+            [sys.executable, "-c", "print('no JSON')"],
+            [sys.executable, "-c", "print('\"maybe\"')"],
+            ["no-such-command"],
+        ):
+            with self.subTest(command), patch.object(origin_verdict, "COMMAND", command):
+                origin_verdict._verdict.cache_clear()
+                with self.assertRaises(origin_verdict.OriginVerdictError):
+                    origin_verdict.row_reserves(row)
+        origin_verdict._verdict.cache_clear()
+        self.assertTrue(origin_verdict.row_reserves(row))
 
 
 if __name__ == "__main__":

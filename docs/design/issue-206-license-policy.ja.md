@@ -403,10 +403,16 @@ Pekko の表示を置き換えるのは、下に書いた条件を満たすと�
 
 #### Lightbend の表示：根拠と、ASF だけの原典（#4168）
 
-- **根拠の無い Lightbend の表示を付けない。** `--source` の無い `--apply --kind pekko` は、本文にも移植した
-  モジュールの根にも Pekko の記述が無いファイルを拒否する（`origin-unproven`）。変更元の検査は、変更が
-  そのようなファイルに Lightbend の表示を足すと `unproven-notice` を報告する。変更前から表示があった
-  ファイルは見ない。
+- **はっきりした根拠の無い Lightbend の表示を付けない。** 根拠になるのは、本文にある Pekko の記述、
+  `ledger/nodes.yaml` にあるそのファイルの行、移植マーカーか `Mirrors` の行を持つモジュールの根の 3 つだけになる。
+  `upstream`、`the original`、`corresponding to` のような語と、原典と同じファイル名や型名は推測なので、根拠に
+  ならない。`--source` の無い `--apply --kind pekko` は、根拠の無いファイルを拒否する（`origin-unproven`）。
+  このとき台帳は読まない。変更元の検査は、変更がそのようなファイルに Lightbend の表示を足すと
+  `unproven-notice` を報告する。変更前から表示があったファイルは見ない。上と下の規則のとおり、推測だけでも、
+  すでにある表示は残す。
+- **表記。** Lightbend か Typesafe の名前がある行は、大文字と小文字、句読点、著作権の記号、年がどうであっても
+  Lightbend の表示として扱う。ほかの著作権者も書いてある行は、決して消さない。
+  `Copyright EPFL and Lightbend, Inc.` は Scala のライブラリの表示で、Pekko にとっては第三者のものになる。
 - **ASF だけの原典。** 原典には ASF の表示だけを持つファイルがある。`--apply --kind pekko --source
   <原典のパス>` は、Lightbend の表示をその原典の表示に置き換える。ツールと検査がこれを認めるのは、本文が
   原典をパスか `org.apache.pekko` の名前で名指しし、版を固定した Pekko でそのどれにも Lightbend の著作権表示が無く、新しい表示がその原典の
@@ -418,6 +424,9 @@ Pekko の表示を置き換えるのは、下に書いた条件を満たすと�
   書いておく必要がある。従来の台帳に行があるファイルは、同じ変更でその行の `原典ファイル` と `表示のハッシュ` も直す。
 - どちらの置き換えも `ledger/nodes.yaml` と Pekko の checkout を読む。`uv run --with pyyaml` と
   `--pekko <checkout>` を付けて動かす。
+- **規則の置き場所。** Python のスクリプトは事実を集めるだけで、判定は `xtask license-origin` が返す。規則は
+  `check_domain::license_origin` にあり、`tools/lean/tooling/LicenseOrigin.lean` で証明している。判定が返らなければ
+  スクリプトは失敗する。代わりに使う規則は持たない。
 
 出典一覧の再生成時は証跡台帳をライセンス方針のデータとして検証する。原典との比較記録は出典一覧に転記しない。
 

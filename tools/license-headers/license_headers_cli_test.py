@@ -613,6 +613,15 @@ class ProvenanceCliTest(unittest.TestCase):
     FROM_LIGHTBEND = f"//! Ported from Pekko `{CELL_SCALA}`.\npub fn cell() {{}}\n"
     # Only the equal type name leads to the ASF-only upstream file.
     GUESSED = "/// Unlike `IdGenerator.nextId`, this is local.\npub fn own() {}\n"
+    # Words of a port that do not say what was ported.
+    GENERIC = (
+        "//! Keeps the upstream behavior.\npub fn own() {}\n",
+        "//! Follows the original implementation.\npub fn own() {}\n",
+        "//! Mirrors `Registry`.\npub fn own() {}\n",
+        "//! Ported from the old tool.\npub fn own() {}\n",
+        "//! The method corresponding to `next`.\npub fn own() {}\n",
+        GUESSED,
+    )
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -662,6 +671,12 @@ class ProvenanceCliTest(unittest.TestCase):
         self.assert_refused(result, "origin-unproven", target, self.OWN)
         self.assertIn("original-apache", result[2])
         self.assertNotIn("Lightbend", target.read_text(encoding="utf-8"))
+
+    def test_words_that_do_not_name_pekko_get_no_default_notice(self):
+        for body in self.GENERIC:
+            with self.subTest(body):
+                target = self.write(self.REL, body)
+                self.assert_refused(self.apply("--kind", "pekko", self.REL), "origin-unproven", target, body)
 
     def test_evidence_in_the_file_or_its_ported_module_still_gets_the_notice(self):
         self.write("crates/demo/src/thing.rs", self.FROM_LIGHTBEND)
