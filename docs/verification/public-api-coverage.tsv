@@ -7328,7 +7328,7 @@ pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArteryTransport::
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HeavyHitterSketch::from_setting(name: &str) -> Result<Self, InvalidArterySetting>	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::from_setting(value: &str) -> Self	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::resolve<'a>(&'a self, address: &'a str, name: &'a str) -> &'a str	remote-artery-settings
-pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DecoderStage::new(system: WeakActorSystem, address: Option<Address>, lookup: impl Fn(u64) -> Option<CodecAssociation> + Send + Sync + 'static, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DecoderStage::new(system: WeakActorSystem, lookup: impl Fn(u64) -> Option<CodecAssociation> + Send + Sync + 'static, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DecoderStage::with_inbound_compressions(mut self, compressions: Arc<InboundCompressions>) -> Self	remote-inbound-compressions
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DecoderStage::with_remote_daemon(mut self, find: impl Fn(&ActorPath) -> Option<ActorRef> + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DeserializerStage::new(system: WeakActorSystem, serializer: S) -> Self	remote-artery-codec-lanes
@@ -7791,7 +7791,7 @@ pub fn fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDelive
 pub fn fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDeliveryAck::encode(&self) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDeliveryNack::decode(message: &[u8]) -> Result<Self, EnvelopeError>	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDeliveryNack::encode(&self) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
-pub fn fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufSerializer::deserialize_actor_ref(system: &WeakActorSystem, default_address: Option<&Address>, bytes: &[u8]) -> Result<ActorRef, SerializationError>	remote-protobuf-actor-ref-data
+pub fn fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufSerializer::deserialize_actor_ref(system: &WeakActorSystem, bytes: &[u8]) -> Result<ActorRef, SerializationError>	remote-protobuf-actor-ref-data
 pub fn fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufSerializer::new(system: WeakActorSystem, identifier: SerializerId, registry: ProtobufTypeRegistry) -> Self	remote-protobuf-serializer
 pub fn fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufSerializer::serialize_actor_ref(system: &WeakActorSystem, default_address: Option<&Address>, reference: &ActorRef) -> Vec<u8>	remote-protobuf-actor-ref-data
 pub fn fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry::with_allowed_classes<'a>(mut self, names: impl IntoIterator<Item = &'a str>) -> Self	remote-protobuf-serializer
@@ -7868,7 +7868,7 @@ pub fn fraktor_remote_port::RemoteFlightRecorderPort::handshake(&self, remote_ad
 pub fn fraktor_remote_port::RemoteFlightRecorderPort::quarantine(&self, remote_address: &str, remote_uid: u64)	remote-adaptor-std-tcp
 pub fn fraktor_remote_port::RemoteFlightRecorderPort::transport_error(&self, remote_address: &str, reason: &str)	remote-adaptor-std-tcp
 pub fn fraktor_remote_port::RemoteFlightRecorderPort::transport_lifecycle(&self, event: &str, detail: &str)	remote-adaptor-std-tcp
-pub fn fraktor_remote_port::RemoteSerializerPort::deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<M>	remote-inbound-deserialization
+pub fn fraktor_remote_port::RemoteSerializerPort::deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<M, Self::Error>	remote-inbound-deserialization
 pub fn fraktor_remote_port::RemoteSerializerPort::identifier(&self, message: &M) -> Result<u32, Self::Error>	remote-message-serializer
 pub fn fraktor_remote_port::RemoteSerializerPort::manifest<'a>(&'a self, message: &'a M) -> Result<Cow<'a, str>, Self::Error>	remote-message-serializer
 pub fn fraktor_remote_port::RemoteSerializerPort::serialize(&self, message: &M, write: &mut dyn FnMut(&[u8])) -> Result<(), Self::Error>	remote-connection-serialize
