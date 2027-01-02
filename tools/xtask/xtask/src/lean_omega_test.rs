@@ -8,7 +8,7 @@ use super::*;
 const DEMO: &str = "tools/lean/Demo/Proofs.lean";
 
 fn lines(text: &str) -> Vec<usize> {
-  check_source(DEMO, text, 0).into_iter().map(|violation| violation.line).collect()
+  check_source(DEMO, text, None).into_iter().map(|violation| violation.line).collect()
 }
 
 fn write(root: &Path, name: &str, text: &str) {
@@ -39,7 +39,7 @@ fn checked_files(root: &Path, paths: &[&str]) -> Vec<String> {
 #[test]
 fn a_new_omega_is_reported_with_its_line_and_the_fix() {
   let proof = "theorem timeout_bound (n : Nat) (h : n < 10) : n <= 10 := by\n  omega\n";
-  let violations = check_source("tools/lean/product/AskPipeTimeout/Proofs.lean", proof, 0);
+  let violations = check_source("tools/lean/product/AskPipeTimeout/Proofs.lean", proof, None);
   let [violation] = violations.as_slice() else { panic!("{violations:?}") };
   assert_eq!(
     violation.format(),
@@ -110,9 +110,9 @@ fn only_the_bare_name_counts() {
 #[test]
 fn the_baseline_allows_the_first_occurrences_and_reports_the_rest() {
   let text = "omega\nomega\n\nomega\n";
-  assert_eq!(check_source(DEMO, text, 3), []);
-  assert_eq!(check_source(DEMO, text, 4), []);
-  let over: Vec<_> = check_source(DEMO, text, 1).into_iter().map(|v| (v.line, v.count, v.allowed)).collect();
+  assert_eq!(check_source(DEMO, text, Some(3)), []);
+  assert_eq!(check_source(DEMO, text, Some(4)), []);
+  let over: Vec<_> = check_source(DEMO, text, Some(1)).into_iter().map(|v| (v.line, v.count, v.allowed)).collect();
   assert_eq!(over, [(2, 3, 1), (4, 3, 1)]);
 }
 
