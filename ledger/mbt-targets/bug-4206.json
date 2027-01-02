@@ -1,0 +1,18 @@
+{
+  "issue": 4206,
+  "behavior": "The publisher end and the waits of AsyncTimeProbe follow TestPublisher.Probe and TestSubscriber.Probe. send_error drops the elements that wait and fails at once, receive_within takes the end of the stream and waits on for the rest of its time, send_complete waits for the list in front of the publisher, expect_request takes one RequestMore and adds its demand, send_next uses that demand or waits for it, and expect_cancellation waits for the signal and takes it once. Pekko v2.0.0: stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:313-355,897-903,1110-1124, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:485-491,535-546,786-815, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:209-318, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1439-1446",
+  "spec": "crates/stream-testkit/bundle/specs/interface/async_time_publisher_contract.qnt",
+  "module": "async_time_publisher_contract",
+  "run": "errorOvertakesTheInputBufferTest",
+  "replay": "stream-async-time-publisher",
+  "evidence": {
+    "operation": "Each walk runs on real AsyncTimeProbes from manual_with_input_buffer, manual_with_start_delay, manual_via and from_elements_then_manual, with no operator or with an initialDelay whose timer fires while a call waits",
+    "observation": "The answer of each call, the clock, the pending demand and the cancellation follow the model after each step, and so do all signals that the two probes still have. The seven broken models are the behavior before the fix. Each parts from the probe at its own action and only in the values that it is about",
+    "pending": {
+      "quint": "Locally, quint test passes all 15 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, async_time_publisher_matches_cached_walks passes. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, async_time_publisher_rejects_each_cached_mutant names the action and the values of each divergence. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at 9ab0ce8290, 12 of the 17 tests that async_time_publisher_test had then fail, at least one for each of the six differences. The URL of a CI job is not available for that state."
+    }
+  }
+}

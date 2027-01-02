@@ -19,7 +19,14 @@
 
 extern crate fraktor_actor;
 
-use std::{iter, time::Duration};
+use std::{
+  iter,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+  },
+  time::Duration,
+};
 
 use fraktor_stream_kernel::kernel::{async_time::FlowWithContext, error::StreamError};
 use fraktor_stream_testkit::testkit::async_time::{AsyncTimeProbe, AsyncTimeSignal};
@@ -43,10 +50,17 @@ fn map_concat_expands_lazily_so_take_ends_an_endless_expansion() {
 
 #[test]
 fn take_zero_completes_on_demand_without_pulling_upstream() {
-  let flow = FlowWithContext::<(i32, &str), i32, &str>::identity().take(0);
-  let mut probe = AsyncTimeProbe::<(i32, &str), (i32, &str)>::manual_via(16, &flow.as_flow());
+  let pulled = Arc::new(AtomicUsize::new(0));
+  let count = pulled.clone();
+  let counted = FlowWithContext::<(i32, &str), i32, &str>::identity().map(move |x| {
+    count.fetch_add(1, Ordering::SeqCst);
+    x
+  });
+  // The source answers each pull with an element, so a pull of `take(0)` would reach the count.
+  let flow = counted.take(0);
+  let mut probe = AsyncTimeProbe::<(i32, &str), (i32, &str)>::from_elements_via(vec![Ok((1, "one"))], &flow.as_flow());
   probe.request(1).expect_complete();
-  assert_eq!(probe.upstream_requests(), 0, "take(0) does not pull upstream");
+  assert_eq!(pulled.load(Ordering::SeqCst), 0, "take(0) does not pull upstream");
 }
 
 #[test]

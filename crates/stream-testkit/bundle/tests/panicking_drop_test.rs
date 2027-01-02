@@ -355,9 +355,9 @@ failing_calls! {
     => "expected failure, got Some(Next(1))";
   timed_no_message_received: timed([hostile(1)], None), |probe| probe.expect_no_message(Duration::ZERO)
     => "expected no signal within 0ns, got Some(Next(1))";
-  timed_send_without_room: AsyncTimeProbe::<Held, Held>::manual_with_input_buffer(0, |operators| operators),
-    |probe| probe.send_next(hostile(1))
-    => "upstream has no demand for the element";
+  timed_send_without_room: AsyncTimeProbe::<Held, Held>::manual_with_input_buffer(1, |operators| operators),
+    |probe| probe.send_next(calm(1)).send_next(hostile(2))
+    => "timeout (3s) during expectMsg: expecting request() signal";
 
   graph_push_after_the_end: {
       let mut kit = GraphInterpreterSpecKit::one_bounded::<Held>(Vec::new());

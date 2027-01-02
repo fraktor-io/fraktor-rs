@@ -14,12 +14,21 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Quint replays of the publisher probe (#677) and of a pair of manual probes (#1267).
+//! Quint replays of the publisher probe (#677), of a pair of manual probes (#1267), and
+//! of the publisher end of `AsyncTimeProbe` (#4206).
 
 extern crate fraktor_actor;
+
+mod async_time_publisher {
+  mod replay;
+}
 
 mod test_publisher_probe {
   mod manual_replay;
   mod mbt_support_test;
   mod replay;
+
+  pub(crate) use mbt_support_test::{run_mbt, QuintRun};
 }
+
+use test_publisher_probe as mbt_support_test;
