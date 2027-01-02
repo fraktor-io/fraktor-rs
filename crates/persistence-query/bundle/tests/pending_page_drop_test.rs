@@ -15,7 +15,9 @@
 
 mod pending_page_drop {
   mod replay;
-  pub(crate) mod stage;
+  mod stage;
+
+  pub(crate) use stage::{in_a_child_process, Plugin, Stage};
 }
 
 use fraktor_persistence_query::{
@@ -23,7 +25,7 @@ use fraktor_persistence_query::{
   PersistenceId, PersistenceIdsQuery, PortReadJournal,
 };
 use fraktor_stream_kernel::kernel::dsl::Source;
-use pending_page_drop::stage::{in_a_child_process, Plugin, Stage};
+use pending_page_drop::{in_a_child_process, Plugin, Stage};
 
 /// Cancels the query that `query` makes, while the plugin reads its first page. The stream alone keeps the
 /// plugin then.
