@@ -444,7 +444,7 @@ fn address() -> Address {
 }
 
 fn read_actor_ref(fixture: &Fixture, bytes: &[u8]) -> Result<ActorRef, SerializationError> {
-  ProtobufSerializer::deserialize_actor_ref(&fixture.system.downgrade(), Some(&address()), bytes)
+  ProtobufSerializer::deserialize_actor_ref(&fixture.system.downgrade(), bytes)
 }
 
 /// `ActorRefData` (`WireFormats.proto:50-52`) with `path`.

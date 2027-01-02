@@ -21,9 +21,6 @@ extern crate fraktor_remote_testkit;
 
 use core::fmt::Debug;
 use std::borrow::Cow;
-use std::sync::LazyLock;
-use std::time::Instant;
-use std::{sync::Arc, time::Duration};
 
 use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
@@ -31,7 +28,6 @@ use fraktor_actor_kernel::kernel::{
     actor_path::ActorPath, actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup,
     supervision::ActorError, Actor, ActorContext, Props,
   },
-  executor::ShardBoundary,
   message::Message,
   serialization::{
     Serialization, SerializationErrorKind, SerializationExtension, Serializer, SerializerWithStringManifest,
@@ -54,16 +50,12 @@ use fraktor_remote_kernel::kernel::{
     ArteryMessageSerializer, ArterySerializationSetup, CompressionLimits,
   },
 };
+use support::{start_system, start_system_from};
 
-struct TestBoundary;
+mod support {
+  mod serializing_system;
 
-impl ShardBoundary for TestBoundary {
-  fn close(&self) {}
-
-  fn monotonic_time(&self) -> Option<Duration> {
-    static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
-    Some(STARTED.elapsed())
-  }
+  pub(super) use serializing_system::{start_system, start_system_from};
 }
 
 struct EmptyActor;
@@ -75,12 +67,11 @@ impl Actor for EmptyActor {
 }
 
 fn default_address() -> Address {
-  Address::with_host_port("pekko", "artery-serializer-spec", "127.0.0.1", 25520)
+  Address::with_host_port("pekko", "serializers", "127.0.0.1", 25520)
 }
 
-fn start_system(limits: CompressionLimits) -> ActorSystem {
-  let setup = ArterySerializationSetup::with_config(limits, default_address()).prepend_to(ActorSystemSetup::empty());
-  ActorSystem::with_setup("artery-serializer-spec", Arc::new(TestBoundary), setup)
+fn start_system_with_limits(limits: CompressionLimits) -> ActorSystem {
+  start_system_from(ActorSystemSetup::empty(), |address| ArterySerializationSetup::with_config(limits, address))
 }
 
 fn new_serializer(system: &ActorSystem) -> ArteryMessageSerializer {
@@ -105,7 +96,7 @@ fn round_trip_typed<T: Clone + PartialEq + Debug + Send + Sync + 'static>(
 
 #[test]
 fn resolve_serializer_for_all_artery_control_messages() {
-  let mut system = start_system(CompressionLimits::default());
+  let mut system = start_system();
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
   let actor_a = system.actor_of(Props::new(|| EmptyActor));
   let actor_b = system.actor_of(Props::new(|| EmptyActor));
@@ -168,7 +159,7 @@ fn resolve_serializer_for_all_artery_control_messages() {
 
 #[test]
 fn serialize_and_deserialize_all_artery_control_messages() {
-  let mut system = start_system(CompressionLimits::default());
+  let mut system = start_system();
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
   let serializer = new_serializer(&system);
   let actor_a = system.actor_of(Props::new(|| EmptyActor));
@@ -250,7 +241,7 @@ fn serialize_and_deserialize_all_artery_control_messages() {
 
 #[test]
 fn not_support_unique_addresses_without_host_or_port() {
-  let system = start_system(CompressionLimits::default());
+  let system = start_system();
   let serializer = ArteryMessageSerializer::new(system.downgrade());
   let local_only = UniqueAddress::new(Address::new("pekko", "local-sys"), 42);
   let error = serializer
@@ -263,7 +254,7 @@ fn not_support_unique_addresses_without_host_or_port() {
 #[test]
 fn reject_compression_table_advertisement_with_more_entries_than_configured_maximum() {
   let max = 16;
-  let system = start_system(CompressionLimits::new(max, max));
+  let system = start_system_with_limits(CompressionLimits::new(max, max));
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
 
   let build_adv = |entries: usize| -> Vec<u8> {
@@ -303,7 +294,7 @@ fn reject_compression_table_advertisement_with_more_entries_than_configured_maxi
 
 #[test]
 fn reject_compression_table_advertisement_whose_keys_and_values_disagree_in_length() {
-  let system = start_system(CompressionLimits::default());
+  let system = start_system();
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
 
   let mut writer = ProtoWriter::new();
@@ -330,7 +321,7 @@ fn reject_compression_table_advertisement_whose_keys_and_values_disagree_in_leng
 
 #[test]
 fn reject_compression_table_version_that_does_not_fit_in_a_byte() {
-  let system = start_system(CompressionLimits::default());
+  let system = start_system();
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
 
   let mut adv = ProtoWriter::new();
@@ -365,7 +356,7 @@ fn reject_compression_table_version_that_does_not_fit_in_a_byte() {
 
 #[test]
 fn accept_the_whole_byte_range_of_compression_table_versions() {
-  let system = start_system(CompressionLimits::default());
+  let system = start_system();
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
   let serializer = ArteryMessageSerializer::new(system.downgrade());
 
@@ -380,7 +371,7 @@ fn accept_the_whole_byte_range_of_compression_table_versions() {
 
 #[test]
 fn reject_invalid_manifest() {
-  let system = start_system(CompressionLimits::default());
+  let system = start_system();
   let serializer = ArteryMessageSerializer::new(system.downgrade());
   let invalid = Message::new(String::from("INVALID"));
   let err = serializer.manifest_for(&invalid).expect_err("invalid manifest must fail");
@@ -390,7 +381,7 @@ fn reject_invalid_manifest() {
 
 #[test]
 fn reject_deserialization_with_invalid_manifest() {
-  let system = start_system(CompressionLimits::default());
+  let system = start_system();
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
   let err = serialization
     .deserialize(&[], ArteryMessageSerializer::DEFAULT_ID, "INVALID")
@@ -401,7 +392,7 @@ fn reject_deserialization_with_invalid_manifest() {
 
 #[test]
 fn local_actor_ref_advertisement_includes_host_address_and_uid_on_the_wire() {
-  let mut system = start_system(CompressionLimits::default());
+  let mut system = start_system();
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
   let serializer = new_serializer(&system);
   assert_eq!(serializer.default_address(), Some(&default_address()));
@@ -424,7 +415,7 @@ fn local_actor_ref_advertisement_includes_host_address_and_uid_on_the_wire() {
     })
     .expect("scan protobuf fields");
 
-  let expected_key = format!("pekko://artery-serializer-spec@127.0.0.1:25520/user/local-worker#{}", actor_a.uid());
+  let expected_key = format!("pekko://serializers@127.0.0.1:25520/user/local-worker#{}", actor_a.uid());
   assert_eq!(wire_keys, vec![expected_key, String::new()]);
 
   let decoded = serialization
@@ -441,7 +432,7 @@ fn local_actor_ref_advertisement_includes_host_address_and_uid_on_the_wire() {
 
 #[test]
 fn remote_and_unresolved_actor_refs_preserve_identity_and_uid_in_compression_advertisement() {
-  let mut system = start_system(CompressionLimits::default());
+  let mut system = start_system();
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
   let serializer = new_serializer(&system);
 
@@ -450,8 +441,8 @@ fn remote_and_unresolved_actor_refs_preserve_identity_and_uid_in_compression_adv
 
   let remote_with_uid = "pekko://peer@10.0.0.2:2552/user/remote-worker#77";
   let remote_without_uid = "pekko://peer@10.0.0.2:2552/user/remote-plain";
-  let stopped_local = "pekko://artery-serializer-spec@127.0.0.1:25520/user/stopped#42";
-  let stale_local = format!("pekko://artery-serializer-spec@127.0.0.1:25520/user/reborn#{stale_uid}");
+  let stopped_local = "pekko://serializers@127.0.0.1:25520/user/stopped#42";
+  let stale_local = format!("pekko://serializers@127.0.0.1:25520/user/reborn#{stale_uid}");
   let foreign_hostless = "pekko://other-local/user/unreachable#9";
 
   let mut writer = ProtoWriter::new();
@@ -504,7 +495,9 @@ fn remote_and_unresolved_actor_refs_preserve_identity_and_uid_in_compression_adv
   assert_eq!(stale_ref.path().to_string_without_address(), "/user/reborn");
 
   let (ref foreign_ref, _) = entries[4];
-  assert_eq!(*foreign_ref, system.dead_letters());
+  // A remote reference refuses a path without a host (`RemoteActorRefProvider.scala:592-610,730-731`).
+  assert!(foreign_ref.is_empty_local());
+  assert_eq!(foreign_ref.path().to_serialization_format(), foreign_hostless);
 
   let reencoded = serializer
     .to_binary(&Message::new(ActorRefCompressionAdvertisement::new(
@@ -562,7 +555,7 @@ fn split_unique_address_then_uid(expected: &UniqueAddress) -> (Vec<u8>, Vec<u8>)
 
 #[test]
 fn merges_repeated_embedded_unique_addresses_in_lifecycle_and_delivery_messages() {
-  let system = start_system(CompressionLimits::default());
+  let system = start_system();
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
   let serializer = new_serializer(&system);
   let from = unique_address();
@@ -675,7 +668,7 @@ fn merges_repeated_embedded_unique_addresses_in_lifecycle_and_delivery_messages(
 
 #[test]
 fn merges_repeated_embedded_unique_addresses_in_compression_messages() {
-  let system = start_system(CompressionLimits::default());
+  let system = start_system();
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
   let from = unique_address();
   let (addr_only, uid_only) = split_unique_address_then_uid(&from);
@@ -765,7 +758,7 @@ fn merges_repeated_embedded_unique_addresses_in_compression_messages() {
 
 #[test]
 fn round_trip_remote_actor_ref_advertisement_preserves_equality_and_compression_lookup() {
-  let system = start_system(CompressionLimits::default());
+  let system = start_system();
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
   let serializer = new_serializer(&system);
 
@@ -801,7 +794,7 @@ fn encode_packed_u32(values: &[u32]) -> Vec<u8> {
 
 #[test]
 fn decode_packed_and_mixed_compression_dictionary_values() {
-  let system = start_system(CompressionLimits::default());
+  let system = start_system();
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
 
   let mut manifest_adv = ProtoWriter::new();
@@ -884,8 +877,7 @@ fn default_compression_limits_match_pekko_reference_conf_default_of_256() {
   assert_eq!(CompressionLimits::DEFAULT_MAX_ENTRIES, 256);
   assert_eq!(CompressionLimits::default(), CompressionLimits::new(256, 256));
 
-  let setup = ArterySerializationSetup::setup().prepend_to(ActorSystemSetup::empty());
-  let system = ActorSystem::with_setup("artery-default-limit-spec", Arc::new(TestBoundary), setup);
+  let system = start_system_from(ActorSystemSetup::empty(), |_| ArterySerializationSetup::setup());
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
   let serializer = ArteryMessageSerializer::new(system.downgrade());
   assert_eq!(serializer.limits(), CompressionLimits::new(256, 256));
@@ -943,7 +935,7 @@ fn default_compression_limits_match_pekko_reference_conf_default_of_256() {
 
   system.terminate();
 
-  let expanded_system = start_system(CompressionLimits::new(300, 300));
+  let expanded_system = start_system_with_limits(CompressionLimits::new(300, 300));
   let expanded_serialization = expanded_system.extension(&SerializationExtension).expect("serialization extension");
   assert!(expanded_serialization
     .deserialize(
@@ -957,7 +949,7 @@ fn default_compression_limits_match_pekko_reference_conf_default_of_256() {
 
 #[test]
 fn no_sender_stand_in_encodes_as_empty_representation_and_decodes_to_dead_letters() {
-  let mut system = start_system(CompressionLimits::default());
+  let mut system = start_system();
   let serialization = system.extension(&SerializationExtension).expect("serialization extension");
   let serializer = new_serializer(&system);
 
@@ -1029,7 +1021,7 @@ fn no_sender_stand_in_encodes_as_empty_representation_and_decodes_to_dead_letter
 
 #[test]
 fn borrows_static_manifests() {
-  let system = start_system(CompressionLimits::default());
+  let system = start_system();
   let serializer = new_serializer(&system);
   assert!(matches!(serializer.try_manifest(&Message::new(FlushAck::new(3))), Ok(Cow::Borrowed("p"))));
   system.terminate();

@@ -16,14 +16,12 @@
 
 //! The resolve caches of an actor system (`ActorRefResolveCache.scala:37-70`).
 
-use alloc::{format, string::String, vec::Vec};
+use alloc::{string::String, vec::Vec};
 
-use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::{ActorSystem, WeakActorSystem},
-    address::AddressDisplay,
     extension::{Extension, ExtensionError, ExtensionId},
   },
   sync::SpinLockFactory,
@@ -40,16 +38,13 @@ use crate::kernel::sync::LockCell;
 /// never more caches than there were callers at the same time.
 pub(super) struct ActorRefResolveCaches {
   system: WeakActorSystem,
-  default_address: Option<Address>,
   idle: LockCell<Vec<ActorRefResolveCache>>,
 }
 
 impl ActorRefResolveCaches {
   /// Resolves `path`. No lock is held meanwhile, because a resolution can publish a log event.
   pub(super) fn resolve(&self, path: String) -> ActorRef {
-    let idle = self.idle.with(Vec::pop);
-    let mut cache =
-      idle.unwrap_or_else(|| ActorRefResolveCache::new(self.system.clone(), self.default_address.clone()));
+    let mut cache = self.idle.with(Vec::pop).unwrap_or_else(|| ActorRefResolveCache::new(self.system.clone()));
     let reference = cache.resolve(path);
     self.idle.with(|idle| idle.push(cache));
     reference
@@ -58,18 +53,8 @@ impl ActorRefResolveCaches {
 
 impl Extension for ActorRefResolveCaches {}
 
-/// Finds the caches of a system for the address it is reached at, which decides what a path leads to.
-pub(super) struct ActorRefResolveCachesId {
-  default_address: Option<Address>,
-  name: String,
-}
-
-impl ActorRefResolveCachesId {
-  pub(super) fn new(default_address: Option<Address>) -> Self {
-    let name = default_address.as_ref().map(|address| format!("{}", AddressDisplay::new(address))).unwrap_or_default();
-    Self { default_address, name }
-  }
-}
+/// Finds the caches of a system.
+pub(super) struct ActorRefResolveCachesId;
 
 impl ExtensionId for ActorRefResolveCachesId {
   type Ext = ActorRefResolveCaches;
@@ -77,12 +62,7 @@ impl ExtensionId for ActorRefResolveCachesId {
   fn create_extension(&self, system: &mut ActorSystem) -> Result<ActorRefResolveCaches, ExtensionError> {
     Ok(ActorRefResolveCaches {
       system: system.downgrade(),
-      default_address: self.default_address.clone(),
       idle: LockCell::new(SpinLockFactory.new_lock(), Vec::new()),
     })
-  }
-
-  fn instance_name(&self) -> &str {
-    &self.name
   }
 }

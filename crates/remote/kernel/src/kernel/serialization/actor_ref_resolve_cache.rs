@@ -18,7 +18,6 @@
 
 use alloc::string::String;
 
-use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::WeakActorSystem},
   sync::Arc,
@@ -48,18 +47,14 @@ impl ActorRefResolveCache {
   /// How many lookups later an entry that was not used again may be evicted.
   const EVICT_AGE_THRESHOLD: usize = 600;
 
-  pub(crate) fn new(system: WeakActorSystem, default_address: Option<Address>) -> Self {
-    Self::with_remote_daemon(system, default_address, Arc::new(|_: &ActorPath| None))
+  pub(crate) fn new(system: WeakActorSystem) -> Self {
+    Self::with_remote_daemon(system, Arc::new(|_: &ActorPath| None))
   }
 
   /// Also looks in `remote_daemon` for a path below `/remote`, which the actor tree does not hold
   /// (`RemoteActorRefProvider.scala:250-256`).
-  pub(crate) fn with_remote_daemon(
-    system: WeakActorSystem,
-    default_address: Option<Address>,
-    remote_daemon: RemoteDaemonLookup,
-  ) -> Self {
-    let policy = ResolvePath { system, default_address, remote_daemon };
+  pub(crate) fn with_remote_daemon(system: WeakActorSystem, remote_daemon: RemoteDaemonLookup) -> Self {
+    let policy = ResolvePath { system, remote_daemon };
     let references = LruBoundedCache::new(Self::CAPACITY, Self::EVICT_AGE_THRESHOLD, policy)
       .expect("the capacity is a power of two and not below the threshold");
     Self { references }
@@ -95,13 +90,12 @@ impl ActorRefResolveCache {
 
 struct ResolvePath {
   system: WeakActorSystem,
-  default_address: Option<Address>,
   remote_daemon: RemoteDaemonLookup,
 }
 
 impl LruCachePolicy<String, ActorRef> for ResolvePath {
   fn compute(&mut self, path: &String) -> ActorRef {
-    let reference = ActorRefFormat::new(&self.system, self.default_address.as_ref(), None).resolve_anew(path);
+    let reference = ActorRefFormat::resolve_anew(&self.system, path);
     if ActorRefResolveCache::is_unresolved_remote(&reference) {
       return (self.remote_daemon)(&reference.path()).unwrap_or(reference);
     }

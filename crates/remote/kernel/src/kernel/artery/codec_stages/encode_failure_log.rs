@@ -75,7 +75,7 @@ impl EncodeFailureLog {
       "Failed to serialize oversized message [{}].",
       &[name],
     );
-    let mut references = ActorRefResolveCache::new(self.0.clone(), None);
+    let mut references = ActorRefResolveCache::new(self.0.clone());
     let mut resolve = |path: &str| references.resolve(path.to_string());
     let sender = envelope.sender().map(&mut resolve);
     let recipient = envelope.recipient().map_or_else(|| self.0.dead_letters().no_sender(), resolve);

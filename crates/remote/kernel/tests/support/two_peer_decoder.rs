@@ -149,7 +149,6 @@ impl TwoPeerDecoder {
     let (associations, now) = (transport.clone(), clock.clone());
     let decoder = DecoderStage::new(
       system.downgrade(),
-      None,
       move |uid| associations.association(uid),
       move || now.now().as_nanos() as u64,
     );

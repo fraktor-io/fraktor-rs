@@ -16,11 +16,11 @@
 
 //! How the remote serializers write and read an actor reference.
 
-use alloc::{format, string::String, vec::Vec};
+use alloc::{string::String, vec::Vec};
 
 use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::WeakActorSystem, address::AddressDisplay},
+  actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::WeakActorSystem},
   serialization::SerializationError,
 };
 
@@ -57,34 +57,20 @@ impl<'a> ActorRefFormat<'a> {
   pub(super) fn resolve(&self, text: String) -> ActorRef {
     match self.resolve_caches {
       | Some(caches) => caches.resolve(text),
-      | None => self.resolve_anew(&text),
+      | None => Self::resolve_anew(self.system, &text),
     }
   }
 
-  /// Returns the reference that `text` names, or dead letters when it names none
-  /// (`RemoteActorRefProvider.scala:588-615`).
-  pub(super) fn resolve_anew(&self, text: &str) -> ActorRef {
+  /// Returns the reference that the provider of the system has for `text`, or dead letters when it is no path
+  /// (`RemoteActorRefProvider.scala:588-634`).
+  pub(super) fn resolve_anew(system: &WeakActorSystem, text: &str) -> ActorRef {
     let Some(path) = ActorPath::from_string(text) else {
-      return self.system.dead_letters();
+      return system.dead_letters();
     };
     if path == ActorRef::ignore().path() {
       return ActorRef::ignore();
     }
-    let local_root_address = self.local_root_address();
-    let path_address = path.root().address();
-    if *path_address == local_root_address {
-      return self.system.resolve_actor_ref(&path);
-    }
-    if self.default_address == Some(path_address) {
-      return match Self::with_local_root(&path, &local_root_address) {
-        | Some(local_path) => self.system.resolve_actor_ref(&local_path),
-        | None => self.system.dead_letters(),
-      };
-    }
-    if path_address.host().is_some() {
-      return ActorRef::for_remote_path(path);
-    }
-    self.system.dead_letters()
+    system.resolve_actor_ref(&path)
   }
 
   /// Writes `ContainerFormats.ActorRef`.
@@ -113,14 +99,5 @@ impl<'a> ActorRefFormat<'a> {
 
   fn local_root_address(&self) -> Address {
     self.system.dead_letters().path().root().address().clone()
-  }
-
-  fn with_local_root(path: &ActorPath, local_root_address: &Address) -> Option<ActorPath> {
-    let mut rebuilt = format!("{}{}", AddressDisplay::new(local_root_address), path.to_string_without_address());
-    if let Some((_, fragment)) = path.to_serialization_format().rsplit_once('#') {
-      rebuilt.push('#');
-      rebuilt.push_str(fragment);
-    }
-    ActorPath::from_string(&rebuilt)
   }
 }
