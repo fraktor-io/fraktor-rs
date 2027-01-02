@@ -71,11 +71,11 @@ impl FeedbackPromise {
     Self::notify(self.settle(result));
   }
 
-  /// Wakes the waiter of a settled feedback. On a host that catches panics, a panic of the waker
-  /// does not reach the caller: the outcome is already stored.
+  /// Wakes the waiter of a settled feedback. On a host that catches panics, neither a panic of the
+  /// waker nor one of the error that it throws reaches the caller: the outcome is already stored.
   pub(crate) fn notify(waker: Option<Waker>) {
     if let Some(waker) = waker {
-      drop(StreamError::catching(|| waker.wake()));
+      StreamError::run_cleanup(move || waker.wake());
     }
   }
 }

@@ -24,6 +24,8 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use crate::kernel::{
   error::StreamError,
   io::IoResult,
@@ -32,7 +34,7 @@ use crate::kernel::{
 
 struct IoResultSlot {
   outcome: Option<Result<IoResult, StreamError>>,
-  wakers: Vec<Waker>,
+  wakers: DropOneByOne<Vec<Waker>>,
 }
 
 /// A write-once cell completed by an IO stage with its [`IoResult`] or a failure.
@@ -53,7 +55,7 @@ impl IoResultFuture {
   /// An uncompleted future.
   #[must_use]
   pub fn new() -> Self {
-    Self { slot: Arc::new(LockCell::new(IoResultSlot { outcome: None, wakers: Vec::new() })) }
+    Self { slot: Arc::new(LockCell::new(IoResultSlot { outcome: None, wakers: DropOneByOne::default() })) }
   }
 
   /// Returns the outcome once completed (`Future.value`).
@@ -82,7 +84,7 @@ impl IoResultFuture {
     drop(fresh);
     let Some(wakers) = wakers else { return false };
     for waker in wakers {
-      drop(StreamError::catching(|| waker.wake()));
+      StreamError::run_cleanup(move || waker.wake());
     }
     true
   }
