@@ -462,6 +462,27 @@ fn a_tail_chopping_router_refuses_a_deadline_too_far_away() {
   assert_refused_without_a_question("TailChoppingTooLong", tail_chopping(TOO_LONG, DEADLINE));
 }
 
+/// Even when the first round runs before `scheduleOnce(within)`, `ref.ask(message)(Timeout(within))`
+/// rejects an out-of-range `within` before sending to the routee (`TailChopping.scala:84,96`).
+#[test]
+fn a_tail_chopping_router_on_calling_thread_refuses_a_deadline_too_far_away() {
+  let mut system = system("TailChoppingTooLongCalling");
+  let (sender, questions) = channel();
+  let pool = RouterConfig::new(PoolKind::TailChopping { within: TOO_LONG, interval: DEADLINE }, 1);
+  let props = Props::new(move || Forward(sender.clone()))
+    .with_dispatcher(CALLING_THREAD_DISPATCHER_ID)
+    .with_router(pool.with_router_dispatcher(CALLING_THREAD_DISPATCHER_ID));
+  let router = system.actor_of(props);
+  let (client, replies) = forward(&mut system);
+  router.tell("question", client);
+
+  let reply = replies.recv_timeout(dilated(LIMIT)).expect("the refusal arrives");
+  let cause = reply.downcast_ref::<Status>().and_then(Status::cause).expect("a failure");
+  assert!(cause.to_string().contains("too far in future"), "{cause}");
+  assert!(stays_quiet(&questions), "the routee is not asked");
+  assert!(replies.try_recv().is_err(), "one failure arrives");
+}
+
 /// `LightArrayRevolverScheduler.scala:127-132` checks the interval before the
 /// first question.
 #[test]
