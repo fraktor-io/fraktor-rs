@@ -22,7 +22,7 @@ The same files as `drop-isolated-field`: `crates/<group>/<role>/src/**` without 
 | `.text()`, `.to_string()`, `format!`, `format_args!`, `write!`, `writeln!` | The parameter whose name is the receiver, a direct argument, or a captured name such as `"{error}"` |
 | `.text()` of any other name whose first use is no guard either | A parameter whose type is or holds `ActorError`. A pattern gives the error in `Result<ActorError, _>` another name |
 
-- **A user value** is what `drop-isolated-field` takes for payload, or an `impl` of `Fn`, `FnMut`, `FnOnce`, `Future`, or of an iterator over payload. A reference, a guard, and a type parameter bounded by `Copy`, `Into`, `TryInto` or `AsRef` are none.
+- **A user value** is what `drop-isolated-field` takes for payload, or an `impl` of `Fn`, `FnMut`, `FnOnce`, `Future`, or of an iterator over payload. A reference, a guard, an `impl` that is `Copy` as well, and a type parameter bounded by `Copy`, `Into`, `TryInto` or `AsRef` are none.
 - **The first use** comes from the same flat scan as in `testkit-assertion-drop` (`src/rules/body_uses.rs`). A parameter that is never used has no guard.
 
 There is one finding for each parameter, which names the first operation, one for each comparison, and one for each call.

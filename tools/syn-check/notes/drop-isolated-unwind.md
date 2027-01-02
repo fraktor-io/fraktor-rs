@@ -29,12 +29,13 @@ A guard that a `move` closure makes does not exist until somebody calls the clos
 | `let task = move \|\| { let f = UserValue::new(f); .. }; value.clone();` | One finding |
 | `let f = UserValue::new(f); let task = move \|\| ..; value.clone();` | Clean |
 | `let task = UserValue::new(move \|\| f()); value.clone();` | Clean |
+| `let held = UserValue::new((move \|\| { value.clone(); f })());` | One finding |
 | `value.clone(); let f = UserValue::new(f);` | One finding |
 | `spawn(move \|\| { let f = UserValue::new(f); .. resume_unwind(failure) })` | Clean |
 | `let task = move \|\| { let f = UserValue::new(f); .. }; let trigger = move \|\| value.clone();` | One finding |
 | `let copy = UserValue::new(value.clone());` with an owned `value` | One finding |
 
-A guard counts for an operation when its call ends in front of the end of the operation. So `catch_send(.., UserValue::new(f))` is clean, and `UserValue::new(Both::of(f, value.clone()))` is not. What a closure in the argument of the guard does, runs behind the guard.
+A guard counts for an operation when its call ends in front of the end of the operation. So `catch_send(.., UserValue::new(f))` is clean, and `UserValue::new(Both::of(f, value.clone()))` is not. What a `move` closure or an `async move` block does, runs behind the guard when the guard gets it as it is, or as a part of a tuple, of `Box::new(..)`, `Arc::new(..)` or `Rc::new(..)`, or of a constructor such as `Some(..)`. Any other one in the argument, as in `UserValue::new((move || { value.clone(); f })())` or `UserValue::new(build(move || ..))`, may run before the guard is there, so the guard does not count for it.
 
 There is one finding for each parameter, which names an operation without a guard. The order in the source counts, not what runs: an operation in a closure counts where the closure is written, also when it is called behind the guard. A parameter that is itself the argument of the rethrow, as in `resume_unwind(payload)`, does not count for that operation.
 

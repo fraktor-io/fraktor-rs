@@ -154,3 +154,12 @@ fn guards_before_the_future<T>(f: impl Fn(T), value: T) -> impl Future<Output = 
   let (f, value) = (UserValue::new(f), UserValue::new(value));
   async move { f(value.into_inner()) }
 }
+
+fn copies_without_a_name(f: impl Fn() + Copy, g: impl Fn() + Copy, message: Message) -> impl Fn() {
+  move || send(f, g, &message)
+}
+
+struct Copies<F: Fn() + Copy, M> {
+  f: F,
+  message: M,
+}

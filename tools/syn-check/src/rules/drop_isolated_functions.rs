@@ -35,6 +35,9 @@ const HOLDERS: [(&str, &str); 4] = [
   ("StageTarget", "crates/stream/kernel/src/kernel/actor_interop/stage_target.rs"),
 ];
 
+/// The bound of a type that has no `Drop`.
+const COPY: [&str; 1] = ["Copy"];
+
 /// What is wrong with a field and with a captured parameter.
 const PROBLEM: &str = "is, or lies next to, a function of the user, and has no `UserValue` or `DropOneByOne`";
 
@@ -66,8 +69,8 @@ impl Rule for DropIsolatedFunctions {
 /// The names that stand for a function of the user in one file, whatever item they belong to.
 #[derive(Clone, Default)]
 struct FunctionNames {
-  /// Type parameters that a `struct`, an `enum` or an `impl` bounds by `Fn`, `FnMut` or `FnOnce`. Those of a function
-  /// count in that function only.
+  /// Type parameters that a `struct`, an `enum` or an `impl` bounds by `Fn`, `FnMut` or `FnOnce`, and not by `Copy`.
+  /// Those of a function count in that function only.
   params: BTreeSet<String>,
   /// The `type` aliases of a function, and the names of `HOLDERS` whose function has no guard.
   aliases: BTreeSet<String>,
@@ -82,14 +85,15 @@ impl FunctionNames {
 
   fn add_params(&mut self, generics: &Generics) {
     let params = generics.type_params().map(|param| &param.ident);
-    self.params.extend(params.filter(|name| is_bounded(generics, name, &FUNCTIONS)).map(Ident::to_string));
+    let params = params.filter(|name| is_bounded(generics, name, &FUNCTIONS) && !is_bounded(generics, name, &COPY));
+    self.params.extend(params.map(Ident::to_string));
   }
 
   /// The names in `function`, whose own bounds count as well. A function that is `Copy` has no `Drop`.
   fn within(&self, function: &Function<'_>) -> Self {
     let mut names = self.clone();
     for name in function.type_params() {
-      if function.is_bounded(name, &["Copy"]) {
+      if function.is_bounded(name, &COPY) {
         names.params.remove(&name.to_string());
       } else if function.is_bounded(name, &FUNCTIONS) {
         names.params.insert(name.to_string());
@@ -164,7 +168,7 @@ struct Items<'a> {
 
 impl Items<'_> {
   fn check_fields(&mut self, owner: &str, generics: &Generics, fields: &Fields) {
-    let scope = TypeParams::of([generics]);
+    let scope = TypeParams::of([generics]).without(|name| is_bounded(generics, name, &COPY));
     let mut held = Vec::new();
     for (index, field) in fields.iter().enumerate() {
       let is_function = self.names.holds_function(&field.ty);

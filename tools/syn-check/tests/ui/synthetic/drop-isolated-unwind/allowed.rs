@@ -130,4 +130,8 @@ impl<T: Clone, K, N: Copy> Stage<T, K, N> {
       catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|failure| resume_unwind(failure));
     });
   }
+
+  fn guards_a_boxed_closure(value: &T, f: impl FnOnce(T)) {
+    let f = DropOneByOne(Some(Box::new(move || f(value.clone())) as Box<dyn FnOnce()>));
+  }
 }
