@@ -102,9 +102,9 @@ impl RemoteSerializerPort<usize> for Length {
     Ok(())
   }
 
-  fn deserialize(&self, _: u32, _: &str, bytes: &[u8]) -> Option<usize> {
+  fn deserialize(&self, _: u32, _: &str, bytes: &[u8]) -> Result<usize, ()> {
     self.0.set(self.0.get() + 1);
-    Some(bytes.len())
+    Ok(bytes.len())
   }
 }
 

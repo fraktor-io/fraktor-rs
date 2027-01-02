@@ -2,11 +2,11 @@ category: Temporary
 topic: Diagnostics for inbound serializer failures
 pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:695-706'
 current_behavior: >-
-  Pekko logs the cause, sender address, serializer ID and manifest.
-  The kernel reports a typed drop without that diagnostic context.
+  Pekko logs the cause, sender address, serializer ID and manifest. The
+  DeserializerStage does so too. InboundConnection, the other path of inbound
+  frames in the kernel, reports a typed drop without that diagnostic context.
 issue: '#446'
 resolution_plan: >-
-  Propagate failure details to the host during serialization error handling
-  and use the remote logging hooks from #457 to report them. Verify recovery
-  after a rejected message as well as the diagnostic fields.
+  Replace InboundConnection with the stages when the transport runs them, or
+  report the failure details from it as well.
 status: open

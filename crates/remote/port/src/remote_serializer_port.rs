@@ -20,7 +20,7 @@ use alloc::borrow::Cow;
 
 /// Serializes and deserializes the user messages the kernel carries.
 pub trait RemoteSerializerPort<M> {
-  /// Why a message could not be serialized.
+  /// Why a message could not be serialized or deserialized.
   type Error;
 
   /// The identifier of the serializer that takes `message`, written into the envelope header.
@@ -48,12 +48,17 @@ pub trait RemoteSerializerPort<M> {
   /// discarded and the message is not sent (`Codecs.scala:157,175-209`).
   fn serialize(&self, message: &M, write: &mut dyn FnMut(&[u8])) -> Result<(), Self::Error>;
 
-  /// Rebuilds a message from its serializer, manifest, and bytes; `None` when it cannot.
+  /// Rebuilds a message from its serializer, manifest, and bytes.
   ///
   /// The arguments come from the network, also from a peer that has not completed its handshake or is
-  /// quarantined, so an implementation returns `None` for any input it cannot read and does not
+  /// quarantined, so an implementation returns an error for any input it cannot read and does not
   /// panic. Pekko catches what its serializers throw and drops the message
   /// (`Codecs.scala:693-705`). The kernel catches nothing: a panic leaves the call that passed in the
   /// received bytes.
-  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<M>;
+  ///
+  /// # Errors
+  ///
+  /// The serializer's error when it cannot read the message. The message is then dropped, and a stage
+  /// that deserializes logs the error as the cause (`Codecs.scala:695-706`).
+  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<M, Self::Error>;
 }

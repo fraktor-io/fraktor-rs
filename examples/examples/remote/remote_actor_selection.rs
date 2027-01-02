@@ -156,6 +156,29 @@ fn patterns_to_path(patterns: &[SelectionPathElement]) -> Option<String> {
 #[derive(Clone, Copy)]
 struct WireSerializer;
 
+impl WireSerializer {
+  fn read(serializer: u32, manifest: &str, bytes: &[u8]) -> Option<SelectionWire> {
+    if serializer != WIRE_SERIALIZER_ID {
+      return None;
+    }
+    match manifest {
+      | MANIFEST_SELECTION => decode_selection_envelope(bytes).map(SelectionWire::InboundSelection),
+      | MANIFEST_IDENTITY => {
+        let mut parts = str::from_utf8(bytes).ok()?.splitn(3, '|');
+        let correlation_id = parts.next()?.parse().ok()?;
+        let path = parts.next()?.to_owned();
+        let found = parts.next()?.parse().ok()?;
+        Some(SelectionWire::Identity { correlation_id, path, found })
+      },
+      | MANIFEST_REPLY => {
+        let mut parts = str::from_utf8(bytes).ok()?.splitn(2, '|');
+        Some(SelectionWire::Reply { from: parts.next()?.to_owned(), payload: parts.next()?.to_owned() })
+      },
+      | _ => None,
+    }
+  }
+}
+
 impl RemoteSerializerPort<SelectionWire> for WireSerializer {
   type Error = ();
 
@@ -185,25 +208,8 @@ impl RemoteSerializerPort<SelectionWire> for WireSerializer {
     Ok(())
   }
 
-  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<SelectionWire> {
-    if serializer != WIRE_SERIALIZER_ID {
-      return None;
-    }
-    match manifest {
-      | MANIFEST_SELECTION => decode_selection_envelope(bytes).map(SelectionWire::InboundSelection),
-      | MANIFEST_IDENTITY => {
-        let mut parts = str::from_utf8(bytes).ok()?.splitn(3, '|');
-        let correlation_id = parts.next()?.parse().ok()?;
-        let path = parts.next()?.to_owned();
-        let found = parts.next()?.parse().ok()?;
-        Some(SelectionWire::Identity { correlation_id, path, found })
-      },
-      | MANIFEST_REPLY => {
-        let mut parts = str::from_utf8(bytes).ok()?.splitn(2, '|');
-        Some(SelectionWire::Reply { from: parts.next()?.to_owned(), payload: parts.next()?.to_owned() })
-      },
-      | _ => None,
-    }
+  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<SelectionWire, ()> {
+    Self::read(serializer, manifest, bytes).ok_or(())
   }
 }
 

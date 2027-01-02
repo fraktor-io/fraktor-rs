@@ -117,7 +117,7 @@ fn received_bytes_are_read_by_the_serializer_of_the_identifier() {
     assert_eq!(message.downcast_ref::<String>().map(String::as_str), Some(text));
   }
   for (id, manifest, bytes) in [(4711, "", [].as_slice()), (16, "ZZ", &[]), (16, "A", &[0xff]), (19, "", &[1])] {
-    assert!(read(id, manifest, bytes).is_none(), "{id} {manifest}");
+    assert!(read(id, manifest, bytes).is_err(), "{id} {manifest}");
   }
 }
 

@@ -107,8 +107,11 @@ impl RemoteSerializerPort<String> for StrictSerializer {
     Ok(())
   }
 
-  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<String> {
-    (serializer == 301 && manifest == self.accepted_manifest).then(|| String::from_utf8(bytes.to_vec()).ok()).flatten()
+  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<String, &'static str> {
+    (serializer == 301 && manifest == self.accepted_manifest)
+      .then(|| String::from_utf8(bytes.to_vec()).ok())
+      .flatten()
+      .ok_or("unreadable")
   }
 }
 

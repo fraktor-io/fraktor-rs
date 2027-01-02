@@ -138,8 +138,8 @@ impl RemoteSerializerPort<usize> for Length {
     Ok(())
   }
 
-  fn deserialize(&self, _: u32, _: &str, bytes: &[u8]) -> Option<usize> {
-    (bytes.first() != Some(&UNREADABLE)).then_some(bytes.len())
+  fn deserialize(&self, _: u32, _: &str, bytes: &[u8]) -> Result<usize, ()> {
+    (bytes.first() != Some(&UNREADABLE)).then_some(bytes.len()).ok_or(())
   }
 }
 

@@ -118,8 +118,8 @@ impl RemoteSerializerPort<Vec<usize>> for Chunks {
     Ok(())
   }
 
-  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Option<Vec<usize>> {
-    None
+  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Result<Vec<usize>, ()> {
+    Err(())
   }
 }
 

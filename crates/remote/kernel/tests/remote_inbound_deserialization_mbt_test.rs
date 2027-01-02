@@ -106,9 +106,9 @@ impl RemoteSerializerPort<String> for RecordingSerializer {
     Ok(())
   }
 
-  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<String> {
+  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<String, ()> {
     self.0.borrow_mut().push(DecodeCall { serializer, manifest: manifest.to_owned(), bytes: bytes.to_vec() });
-    (serializer == 99 && manifest == "s").then(|| String::from_utf8(bytes.to_vec()).ok()).flatten()
+    (serializer == 99 && manifest == "s").then(|| String::from_utf8(bytes.to_vec()).ok()).flatten().ok_or(())
   }
 }
 

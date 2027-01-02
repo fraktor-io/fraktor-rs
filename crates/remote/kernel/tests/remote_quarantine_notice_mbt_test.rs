@@ -67,7 +67,7 @@ impl RemoteSerializerPort<()> for NoUserMessages {
     Ok(())
   }
 
-  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Option<()> {
+  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> result::Result<(), ()> {
     panic!("a control message is not decoded by the user serializer")
   }
 }

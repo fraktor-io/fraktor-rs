@@ -290,7 +290,10 @@ fn a_rejected_payload_is_reported_before_the_next_frame() {
   for from in ["unknown", "pekko://peer@remote:2500"] {
     assert!(stream.send(Packet::BadPayload).is_empty());
     stream.assert_returned();
-    let report = format!("Failed to deserialize message from [{from}] with serializer id [71] and manifest [data]. ");
+    let report = format!(
+      "Failed to deserialize message from [{from}] with serializer id [71] and manifest [data]. \
+       the serializer did not read the message: \"unreadable\""
+    );
     assert_eq!(stream.take_reports(), [report]);
     assert_eq!(stream.send(Packet::Data(1)).len(), 1);
     assert!(stream.take_reports().is_empty());

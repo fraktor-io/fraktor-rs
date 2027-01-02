@@ -77,8 +77,8 @@ impl RemoteSerializerPort<Message> for Refusing {
     write(&[0; 513][..if self.0 == FailedStep::Size { 513 } else { 1 }]);
     self.check(FailedStep::Payload)
   }
-  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Option<Message> {
-    None
+  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Result<Message, &'static str> {
+    Err("unreadable")
   }
 }
 
@@ -96,8 +96,8 @@ impl RemoteSerializerPort<Message> for OwnBinding {
   fn serialize(&self, _: &Message, _: &mut dyn FnMut(&[u8])) -> Result<(), &'static str> {
     Ok(())
   }
-  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Option<Message> {
-    None
+  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Result<Message, &'static str> {
+    Err("unreadable")
   }
 }
 

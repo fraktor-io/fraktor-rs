@@ -92,8 +92,8 @@ impl RemoteSerializerPort<String> for EchoSerializer {
     Ok(())
   }
 
-  fn deserialize(&self, _: u32, manifest: &str, _: &[u8]) -> Option<String> {
-    Some(manifest.to_owned())
+  fn deserialize(&self, _: u32, manifest: &str, _: &[u8]) -> result::Result<String, ()> {
+    Ok(manifest.to_owned())
   }
 }
 

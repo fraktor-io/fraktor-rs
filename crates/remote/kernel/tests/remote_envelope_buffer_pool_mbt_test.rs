@@ -116,8 +116,8 @@ impl RemoteSerializerPort<Text> for FailsOnBad {
     }
   }
 
-  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Option<Text> {
-    None
+  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Result<Text, ()> {
+    Err(())
   }
 }
 

@@ -266,9 +266,9 @@ impl RemoteSerializerPort<String> for Texts {
     }
   }
 
-  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<String> {
+  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<String, ()> {
     assert_eq!((serializer, manifest), (99, "s"));
-    String::from_utf8(bytes.to_vec()).ok().filter(|text| text != UNREADABLE)
+    String::from_utf8(bytes.to_vec()).ok().filter(|text| text != UNREADABLE).ok_or(())
   }
 }
 
