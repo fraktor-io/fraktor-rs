@@ -6,15 +6,14 @@ author names a Lightbend upstream file with `--source`.
 """
 
 import re
-from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
-from typing import NamedTuple
 
 from header_core import DEFAULT_PEKKO_NOTICE_LINES, strip_header_for_scan
 from notice_render import render_pekko_notice_lines
 from origin_evidence import classify, evidence_path
 from origin_pekko import COPYRIGHT, LIGHTBEND_NOTICE, PekkoIndex, source_files, third_party_evidence
+from source_tree import LEDGER, Tree, Version
 
 DERIVED = "Pekko 由来"
 # A file without evidence of its own inherits only from a module root that was ported for certain.
@@ -23,14 +22,6 @@ INHERITED_KINDS = frozenset({"移植マーカー", "Ported from", "Port of", "Mi
 UPSTREAM_LIGHTBEND = re.compile(r"Copyright[^\n]*(?:Lightbend|Typesafe)")
 ASF_NOTICE = "Licensed to the Apache Software Foundation (ASF)"
 NO_INDEX = PekkoIndex(paths=frozenset(), stems={}, types={}, folded={}, notices={})
-
-
-class Version(NamedTuple):
-    """A file in one tree, with `read` for the other files of that tree (None for a path that it lacks)."""
-
-    rel: str
-    text: str
-    read: Callable[[str], str | None]
 
 
 def carries_lightbend(notice):
@@ -74,7 +65,8 @@ class Provenance:
         self.repo = repo
         self._pekko_repo = pekko_repo
         self._stack = ExitStack()
-        self._opened = None
+        self._pekko = None
+        self._working_tree = Tree(self._read)
 
     def __enter__(self):
         return self
@@ -83,27 +75,28 @@ class Provenance:
         return self._stack.__exit__(*exc)
 
     def _open(self):
-        if self._opened is None:
-            from classify_file_origin import ledger_index
+        if self._pekko is None:
             from origin_pekko import open_pekko
 
-            ledger = ledger_index(self.repo)
-            self._opened = (ledger, self._stack.enter_context(open_pekko(self._pekko_repo)))
-        return self._opened
+            if not (self.repo / LEDGER).is_file():
+                raise FileNotFoundError(f"{LEDGER} is missing in {self.repo}")
+            self._pekko = self._stack.enter_context(open_pekko(self._pekko_repo))
+        return self._pekko
 
-    def _classify(self, rel, text):
-        ledger, pekko = self._open()
+    def _classify(self, version):
+        rel, text, tree = version
+        pekko = self._open()
         body = strip_header_for_scan(text)
-        verdict, kind, snippet, _flag, _reason = classify(rel, body, "crates", ledger, pekko)
+        verdict, kind, snippet, _flag, _reason = classify(rel, body, "crates", tree.ledger, pekko)
         if verdict != DERIVED:
             return verdict, kind, []
         hinted = [path for path in (evidence_path(snippet), snippet if kind == "原典同名" else None) if path]
-        return verdict, kind, source_files(body, ledger.get(rel), hinted, pekko)
+        return verdict, kind, source_files(body, tree.ledger.get(rel), hinted, pekko)
 
     def _named_sources(self, version):
         """The upstream files that the body spells out or the ledger records, without guesses from equal names."""
-        ledger, pekko = self._open()
-        return source_files(strip_header_for_scan(version.text), ledger.get(version.rel), [], pekko)
+        rel, text, tree = version
+        return source_files(strip_header_for_scan(text), tree.ledger.get(rel), [], self._open())
 
     def _read(self, rel):
         path = self.repo / rel
@@ -111,25 +104,30 @@ class Provenance:
 
     def working(self, rel, text):
         """The version of the file in the working tree."""
-        return Version(rel, text, self._read)
+        return Version(rel, text, self._working_tree)
 
     def _ported_root(self, version):
-        """The path and text of the module root that passes its provenance on to `version`, or None."""
-        root = module_root(version.rel)
-        text = None if root is None else version.read(root)
-        return (root, text) if text is not None and self._classify(root, text)[1] in INHERITED_KINDS else None
+        """The module root that passes its provenance on to `version`, or None."""
+        rel = module_root(version.rel)
+        text = None if rel is None else version.tree.read(rel)
+        root = None if text is None else Version(rel, text, version.tree)
+        return root if root is not None and self._classify(root)[1] in INHERITED_KINDS else None
 
     def _possible_sources(self, version):
         """Each upstream file that `version` may come from: its own, and those of its root unless it names one."""
-        own = self._classify(version.rel, version.text)[2]
         root = None if self._named_sources(version) else self._ported_root(version)
-        return own if root is None else own + self._classify(*root)[2]
+        return self._own_sources(version) + ([] if root is None else self._own_sources(root))
 
-    def _own_labels(self, rel, text):
-        verdict, _kind, sources = self._classify(rel, text)
+    def _own_sources(self, version):
+        """The upstream files that the file itself, the ledger or the frozen manifest of its tree points to."""
+        recorded = version.tree.manifest_sources(version.rel)
+        return self._classify(version)[2] + [source for source in recorded if source in self._open().paths]
+
+    def _own_labels(self, version):
+        verdict, _kind, sources = self._classify(version)
         if verdict != DERIVED:
             return []
-        return third_party_evidence(strip_header_for_scan(text), sources, self._open()[1].notices)
+        return third_party_evidence(strip_header_for_scan(version.text), sources, self._open().notices)
 
     def third_party_labels(self, rel, text):
         """The third-party notices that the file has to show, with those of its module root if it is derived.
@@ -140,16 +138,17 @@ class Provenance:
 
         root = str(Path(rel).parent) + ".rs"
         root_text = self._read(root)
-        if root_text is None or not self.is_derived(self.working(rel, text)):
-            return self._own_labels(rel, text)
-        return inherit_notices(self._own_labels(rel, text), self._own_labels(root, root_text))
+        version = self.working(rel, text)
+        if root_text is None or not self.is_derived(version):
+            return self._own_labels(version)
+        return inherit_notices(self._own_labels(version), self._own_labels(self.working(root, root_text)))
 
     def is_derived(self, version):
         """Whether the file itself, or a module root that was ported for certain, ties it to Pekko."""
-        return self._classify(version.rel, version.text)[0] == DERIVED or self._ported_root(version) is not None
+        return self._classify(version)[0] == DERIVED or self._ported_root(version) is not None
 
     def _upstream(self, source):
-        return (self._open()[1].tree / source).read_text(encoding="utf-8", errors="replace")
+        return (self._open().tree / source).read_text(encoding="utf-8", errors="replace")
 
     def _is_asf_only(self, source):
         text = self._upstream(source)
@@ -159,8 +158,9 @@ class Provenance:
         """Why the notice `before` may not lose its Lightbend line and become `after`, or None if it may.
 
         `versions` are the versions of the file to judge, the current one last. Each of them may come only
-        from upstream files that carry no Lightbend copyright, judged by its own path and module root, so
-        that rewording a comment, renaming the file or adding a citation hides nothing.
+        from upstream files that carry no Lightbend copyright, judged by its own path and by the module
+        root, ledger and frozen manifest of its own tree, so that rewording a comment, renaming the file,
+        adding a citation or editing a record hides nothing.
         A guess from an equal name can only refuse: every ASF-only file has the same notice, so nothing
         else would show that the guess is wrong.
         """
@@ -179,8 +179,8 @@ class Provenance:
     def may_leave_pekko(self, versions, before):
         """Whether a reviewed original may lose the notice `before` (#3532, and #4168 for other years).
 
-        Each version brings the module root of its own tree, so that evidence of the base commit stays
-        when the same change removes it from the root.
+        Each version brings the module root and the ledger of its own tree, so that evidence of the base
+        commit stays when the same change removes it there.
         """
         if before == DEFAULT_PEKKO_NOTICE_LINES:
             return True
