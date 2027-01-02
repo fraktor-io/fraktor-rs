@@ -664,3 +664,61 @@ fn a_loud_panic_of_a_serializer_is_a_state_that_cannot_be_read() {
   let refused = deserialize(&serialization, &record).expect_err("the serializer panics");
   assert_eq!(refused.kind(), io::ErrorKind::InvalidData);
 }
+
+const IN_CHILD: &str = "FRAKTOR_LOCAL_SNAPSHOT_STORE_CHILD";
+
+/// Runs `body` in a child process of this binary, which must come to its end by itself: two panics
+/// at once end the process.
+fn in_a_child_process(name: &str, body: impl FnOnce()) {
+  if env::var_os(IN_CHILD).is_some() {
+    return body();
+  }
+  let (_, module) = module_path!().split_once("::").expect("a module of the test binary");
+  let path = format!("{module}::{name}");
+  let output = process::Command::new(env::current_exe().expect("the path of this test binary"))
+    .args(["--exact", &path, "--nocapture"])
+    .env(IN_CHILD, "1")
+    .output()
+    .expect("the test binary runs again");
+  let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+  assert!(output.status.success(), "{name} ended with {}:\n{stdout}\n{stderr}", output.status);
+  assert!(stdout.contains("1 passed"), "the child ran no test:\n{stdout}\n{stderr}");
+}
+
+/// A value of the user. Its drop counts and panics.
+struct Held(Arc<AtomicUsize>);
+
+/// Captures the value in the closure that calls this.
+const fn keep(_: &Held) {}
+
+impl Drop for Held {
+  fn drop(&mut self) {
+    self.0.fetch_add(1, Ordering::AcqRel);
+    panic!("the drop of a value panics (expected)");
+  }
+}
+
+/// A store that is refused or that goes drops both of its functions (#4157).
+#[test]
+fn both_functions_of_a_store_go_once() {
+  in_a_child_process("both_functions_of_a_store_go_once", || {
+    let dir = TempDir::new("loud-functions");
+    for attempts in 1..=2 {
+      let dropped = Arc::new(AtomicUsize::new(0));
+      let (hook, check) = (Held(Arc::clone(&dropped)), Held(Arc::clone(&dropped)));
+      let store = LocalSnapshotStore::open_checking(
+        dir.path(),
+        file_dispatcher(),
+        NonZeroUsize::new(attempts).expect("not zero"),
+        move |_| keep(&hook),
+        move |_| {
+          keep(&check);
+          Ok(())
+        },
+      );
+      assert_eq!(store.is_ok(), attempts == 2);
+      drop(store);
+      assert_eq!(dropped.load(Ordering::Acquire), 2, "each function goes once");
+    }
+  });
+}

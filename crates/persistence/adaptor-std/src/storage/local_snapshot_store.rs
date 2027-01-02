@@ -39,6 +39,7 @@ use fraktor_actor_kernel::kernel::{
   },
   ignore_unwind,
   serialization::{Serialization, SerializationExtension, SerializerId},
+  UserValue,
 };
 use fraktor_persistence_kernel::{
   extension::{PersistenceDispatchers, PluginSettings},
@@ -77,8 +78,8 @@ struct LocalSnapshotCore {
   dirty_dir_sync: AtomicU64,
   synced_dir_sync: AtomicU64,
   max_load_attempts: NonZeroUsize,
-  on_load_failure: LoadFailureReceiver,
-  check_state: StateCheck,
+  on_load_failure: UserValue<LoadFailureReceiver>,
+  check_state: UserValue<StateCheck>,
 }
 
 /// Crash-safe file-based [`SnapshotStorePort`] storing one checksummed file per snapshot.
@@ -144,6 +145,9 @@ impl LocalSnapshotStore {
     on_load_failure: impl Fn(&SnapshotLoadFailure<'_>) + Send + Sync + 'static,
     check_state: impl Fn(&SnapshotRecord) -> io::Result<()> + Send + Sync + 'static,
   ) -> io::Result<Self> {
+    // They come before the checks, whose refusal drops both.
+    let on_load_failure: UserValue<LoadFailureReceiver> = UserValue::new(Box::new(on_load_failure));
+    let check_state: UserValue<StateCheck> = UserValue::new(Box::new(check_state));
     if max_load_attempts.get() < 2 {
       return Err(io::Error::new(io::ErrorKind::InvalidInput, "max_load_attempts must be at least 2"));
     }
@@ -156,8 +160,8 @@ impl LocalSnapshotStore {
       dirty_dir_sync: AtomicU64::new(0),
       synced_dir_sync: AtomicU64::new(0),
       max_load_attempts,
-      on_load_failure: Box::new(on_load_failure),
-      check_state: Box::new(check_state),
+      on_load_failure,
+      check_state,
     };
     Ok(Self { core: Arc::new(core), stream_dispatcher })
   }

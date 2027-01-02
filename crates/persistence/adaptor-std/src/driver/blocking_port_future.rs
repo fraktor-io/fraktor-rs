@@ -25,7 +25,7 @@ use std::{
   task::{Context, Poll, Waker},
 };
 
-use fraktor_actor_kernel::kernel::{actor::scheduler::TaskExecutor, catch_unwind, ignore_unwind};
+use fraktor_actor_kernel::kernel::{actor::scheduler::TaskExecutor, catch_unwind, ignore_unwind, UserValue};
 use fraktor_actor_port::{thread::NoThread, ExecutionFailure};
 
 #[cfg(test)]
@@ -81,43 +81,62 @@ impl<T> Slot<T> {
   }
 }
 
-/// Runs `action`. Its panic fails the future, as an exception fails the `Future` of a Pekko plugin.
-fn run_caught<T>(action: Action<T>, on_failure: FailureHandler<T>) -> T {
-  catch_unwind(action).unwrap_or_else(|payload| {
-    let message = panic_message(&*payload);
-    // The drop of what the user threw may panic too, and the future would never complete.
-    ignore_unwind(|| drop(payload));
-    on_failure(message)
-  })
+/// The action of a future, and what makes the output when the action fails. The panic of the drop of
+/// either one goes no further, so that it neither ends the process nor costs the output.
+struct Work<T> {
+  action: UserValue<Action<T>>,
+  on_failure: UserValue<FailureHandler<T>>,
+}
+
+impl<T> Work<T> {
+  fn new(action: impl FnOnce() -> T + Send + 'static, on_failure: impl FnOnce(String) -> T + Send + 'static) -> Self {
+    Self { action: UserValue::new(Box::new(action)), on_failure: UserValue::new(Box::new(on_failure)) }
+  }
+
+  /// Runs the action. Its panic fails the future, as an exception fails the `Future` of a Pekko plugin.
+  fn run_caught(self) -> T {
+    let Self { action, on_failure } = self;
+    catch_unwind(action.into_inner()).unwrap_or_else(|payload| {
+      let message = panic_message(&*payload);
+      // The drop of what the user threw may panic too, and the future would never complete.
+      ignore_unwind(|| drop(payload));
+      on_failure.into_inner()(message)
+    })
+  }
+
+  /// Returns the output of a future whose action nobody runs.
+  fn fail(self, message: &str) -> T {
+    self.on_failure.into_inner()(message.to_owned())
+  }
 }
 
 /// The work of one future on its way through the dispatcher. A dispatcher that cannot run it drops
 /// it, which completes the future with a failure, as `Future(...)` fails when its dispatcher refuses it
 /// (`Dispatcher.scala:103-118`).
 struct Job<T> {
-  work: Option<(Action<T>, FailureHandler<T>)>,
+  work: Option<Work<T>>,
   slot: Arc<Slot<T>>,
 }
 
 impl<T> Job<T> {
   fn run(mut self) {
-    if let Some((action, on_failure)) = self.work.take() {
-      self.slot.complete(run_caught(action, on_failure));
+    if let Some(work) = self.work.take() {
+      self.slot.complete(work.run_caught());
     }
   }
 }
 
 impl<T> Drop for Job<T> {
   fn drop(&mut self) {
-    if let Some((_action, on_failure)) = self.work.take() {
-      self.slot.complete(on_failure(DROPPED_BY_DISPATCHER.to_owned()));
+    if let Some(work) = self.work.take() {
+      self.slot.complete(work.fail(DROPPED_BY_DISPATCHER));
     }
   }
 }
 
 enum FuturePhase<T> {
-  Idle { executor: Arc<dyn TaskExecutor>, action: Action<T>, on_failure: FailureHandler<T> },
-  InPlace { action: Action<T>, on_failure: FailureHandler<T> },
+  Idle { executor: Arc<dyn TaskExecutor>, work: Work<T> },
+  InPlace(Work<T>),
   InFlight(Arc<Slot<T>>),
   Completed,
 }
@@ -139,7 +158,7 @@ impl<T: Send + 'static> BlockingPortFuture<T> {
     action: impl FnOnce() -> T + Send + 'static,
     on_failure: impl FnOnce(String) -> T + Send + 'static,
   ) -> Self {
-    Self { phase: FuturePhase::Idle { executor, action: Box::new(action), on_failure: Box::new(on_failure) } }
+    Self { phase: FuturePhase::Idle { executor, work: Work::new(action, on_failure) } }
   }
 
   /// Runs `action` in the first poll, on the polling thread, which returns its result.
@@ -147,7 +166,7 @@ impl<T: Send + 'static> BlockingPortFuture<T> {
     action: impl FnOnce() -> T + Send + 'static,
     on_failure: impl FnOnce(String) -> T + Send + 'static,
   ) -> Self {
-    Self { phase: FuturePhase::InPlace { action: Box::new(action), on_failure: Box::new(on_failure) } }
+    Self { phase: FuturePhase::InPlace(Work::new(action, on_failure)) }
   }
 }
 
@@ -167,10 +186,10 @@ impl<T: Send + 'static> Future for BlockingPortFuture<T> {
   fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
     let this = self.get_mut();
     match mem::replace(&mut this.phase, FuturePhase::Completed) {
-      | FuturePhase::Idle { executor, action, on_failure } => {
+      | FuturePhase::Idle { executor, work } => {
         let slot = Arc::new(Slot::new(cx.waker().clone()));
         this.phase = FuturePhase::InFlight(Arc::clone(&slot));
-        let job = Job { work: Some((action, on_failure)), slot };
+        let job = Job { work: Some(work), slot };
         // An execution context that the user gives may panic. The panic drops the job, which fails the
         // future, and goes no further, as `Future(...)` fails when `execute` throws.
         ignore_unwind(|| match executor.execute(Box::new(move || job.run())) {
@@ -185,7 +204,7 @@ impl<T: Send + 'static> Future for BlockingPortFuture<T> {
         });
         Poll::Pending
       },
-      | FuturePhase::InPlace { action, on_failure } => Poll::Ready(run_caught(action, on_failure)),
+      | FuturePhase::InPlace(work) => Poll::Ready(work.run_caught()),
       | FuturePhase::InFlight(slot) => {
         let output = slot.poll_result(cx.waker());
         if output.is_none() {

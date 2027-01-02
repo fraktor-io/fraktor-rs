@@ -23,16 +23,19 @@
 use std::{
   cell::Cell,
   env,
+  panic::{catch_unwind, AssertUnwindSafe},
   process::Command as Process,
   sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
   },
+  time::Duration,
 };
 
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_persistence_testkit::{
+  dilated,
   kit::{
     DurableStateTestKitPlugin, JournalOperation, PersistenceTestKit, PersistenceTestKitPlugin, ProcessingPolicy,
     ProcessingResult, TestKitError,
@@ -108,7 +111,9 @@ fn on_command(_: &Held, command: &Command) -> Effect<Held> {
 }
 
 /// Lets `body` run commands against an aggregate that keeps its state and replies if it is asked to.
-fn with_aggregate(body: impl FnOnce(DurableStateBehaviorTestKit<'_, Command, Held, TestKitCommand>)) {
+fn with_aggregate(
+  body: impl FnOnce(&ActorTestKit<TestKitCommand>, DurableStateBehaviorTestKit<'_, Command, Held, TestKitCommand>),
+) {
   let store = Arc::new(InMemoryDurableStateStore::new());
   let setup = ActorSystemSetup::empty().with_setup(DurableStateTestKitPlugin::persistence_setup(&store));
   let actors = ActorTestKit::with_setup("UserValueDropSpec", setup);
@@ -119,13 +124,13 @@ fn with_aggregate(body: impl FnOnce(DurableStateBehaviorTestKit<'_, Command, Hel
     aggregate.into_behavior(),
     SerializationSettings::DISABLED,
   );
-  body(kit);
+  body(&actors, kit);
 }
 
 #[test]
 fn the_command_and_the_state_of_a_result() {
   alone("the_command_and_the_state_of_a_result", || {
-    with_aggregate(|mut kit| {
+    with_aggregate(|_, mut kit| {
       let result = kit.run_command(Command::new(None));
       assert_eq!((result.command().held.0, result.state().0), ("command", "state"));
       let text =
@@ -140,7 +145,7 @@ fn the_command_and_the_state_of_a_result() {
 #[test]
 fn the_command_the_state_and_the_reply_of_a_result() {
   alone("the_command_the_state_and_the_reply_of_a_result", || {
-    with_aggregate(|mut kit| {
+    with_aggregate(|_, mut kit| {
       let result = kit.run_command_with_reply(|reply_to| Command::new(Some(reply_to)));
       assert_eq!((result.command().held.0, result.state().0, result.reply().0), ("command", "state", "reply"));
       assert!(format!("{result:?}").ends_with(r#"state: Held("state") }, reply: Held("reply") }"#), "{result:?}");
@@ -177,5 +182,26 @@ fn policies_on_top_of_each_other() {
       kit.fail_next_n_ops_cond_with(cond, 1, TestKitError::ExpectedFailure);
     }
     drops_each(3, || kit.reset_policy());
+  });
+}
+
+/// The actor system has ended and refuses the probe for the reply. So nobody calls the function (#4157).
+#[test]
+fn the_function_that_makes_a_command() {
+  alone("the_function_that_makes_a_command", || {
+    with_aggregate(|actors, mut kit| {
+      actors.system().terminate().await_result(dilated(Duration::from_secs(10)));
+      let held = Held("function");
+      let make = move |reply_to: ActorRef<Held>| {
+        let held: &Held = &held;
+        assert_eq!(held.0, "function");
+        Command::new(Some(reply_to))
+      };
+      drops_each(1, || {
+        let refused = catch_unwind(AssertUnwindSafe(|| drop(kit.run_command_with_reply(make)))).expect_err("no probe");
+        let reason = refused.downcast_ref::<String>().expect("a text");
+        assert!(!reason.contains("(expected)"), "the refusal comes out, and not the drop: {reason}");
+      });
+    });
   });
 }

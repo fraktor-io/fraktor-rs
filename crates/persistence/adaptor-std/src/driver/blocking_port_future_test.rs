@@ -23,7 +23,7 @@ use std::{
   pin::Pin,
   process::Command,
   sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     mpsc, Arc, Mutex,
   },
   task::{Context, Poll, Waker},
@@ -351,4 +351,69 @@ fn a_loud_panic_of_the_work_fails_its_future() {
   let failure = || Some(Err("blocking I/O task panicked".to_owned()));
   assert_eq!(drive_port_future(BlockingPortFuture::new(file_dispatcher(), work, Err), timeout), failure());
   assert_eq!(drive_port_future(BlockingPortFuture::in_place(work, Err), timeout), failure());
+}
+
+/// A value of the user. Its drop counts and panics.
+struct Held(Arc<AtomicUsize>);
+
+/// Captures the value in the closure that calls this.
+const fn keep(_: &Held) {}
+
+impl Drop for Held {
+  fn drop(&mut self) {
+    self.0.fetch_add(1, Ordering::AcqRel);
+    panic!("the drop of a value panics (expected)");
+  }
+}
+
+type Make = fn(Box<dyn FnOnce() -> usize + Send>, Box<dyn FnOnce(String) -> usize + Send>) -> BlockingPortFuture<usize>;
+
+fn on_the_dispatcher(
+  action: Box<dyn FnOnce() -> usize + Send>,
+  on_failure: Box<dyn FnOnce(String) -> usize + Send>,
+) -> BlockingPortFuture<usize> {
+  BlockingPortFuture::new(file_dispatcher(), action, on_failure)
+}
+
+fn in_place(
+  action: Box<dyn FnOnce() -> usize + Send>,
+  on_failure: Box<dyn FnOnce(String) -> usize + Send>,
+) -> BlockingPortFuture<usize> {
+  BlockingPortFuture::in_place(action, on_failure)
+}
+
+/// Nobody polls the future, which drops the work and the handler of its failure (#4157).
+#[test]
+fn an_unpolled_future_drops_both_of_its_functions() {
+  in_a_child_process("an_unpolled_future_drops_both_of_its_functions", || {
+    for make in [on_the_dispatcher as Make, in_place as Make] {
+      let dropped = Arc::new(AtomicUsize::new(0));
+      let (work, handler) = (Held(Arc::clone(&dropped)), Held(Arc::clone(&dropped)));
+      let work = move || {
+        keep(&work);
+        7
+      };
+      let handler = move |_| {
+        keep(&handler);
+        0
+      };
+      drop(make(Box::new(work), Box::new(handler)));
+      assert_eq!(dropped.load(Ordering::Acquire), 2, "each function goes once");
+    }
+  });
+}
+
+/// The handler of the failure goes unused, and the future has the result all the same (#4157).
+#[test]
+fn a_loud_drop_of_the_failure_handler_keeps_the_result() {
+  for make in [on_the_dispatcher as Make, in_place as Make] {
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let handler = Held(Arc::clone(&dropped));
+    let handler = move |_| {
+      keep(&handler);
+      0
+    };
+    let outcome = drive_port_future(make(Box::new(|| 7), Box::new(handler)), dilated(Duration::from_secs(2)));
+    assert_eq!((outcome, dropped.load(Ordering::Acquire)), (Some(7), 1));
+  }
 }

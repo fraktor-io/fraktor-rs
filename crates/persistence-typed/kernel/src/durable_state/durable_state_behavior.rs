@@ -60,7 +60,7 @@ type Handler<M, S> = dyn Fn(&S, &M, &StateSourcedEffector<S, M>) -> Effect<S> + 
 #[must_use]
 pub struct DurableStateBehavior<M: 'static, S> {
   config: StateSourcedEffectorConfig<S>,
-  handler: Arc<Handler<M, S>>,
+  handler: UserValue<Arc<Handler<M, S>>>,
 }
 
 impl<M, S> DurableStateBehavior<M, S>
@@ -84,9 +84,10 @@ where
   where
     S: Clone + Sync,
   {
-    // It comes before the check of the ID, whose panic would drop the handler.
+    // They come before the check of the ID, whose panic drops both.
+    let (empty, handler) = (UserValue::new(empty), UserValue::new(handler));
     let handler = Self::handler(move |state, command, _| handler(state, command));
-    let config = StateSourcedEffectorConfig::new(persistence_id, move || empty.clone(), NoOpSnapshotAdapter);
+    let config = StateSourcedEffectorConfig::new(persistence_id, move || S::clone(&empty), NoOpSnapshotAdapter);
     Self { config, handler }
   }
 
@@ -128,9 +129,9 @@ where
   /// Keeps `handler` in a form whose drop keeps a panic inside, whoever holds it last.
   fn handler<R: Into<Effect<S>>>(
     handler: impl Fn(&S, &M, &StateSourcedEffector<S, M>) -> R + Send + Sync + 'static,
-  ) -> Arc<Handler<M, S>> {
+  ) -> UserValue<Arc<Handler<M, S>>> {
     let handler = UserValue::new(handler);
-    Arc::new(move |state, command, effector| handler(state, command, effector).into())
+    UserValue::new(Arc::new(move |state, command, effector| handler(state, command, effector).into()))
   }
 
   /// Returns the ID under which the store keeps the state.
@@ -209,9 +210,11 @@ where
     Behaviors::setup(move |_| {
       let capacity = usize::try_from(config.settings.stash_capacity.get());
       let stash = Arc::new(UserStash::new(capacity.unwrap_or(usize::MAX)));
-      let (handler, commands, settings) = (Arc::clone(&handler), Arc::clone(&stash), Arc::clone(&config));
+      let handler = UserValue::new(Arc::clone(&handler));
+      let (commands, settings) = (Arc::clone(&stash), Arc::clone(&config));
       StateSourcedEffector::behavior_with_user_stash(Arc::clone(&config), Some(stash), move |ctx, _, effector| {
-        let (handler, stash, settings) = (Arc::clone(&handler), Arc::clone(&commands), Arc::clone(&settings));
+        let handler = UserValue::new(Arc::clone(&handler));
+        let (stash, settings) = (Arc::clone(&commands), Arc::clone(&settings));
         let running = Behaviors::try_receive(move |ctx: &mut dyn ActorContext<M>, command: M| {
           // The handler may panic, and a second panic would end the process.
           let command = UserValue::new(command);
