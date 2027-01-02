@@ -334,7 +334,7 @@ structure compression.crc32.Crc32 where
   register : Std.U32
 
 /-- [fraktor_stream_domain::compression::dictionary_shape::DictionaryShape]
-    Source: 'crates/stream/domain/src/compression/dictionary_shape.rs', lines 22:0-33:1
+    Source: 'crates/stream/domain/src/compression/dictionary_shape.rs', lines 30:0-41:1
     Visibility: public -/
 @[discriminant isize]
 inductive compression.dictionary_shape.DictionaryShape where
@@ -369,7 +369,7 @@ inductive compression.gzip_trailer_decision.GzipTrailerDecision where
 | SizeMismatch : compression.gzip_trailer_decision.GzipTrailerDecision
 
 /-- [fraktor_stream_domain::compression::zstd_finish_decision::ZstdFinishDecision]
-    Source: 'crates/stream/domain/src/compression/zstd_finish_decision.rs', lines 22:0-31:1
+    Source: 'crates/stream/domain/src/compression/zstd_finish_decision.rs', lines 29:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive compression.zstd_finish_decision.ZstdFinishDecision where
@@ -408,7 +408,7 @@ structure converters.sink_pull_gate.SinkPullGate where
   already_pulled : Bool
 
 /-- [fraktor_stream_domain::counting::element_index::ElementIndex]
-    Source: 'crates/stream/domain/src/counting/element_index.rs', lines 26:0-28:1
+    Source: 'crates/stream/domain/src/counting/element_index.rs', lines 32:0-34:1
     Visibility: public -/
 structure counting.element_index.ElementIndex where
   index : Std.I64
@@ -825,7 +825,7 @@ structure substream.timer_numbers.TimerNumbers where
   free_len : Std.Usize
 
 /-- [fraktor_stream_domain::supervision::previous_element::PreviousElement]
-    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 21:0-23:1
+    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 28:0-30:1
     Visibility: public -/
 structure supervision.previous_element.PreviousElement (T : Type _) where
   element : Option T
@@ -845,7 +845,7 @@ structure supervision.recover_with_budget.RecoverWithBudget where
   attempts : Std.I32
 
 /-- [fraktor_stream_domain::tls::record_header::RecordHeader]
-    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 29:0-36:1
+    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 36:0-43:1
     Visibility: public -/
 structure tls.record_header.RecordHeader where
   content_type : Std.U8
@@ -853,7 +853,7 @@ structure tls.record_header.RecordHeader where
   fragment_length : Std.Usize
 
 /-- [fraktor_stream_domain::tls::tls_drain_state::TlsDrainState]
-    Source: 'crates/stream/domain/src/tls/tls_drain_state.rs', lines 22:0-31:1
+    Source: 'crates/stream/domain/src/tls/tls_drain_state.rs', lines 29:0-38:1
     Visibility: public -/
 structure tls.tls_drain_state.TlsDrainState where
   output_cancelled : Bool
@@ -862,7 +862,7 @@ structure tls.tls_drain_state.TlsDrainState where
   plaintext_waits : Bool
 
 /-- [fraktor_stream_domain::tls::tls_flush_step::TlsFlushStep]
-    Source: 'crates/stream/domain/src/tls/tls_flush_step.rs', lines 22:0-29:1
+    Source: 'crates/stream/domain/src/tls/tls_flush_step.rs', lines 29:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive tls.tls_flush_step.TlsFlushStep where
@@ -871,7 +871,7 @@ inductive tls.tls_flush_step.TlsFlushStep where
 | Wait : tls.tls_flush_step.TlsFlushStep
 
 /-- [fraktor_stream_domain::tls::tls_flush_wrap::TlsFlushWrap]
-    Source: 'crates/stream/domain/src/tls/tls_flush_wrap.rs', lines 22:0-31:1
+    Source: 'crates/stream/domain/src/tls/tls_flush_wrap.rs', lines 29:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive tls.tls_flush_wrap.TlsFlushWrap where
@@ -881,7 +881,7 @@ inductive tls.tls_flush_wrap.TlsFlushWrap where
 | Stuck : tls.tls_flush_wrap.TlsFlushWrap
 
 /-- [fraktor_stream_domain::tls::tls_phase::TlsPhase]
-    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 25:0-40:1
+    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 31:0-46:1
     Visibility: public -/
 @[discriminant isize]
 inductive tls.tls_phase.TlsPhase where
@@ -894,7 +894,7 @@ inductive tls.tls_phase.TlsPhase where
 | Completed : tls.tls_phase.TlsPhase
 
 /-- [fraktor_stream_domain::tls::tls_transport_input::TlsTransportInput]
-    Source: 'crates/stream/domain/src/tls/tls_transport_input.rs', lines 22:0-29:1
+    Source: 'crates/stream/domain/src/tls/tls_transport_input.rs', lines 29:0-36:1
     Visibility: public -/
 structure tls.tls_transport_input.TlsTransportInput where
   ended : Bool
@@ -902,7 +902,7 @@ structure tls.tls_transport_input.TlsTransportInput where
   incomplete : Bool
 
 /-- [fraktor_stream_domain::tls::unwrap::tls_unwrap_handshake::TlsUnwrapHandshake]
-    Source: 'crates/stream/domain/src/tls/unwrap/tls_unwrap_handshake.rs', lines 21:0-32:1
+    Source: 'crates/stream/domain/src/tls/unwrap/tls_unwrap_handshake.rs', lines 28:0-39:1
     Visibility: public -/
 @[discriminant isize]
 inductive tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake where
@@ -913,7 +913,7 @@ inductive tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake where
 | NeedTask : tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake
 
 /-- [fraktor_stream_domain::tls::unwrap::tls_unwrap_status::TlsUnwrapStatus]
-    Source: 'crates/stream/domain/src/tls/unwrap/tls_unwrap_status.rs', lines 24:0-33:1
+    Source: 'crates/stream/domain/src/tls/unwrap/tls_unwrap_status.rs', lines 32:0-41:1
     Visibility: public -/
 @[discriminant isize]
 inductive tls.unwrap.tls_unwrap_status.TlsUnwrapStatus where
