@@ -19,16 +19,16 @@
 use super::ActorSource;
 use core::any::Any;
 
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::UserValue;
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, adapter::classic::ClassicActorRefOps};
 use fraktor_stream_kernel::kernel::{
-  actor_interop::{CompletionMatcher, CompletionStrategy, FailureMatcher},
+  actor_interop::{CompletionMatcher, CompletionStrategy, FailureMatcher, StageMessage, StageTarget},
   dsl::Source,
   error::StreamError,
   operators::OverflowStrategy,
 };
 
-use crate::typed_delivery_actor::TypedDeliveryActor;
+use crate::classic_target::ClassicTarget;
 
 impl ActorSource {
   /// Creates a [`Source`] that emits the messages sent to the typed [`ActorRef<T>`] it materializes
@@ -51,6 +51,11 @@ impl ActorSource {
 
   /// Creates a [`Source`] that materializes a typed [`ActorRef<T>`] and sends `ack_message` to `ack_to` for
   /// each element it has emitted (`ActorSource.actorRefWithBackpressure`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if no classic actor is behind `ack_to`, as `toClassic` throws in Pekko
+  /// (`ActorRefAdapter.scala:60-68`).
   #[must_use]
   pub fn actor_ref_with_backpressure<T: Any + Send + Sync + Clone + 'static, A: Any + Clone + Send + Sync + 'static>(
     ack_to: ActorRef<A>,
@@ -58,13 +63,17 @@ impl ActorSource {
     completion_matcher: impl Fn(&T) -> Option<CompletionStrategy> + Send + Sync + 'static,
     failure_matcher: impl Fn(&T) -> Option<StreamError> + Send + Sync + 'static,
   ) -> Source<T, ActorRef<T>> {
-    Source::actor_ref_with_ack(
-      Some(TypedDeliveryActor::stage_target(ack_to)),
-      Message::new(ack_message),
-      completion_of(completion_matcher),
-      failure_of(failure_matcher),
-    )
-    .map_materialized_value(|actor| actor.to_typed::<T>())
+    // The conversion of `ack_to` may panic, and so may the drop of each value that it unwinds through.
+    let ack_message = UserValue::new(ack_message);
+    let completion_matcher = UserValue::new(completion_matcher);
+    let failure_matcher = UserValue::new(failure_matcher);
+    let ack_to = ClassicTarget::of(ack_to);
+    let target = StageTarget::from(ack_to.classic().clone());
+    let ack = StageMessage::made_by(move || ack_to.message(ack_message.clone()));
+    let completion = completion_of(completion_matcher.into_inner());
+    let failure = failure_of(failure_matcher.into_inner());
+    Source::actor_ref_with_ack(Some(target), ack, completion, failure)
+      .map_materialized_value(|actor| actor.to_typed::<T>())
   }
 }
 

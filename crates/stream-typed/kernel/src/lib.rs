@@ -30,8 +30,8 @@ extern crate std;
 pub mod actor_flow;
 pub mod actor_sink;
 pub mod actor_source;
+mod classic_target;
 pub mod materializer;
 pub mod pub_sub;
 #[cfg(test)]
 mod tests;
-mod typed_delivery_actor;

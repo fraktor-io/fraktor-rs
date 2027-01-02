@@ -19,37 +19,47 @@
 use super::ActorSink;
 use core::any::Any;
 
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::UserValue;
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, adapter::classic::ClassicActorRefOps};
-use fraktor_stream_kernel::kernel::{actor_interop::StageTarget, dsl::Sink, error::StreamError, traversal::NotUsed};
+use fraktor_stream_kernel::kernel::{actor_interop::StageMessage, dsl::Sink, error::StreamError, traversal::NotUsed};
 
-use crate::typed_delivery_actor::TypedDeliveryActor;
+use crate::classic_target::ClassicTarget;
 
 impl ActorSink {
   /// Creates a [`Sink`] sending stream elements to `target` without backpressure
   /// (`ActorSink.actorRef`).
   ///
-  /// A `target` without a classic reference fails the materialization, as `toClassic` refuses it in
-  /// Pekko (`ActorRefAdapter.scala:60-68`).
+  /// # Panics
+  ///
+  /// Panics if no classic actor is behind `target`, as `toClassic` throws in Pekko
+  /// (`ActorRefAdapter.scala:60-68`).
   #[must_use]
   pub fn actor_ref<T: Any + Clone + Send + Sync + 'static>(
     target: ActorRef<T>,
     on_complete_message: T,
     on_failure_message: impl Fn(StreamError) -> T + Send + Sync + 'static,
   ) -> Sink<T, NotUsed> {
-    let classic = target.classic_ref().map_or_else(
-      || {
-        StageTarget::per_materialization(|_cx| {
-          Err(StreamError::from_message("ActorSink requires a target with a classic actor address"))
-        })
-      },
-      StageTarget::from,
-    );
-    Sink::actor_ref_with_delivery(classic, move |message| target.tell(message), on_complete_message, on_failure_message)
+    // The conversion of the target may panic, and so may the drop of each value that it unwinds through.
+    let on_complete_message = UserValue::new(on_complete_message);
+    let on_failure_message = UserValue::new(on_failure_message);
+    let target = ClassicTarget::of(target);
+    Sink::actor_ref_with_delivery(
+      target.classic().clone(),
+      move |message| target.tell(message),
+      on_complete_message.into_inner(),
+      on_failure_message.into_inner(),
+    )
   }
 
   /// Creates a backpressured [`Sink`] sending init, adapted elements, and terminal messages to
   /// `target` (`ActorSink.actorRefWithBackpressure`).
+  ///
+  /// The stage watches `target` itself, and sends it every message from its own stage actor.
+  ///
+  /// # Panics
+  ///
+  /// Panics if no classic actor is behind `target`, as `toClassic` throws in Pekko
+  /// (`ActorRefAdapter.scala:60-68`).
   #[must_use]
   pub fn actor_ref_with_backpressure<
     T: Any + Send + Sync + 'static,
@@ -63,13 +73,21 @@ impl ActorSink {
     on_complete_message: M,
     on_failure_message: impl Fn(StreamError) -> M + Send + Sync + 'static,
   ) -> Sink<T, NotUsed> {
+    // The conversion of the target may panic, and so may the drop of each value that it unwinds through.
+    let message_adapter = UserValue::new(message_adapter);
+    let on_init_message = UserValue::new(on_init_message);
+    let ack_message = UserValue::new(ack_message);
+    let on_complete_message = UserValue::new(on_complete_message);
+    let on_failure_message = UserValue::new(on_failure_message);
+    let target = ClassicTarget::of(target);
+    let (elements, init, complete, failure) = (target.clone(), target.clone(), target.clone(), target.clone());
     Sink::actor_ref_with_ack(
-      TypedDeliveryActor::stage_target(target),
-      move |acks, element| Message::new(message_adapter(acks.to_typed::<A>(), element)),
-      move |acks| Message::new(on_init_message(acks.to_typed::<A>())),
-      ack_message,
-      Message::new(on_complete_message),
-      move |error| Message::new(on_failure_message(error)),
+      target.classic().clone(),
+      move |acks, element| elements.message(message_adapter(acks.to_typed::<A>(), element)),
+      move |acks| init.message(on_init_message(acks.to_typed::<A>())),
+      ack_message.into_inner(),
+      StageMessage::made_by(move || complete.message(on_complete_message.clone())),
+      move |error| failure.message(on_failure_message(error)),
     )
   }
 }

@@ -159,6 +159,8 @@ impl ActorFlow {
     split: fn(T) -> (I, C),
     output: fn(Message, UserValue<C>) -> Option<O>,
   ) -> Result<GraphFlow<T, O, NotUsed>, StreamError> {
+    // The conversion of the target may panic, and so may the drop of `make` that it unwinds through.
+    let make = UserValue::new(make);
     let actor =
       target.classic_ref().ok_or_else(|| StreamError::from_message("ActorFlow requires a classic actor address"))?;
     let watch = WatchStage::<T>::new(actor.clone());

@@ -34,9 +34,8 @@ type Resolve = dyn Fn(&CreateContext<'_>) -> Result<ActorRef, StreamError> + Sen
 /// The actor that a stage sends to or acknowledges: one reference for every materialization, or an
 /// actor that belongs to one materialization.
 ///
-/// Pekko's typed builders pass `ref.toClassic` to the classic ones (`ActorSink.scala:73-79`,
-/// `ActorSource.scala:101-107`), because both references send the same object. Here the messages of
-/// a typed reference need an actor in between that converts them, and it stops with the stage.
+/// Pekko's builders take one reference, and so do the typed ones here, which pass the classic reference
+/// of their target (`ActorSink.scala:73-79`, `ActorSource.scala:101-107`).
 #[derive(Clone)]
 pub struct StageTarget {
   kind: Kind,

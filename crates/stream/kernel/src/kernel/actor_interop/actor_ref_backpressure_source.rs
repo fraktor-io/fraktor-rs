@@ -19,9 +19,9 @@
 use alloc::{boxed::Box, vec};
 use core::{any::Any, marker::PhantomData};
 
-use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message, UserValue};
+use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
 
-use super::{BackpressureSourceCore, CompletionMatcher, FailureMatcher, StageTarget};
+use super::{BackpressureSourceCore, CompletionMatcher, FailureMatcher, StageMessage, StageTarget};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -35,7 +35,7 @@ use crate::kernel::{
 /// downstream, and a second element before the ack fails the stage.
 pub struct ActorRefBackpressureSource<T> {
   ack_to: Option<StageTarget>,
-  ack_message: UserValue<Message>,
+  ack_message: StageMessage,
   completion_matcher: CompletionMatcher,
   failure_matcher: FailureMatcher,
   attributes: Attributes,
@@ -46,7 +46,7 @@ impl<T> Clone for ActorRefBackpressureSource<T> {
   fn clone(&self) -> Self {
     Self {
       ack_to: self.ack_to.clone(),
-      ack_message: UserValue::new(self.ack_message.clone()),
+      ack_message: self.ack_message.clone(),
       completion_matcher: self.completion_matcher.clone(),
       failure_matcher: self.failure_matcher.clone(),
       attributes: self.attributes.clone(),
@@ -75,20 +75,20 @@ impl<T: Any + Send + Sync + Clone> ActorRefBackpressureSource<T> {
     completion_matcher: CompletionMatcher,
     failure_matcher: FailureMatcher,
   ) -> Self {
-    Self::acking(ack_to.map(StageTarget::from), ack_message, completion_matcher, failure_matcher)
+    Self::acking(ack_to.map(StageTarget::from), ack_message.into(), completion_matcher, failure_matcher)
   }
 
   /// Creates `Source.actorRefWithAck` (`Source.scala:766-772`), which may ack an actor of the
   /// materialization.
   pub(crate) fn acking(
     ack_to: Option<StageTarget>,
-    ack_message: Message,
+    ack_message: StageMessage,
     completion_matcher: CompletionMatcher,
     failure_matcher: FailureMatcher,
   ) -> Self {
     Self {
       ack_to,
-      ack_message: UserValue::new(ack_message),
+      ack_message,
       completion_matcher,
       failure_matcher,
       attributes: Attributes::none(),

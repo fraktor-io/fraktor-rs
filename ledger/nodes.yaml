@@ -42039,21 +42039,24 @@ nodes:
     - test: actor_sink_delivers_directly_without_delivery_actor
       kind: auxiliary
       reason: "Checks direct delivery, terminal signals, and target termination before or after startup (#2790)."
-    - test: actor_sink_with_backpressure_delivery_actor_stops_on_completion
+    - test: a_classic_recipient_answers_the_stage_of_a_backpressured_sink
       kind: auxiliary
-      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
-    - test: actor_source_with_backpressure_delivery_actor_stops_on_completion
+      reason: "Checks that a classic target sees the stage actor as the sender of every message, as the implicit self of ActorRefBackpressureSinkStage.scala:43 makes it (#4224)."
+    - test: backpressured_stages_start_no_actor_between_them_and_the_target
       kind: auxiliary
-      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
-    - test: actor_source_with_backpressure_delivery_actor_stops_on_failure
+      reason: "Counts the system actors: a backpressured sink and source add none of their own (#4224)."
+    - test: a_stopped_target_ends_a_backpressured_sink
       kind: auxiliary
-      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
-    - test: actor_source_with_backpressure_delivery_actor_stops_on_cancellation
+      reason: "Checks that the stage watches the real target, before and after the init message, and adds no actor (#4224)."
+    - test: a_typed_target_reads_every_acknowledgement_and_the_end_of_every_run
       kind: auxiliary
-      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
-    - test: actor_source_with_backpressure_delivery_actor_stops_on_failed_materialization
+      reason: "Checks that one blueprint makes a new message for each acknowledgement and for the completion of each run (#4224)."
+    - test: a_narrowed_target_gets_converted_acknowledgements
       kind: auxiliary
-      reason: "Auxiliary test added in #258: the internal TypedDeliveryActor bridge stops when its stage stops while the target stays alive. Not an upstream case (Pekko needs no bridge)."
+      reason: "Checks that a narrowed typed reference still converts what the stage sends (#4224)."
+    - test: the_ignoring_reference_takes_every_message_of_a_stage
+      kind: auxiliary
+      reason: "Checks that the reference that ignores every message is a valid target of each stage (#4224)."
     - test: actor_sink_delivers_message_typed_protocol_elements_and_completion
       kind: auxiliary
       reason: "Checks unwrapped element and terminal payloads for the Message protocol (#382)."
@@ -42062,13 +42065,13 @@ nodes:
       reason: "Checks unwrapped element and terminal payloads for the Message protocol (#382)."
     - test: actor_sink_with_backpressure_delivers_message_typed_protocol
       kind: auxiliary
-      reason: "Auxiliary test added in #382: with the typed protocol M = Message, the internal TypedDeliveryActor bridge forwards init, element, and terminal messages that Message::new leaves unwrapped. Not an upstream case (Pekko needs no bridge)."
+      reason: "Checks unwrapped init, element and terminal payloads for the Message protocol of a backpressured sink (#382, #4224)."
     - test: actor_sink_delivers_directly_under_bounded_default_mailbox
       kind: auxiliary
       reason: "Checks direct completion with a bounded default mailbox (#384, #2790)."
-    - test: actor_sink_refuses_a_target_without_a_classic_reference
+    - test: a_target_without_a_classic_reference_is_refused_by_the_builder
       kind: auxiliary
-      reason: "Checks that materialization fails for a typed reference without a classic one, as ActorRefAdapter.toClassic refuses it (#3756)."
+      reason: "Checks that each builder with a target refuses a typed reference without a classic one at once, as ActorRefAdapter.toClassic does (#3756, #4224)."
   goal: null
 - id: stream-typed/src/test/java/org/apache/pekko/stream/typed/javadsl/CustomGuardianAndMaterializerTest.java
   name: stream-typed:CustomGuardianAndMaterializerTest

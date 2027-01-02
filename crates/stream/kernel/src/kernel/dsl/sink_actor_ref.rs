@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message}
 
 use super::Sink;
 use crate::kernel::{
-  actor_interop::{ActorRefBackpressureSink, ActorRefSink, StageTarget},
+  actor_interop::{ActorRefBackpressureSink, ActorRefSink, StageMessage, StageTarget},
   error::StreamError,
   traversal::NotUsed,
 };
@@ -96,7 +96,7 @@ impl<In: Any + Send + Sync> Sink<In, NotUsed> {
     message_adapter: impl Fn(&ActorRef, In) -> Message + Send + Sync + 'static,
     on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static,
     ack_message: Option<A>,
-    on_complete_message: Message,
+    on_complete_message: impl Into<StageMessage>,
     on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static,
   ) -> Self {
     Self::from_stage(ActorRefBackpressureSink::<In>::new(

@@ -9054,7 +9054,7 @@
       "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt#sinkReceiveAck",
       "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt#invariant"
     ],
-    "scope": "Typed ActorSource and ActorSink builders, direct typed delivery, and delivery actor ownership for backpressure."
+    "scope": "Typed ActorSource and ActorSink builders, direct delivery to the classic target with its sender, and the refusal of a target without one."
   },
   "stream-typed-bundle": {
     "pbt": [

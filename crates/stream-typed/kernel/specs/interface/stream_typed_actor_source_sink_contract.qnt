@@ -3,26 +3,31 @@
 // spec-version: 0.2.0
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:43-113, stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSource.scala:28-107, stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:27-81, stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:27-114, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorRefAdapter.scala:60-68
+// impl: stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:43-113, stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSource.scala:28-107, stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:27-81, stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:27-114, stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:26-106, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorRefAdapter.scala:60-68
 // spec: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala:39-176
 // Differences: none.
 module stream_typed_actor_source_sink_contract {
   // fraktor-added: Explore one endpoint per trace to avoid interleaving independent streams.
-  // DirectWithoutClassic is a plain sink whose typed target has no classic reference.
-  type Endpoint = Direct | DirectWithoutClassic | AckSink | Buffered | AckSource | InvalidOverflow
+  // No classic actor is behind the typed target of a `WithoutClassic` endpoint.
+  type Endpoint = Direct | DirectWithoutClassic | AckSink | AckSinkWithoutClassic | Buffered | AckSource
+    | AckSourceWithoutClassic | InvalidOverflow
 
   // fraktor-added: Acknowledgements and deferred completion are distinct waiting states.
   type Phase = New | Running | Waiting | Draining | Completed | Failed | Cancelled | Rejected | Abrupt
 
-  // fraktor-added: A bridge denotes the auxiliary delivery actor used by the acknowledgement protocol.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:43
+  // Who sent the last message that the target of a sink has received.
+  type Sender = Unheard | Nobody | StageActor
+
+  // fraktor-added: `intermediaries` counts the actors that the stream adds to the system besides the stage itself.
   type State = {
     endpoint: Endpoint, phase: Phase, pending: int, delivered: int, terminalCount: int,
-    sinkBridgeAlive: bool, sourceActorAlive: bool, sourceBridgeAlive: bool, initialized: bool,
-    targetAlive: bool, credits: int, offered: int,
+    sourceActorAlive: bool, initialized: bool, targetAlive: bool, credits: int, offered: int,
+    intermediaries: int, sender: Sender,
   }
 
   // fraktor-added: The input to replay, independent of the resulting observations.
-  type Action = Start({ endpoint: Endpoint }) | Create | MaterializeSink | Enqueue | BeforeAck | Emit | Drain | Immediate | FailSource
+  type Action = Start({ endpoint: Endpoint }) | Create | Refuse | Enqueue | BeforeAck | Emit | Drain | Immediate | FailSource
     | Cancel | InitSink | Buffer | Defer | Ack | Send | Reentrant | Complete | Fail | TargetStops | Shutdown | Idle
 
   // fraktor-added: Observable protocol state.
@@ -37,23 +42,34 @@ module stream_typed_actor_source_sink_contract {
   // fraktor-added: Only active endpoints can consume new inputs.
   pure def active(s: State): bool = s.phase == Running or s.phase == Waiting or s.phase == Draining
 
+  // fraktor-added: A target that the typed layer cannot convert to a classic reference.
+  pure def withoutClassic(s: State): bool =
+    s.endpoint == DirectWithoutClassic or s.endpoint == AckSinkWithoutClassic or s.endpoint == AckSourceWithoutClassic
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:43
+  // The target of a sink hears from the stage itself. Only the acknowledging sink names its stage actor as the
+  // sender; the plain sink names nobody (`ActorRefSinkStage.scala:58`).
+  pure def heard(s: State): State =
+    { ...s, sender: if (s.endpoint == AckSink) StageActor else Nobody }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:62-79
   pure def stopped(s: State, phase: Phase): State = {
-    ...s, phase: phase, pending: 0, terminalCount: if (source(s)) 0 else 1,
-    sinkBridgeAlive: false, sourceActorAlive: false, sourceBridgeAlive: false,
+    val ended = { ...s, phase: phase, pending: 0, terminalCount: if (source(s)) 0 else 1, sourceActorAlive: false }
+    if (source(s)) ended else heard(ended)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:43-44
   action initWith(e: Endpoint): bool = all {
     state' = { endpoint: e, phase: if (e == Direct) Running else New,
-      pending: 0, delivered: 0, terminalCount: 0, sinkBridgeAlive: false, sourceActorAlive: false,
-      sourceBridgeAlive: false, initialized: false, targetAlive: true, credits: 0, offered: 0 },
+      pending: 0, delivered: 0, terminalCount: 0, sourceActorAlive: false, initialized: false,
+      targetAlive: true, credits: 0, offered: 0, intermediaries: 0, sender: Unheard },
     lastAction' = Start({ endpoint: e }),
   }
 
   // fraktor-added: Include rejected source and sink construction in the bounded exploration.
   action init: bool = {
-    nondet e = oneOf(Set(Direct, DirectWithoutClassic, AckSink, Buffered, AckSource, InvalidOverflow))
+    nondet e = oneOf(Set(Direct, DirectWithoutClassic, AckSink, AckSinkWithoutClassic, Buffered, AckSource,
+      AckSourceWithoutClassic, InvalidOverflow))
     initWith(e)
   }
 
@@ -61,7 +77,7 @@ module stream_typed_actor_source_sink_contract {
   action sourceCreateOrReject: bool = all {
     source(state), state.phase == New,
     state' = { ...state, phase: if (state.endpoint == InvalidOverflow) Rejected else Running,
-      sourceActorAlive: state.endpoint != InvalidOverflow, sourceBridgeAlive: state.endpoint == AckSource },
+      sourceActorAlive: state.endpoint != InvalidOverflow },
     lastAction' = Create,
   }
 
@@ -117,21 +133,22 @@ module stream_typed_actor_source_sink_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorRefAdapter.scala:60-68
-  action sinkRejectTargetWithoutClassic: bool = all {
-    state.endpoint == DirectWithoutClassic, state.phase == New,
-    state' = { ...state, phase: Rejected }, lastAction' = MaterializeSink,
+  // The conversion throws inside the constructor, so there is no blueprint to run.
+  action refuseTargetWithoutClassic: bool = all {
+    withoutClassic(state), state.phase == New,
+    state' = { ...state, phase: Rejected }, lastAction' = Refuse,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:56-60
   action sinkSendElementNoBackpressure: bool = all {
     state.endpoint == Direct, state.phase == Running, state.offered < 2,
-    state' = { ...state, offered: state.offered + 1, delivered: state.delivered + 1 }, lastAction' = Send,
+    state' = heard({ ...state, offered: state.offered + 1, delivered: state.delivered + 1 }), lastAction' = Send,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:46-51
   action sinkSendInit: bool = all {
     state.endpoint == AckSink, state.phase == New,
-    state' = { ...state, phase: Waiting, initialized: true, sinkBridgeAlive: true }, lastAction' = InitSink,
+    state' = heard({ ...state, phase: Waiting, initialized: true }), lastAction' = InitSink,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:86-93
@@ -183,7 +200,8 @@ module stream_typed_actor_source_sink_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:46-53
   action sinkTargetTerminates: bool = all {
     not(source(state)), active(state),
-    state' = { ...stopped(state, Cancelled), targetAlive: false }, lastAction' = TargetStops,
+    // Nobody receives the terminal message any more.
+    state' = { ...stopped(state, Cancelled), targetAlive: false, sender: state.sender }, lastAction' = TargetStops,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefSinkStage.scala:76-79
@@ -200,7 +218,7 @@ module stream_typed_actor_source_sink_contract {
   action step: bool = any {
     sourceCreateOrReject, sourceEnqueueBuffered, sourceEnqueueBackpressure, sourceSendBeforeAckFails,
     sourceEmitAndAck, sourceMatchCompleteDraining, sourceMatchCompleteImmediately, sourceMatchFailure,
-    sourceCancelDrop, sinkRejectTargetWithoutClassic, sinkSendElementNoBackpressure, sinkSendInit,
+    sourceCancelDrop, refuseTargetWithoutClassic, sinkSendElementNoBackpressure, sinkSendInit,
     sinkBufferElementWhileAwaitingAck, sinkUpstreamCompleteDeferred, sinkReceiveAck, sinkSendElement, sinkReentrantAckSerialized,
     sinkComplete, sinkFail, sinkTargetTerminates, sinkShutdown, idle,
   }
@@ -210,14 +228,14 @@ module stream_typed_actor_source_sink_contract {
     state' = { ...stopped(state, Cancelled), sourceActorAlive: true }, lastAction' = Cancel,
   }
 
-  // fraktor-added: Inject an invalid observation for Cancel.
-  action bugSourceLeakBridgeAfterCancel: bool = all {
-    state' = { ...stopped(state, Cancelled), sourceBridgeAlive: true }, lastAction' = Cancel,
+  // fraktor-added: Inject an invalid observation for Create. An actor stands between the stage and the target.
+  action bugSourceAddsIntermediary: bool = all {
+    state' = { ...state, phase: Running, sourceActorAlive: true, intermediaries: 1 }, lastAction' = Create,
   }
 
   // fraktor-added: Inject an invalid observation for InitSink.
   action bugSinkSendBeforeInitOrAck: bool = all {
-    state' = { ...state, delivered: 1, offered: 1 }, lastAction' = InitSink,
+    state' = heard({ ...state, delivered: 1, offered: 1 }), lastAction' = InitSink,
   }
 
   // fraktor-added: Inject an invalid observation for Complete.
@@ -235,9 +253,9 @@ module stream_typed_actor_source_sink_contract {
     state' = { ...state, delivered: 2, offered: 1, credits: 2 }, lastAction' = Reentrant,
   }
 
-  // fraktor-added: Inject an invalid observation for Complete.
-  action bugSinkLeakBridgeAfterComplete: bool = all {
-    state' = { ...stopped(state, Completed), sinkBridgeAlive: true }, lastAction' = Complete,
+  // fraktor-added: Inject an invalid observation for InitSink. An actor stands between the stage and the target.
+  action bugSinkAddsIntermediary: bool = all {
+    state' = heard({ ...state, phase: Waiting, initialized: true, intermediaries: 1 }), lastAction' = InitSink,
   }
 
   // fraktor-added: Inject an invalid observation for Shutdown.
@@ -245,14 +263,14 @@ module stream_typed_actor_source_sink_contract {
     state' = { ...stopped(state, Abrupt), terminalCount: 0 }, lastAction' = Shutdown,
   }
 
-  // fraktor-added: Inject an invalid observation for Send.
-  action bugSinkUnexpectedBridge: bool = all {
-    state' = { ...state, sinkBridgeAlive: true, delivered: 1, offered: 1 }, lastAction' = Send,
+  // fraktor-added: Inject an invalid observation for InitSink. The target cannot answer the sender.
+  action bugSinkHidesStage: bool = all {
+    state' = { ...state, phase: Waiting, initialized: true, sender: Nobody }, lastAction' = InitSink,
   }
 
-  // fraktor-added: Inject an invalid observation for MaterializeSink.
-  action bugSinkAcceptTargetWithoutClassic: bool = all {
-    state' = { ...state, phase: Running }, lastAction' = MaterializeSink,
+  // fraktor-added: Inject an invalid observation for Refuse.
+  action bugAcceptTargetWithoutClassic: bool = all {
+    state' = { ...state, phase: Running }, lastAction' = Refuse,
   }
 
   // fraktor-added: Bound the source by two buffered messages or one outstanding acknowledgement.
@@ -267,9 +285,9 @@ module stream_typed_actor_source_sink_contract {
   val sourceTerminalStopsActorAndClearsBuf: bool =
     source(state) implies (state.sourceActorAlive == active(state) and (active(state) or state.pending == 0))
 
-  // fraktor-added: Only a live acknowledgement source owns a delivery actor.
-  val sourceBridgeTracksBackpressureSource: bool =
-    state.sourceBridgeAlive == (state.endpoint == AckSource and active(state))
+  // fraktor-added: A stream adds no actor between its stage and the target.
+  val noIntermediary: bool =
+    state.intermediaries == 0
 
   // fraktor-added: An acknowledged element requires a prior initialization message.
   val sinkInitPrecedesElements: bool =
@@ -288,10 +306,10 @@ module stream_typed_actor_source_sink_contract {
   val sinkTerminalMessageAtMostOnce: bool =
     state.terminalCount == (if (source(state) or state.phase == New or state.phase == Rejected or active(state)) 0 else 1)
 
-  // fraktor-added: A target without a classic reference never gets a running sink or an element.
-  val sinkTargetWithoutClassicRejected: bool =
-    state.endpoint == DirectWithoutClassic implies
-      ((state.phase == New or state.phase == Rejected) and state.delivered == 0)
+  // fraktor-added: A target without a classic reference never gets a running stream or a message.
+  val targetWithoutClassicRefused: bool =
+    withoutClassic(state) implies
+      ((state.phase == New or state.phase == Rejected) and state.delivered == 0 and state.sender == Unheard)
 
   // fraktor-added: Watching a terminated target must cancel the upstream.
   val sinkDeadTargetCancelsStream: bool =
@@ -301,24 +319,26 @@ module stream_typed_actor_source_sink_contract {
   val noReentrantDoubleSend: bool =
     state.delivered <= state.offered
 
-  // fraktor-added: Plain sinks never create a delivery actor. The acknowledgement sink releases its actor on stop.
-  val sinkBridgeStopsOnStreamEnd: bool =
-    state.sinkBridgeAlive == (state.endpoint == AckSink and active(state))
+  // fraktor-added: The target can answer the stage of an acknowledging sink, and no other endpoint names a sender.
+  val stageIsSender: bool = and {
+    (state.sender == StageActor) == (state.endpoint == AckSink and state.initialized),
+    (state.endpoint == Direct and state.delivered > 0) implies state.sender == Nobody,
+  }
 
   // fraktor-added: Check every endpoint on each step.
   val invariant: bool = and {
     sourceBufferWithinBound,
     sourceBackpressureOverflowRejected,
     sourceTerminalStopsActorAndClearsBuf,
-    sourceBridgeTracksBackpressureSource,
+    noIntermediary,
     sinkInitPrecedesElements,
     sinkNoCompleteWithPendingElement,
     sinkBackpressureAckObeyed,
     sinkTerminalMessageAtMostOnce,
-    sinkTargetWithoutClassicRejected,
+    targetWithoutClassicRefused,
     sinkDeadTargetCancelsStream,
     noReentrantDoubleSend,
-    sinkBridgeStopsOnStreamEnd,
+    stageIsSender,
   }
 
   // fraktor-added: Witness for the Buffered endpoint.
@@ -417,7 +437,7 @@ module stream_typed_actor_source_sink_contract {
       .expect(invariant and state.phase == Cancelled and state.delivered == 0)
 
   // fraktor-added: Witness for the Direct endpoint.
-  run actorSinkFailStopsBridgeTest =
+  run actorSinkFailTest =
     initWith(Direct)
       .then(sinkSendElementNoBackpressure)
       .then(sinkFail)
@@ -437,10 +457,22 @@ module stream_typed_actor_source_sink_contract {
       .expect(invariant and state.phase == Abrupt and state.delivered == 1)
 
   // fraktor-added: Witness for the DirectWithoutClassic endpoint.
-  run actorSinkRejectsTargetWithoutClassicTest =
+  run actorSinkRefusesTargetWithoutClassicTest =
     initWith(DirectWithoutClassic)
-      .then(sinkRejectTargetWithoutClassic)
-      .expect(invariant and state.phase == Rejected and state.delivered == 0 and not(state.sinkBridgeAlive))
+      .then(refuseTargetWithoutClassic)
+      .expect(invariant and state.phase == Rejected and state.delivered == 0)
+
+  // fraktor-added: Witness for the AckSinkWithoutClassic endpoint.
+  run actorAckSinkRefusesTargetWithoutClassicTest =
+    initWith(AckSinkWithoutClassic)
+      .then(refuseTargetWithoutClassic)
+      .expect(invariant and state.phase == Rejected and state.delivered == 0)
+
+  // fraktor-added: Witness for the AckSourceWithoutClassic endpoint.
+  run actorAckSourceRefusesTargetWithoutClassicTest =
+    initWith(AckSourceWithoutClassic)
+      .then(refuseTargetWithoutClassic)
+      .expect(invariant and state.phase == Rejected and state.delivered == 0)
 
   // fraktor-added: Check the violated invariant independently of replay.
   run bugSourceLeakActorAfterCancelTest =
@@ -451,11 +483,10 @@ module stream_typed_actor_source_sink_contract {
       .expect(not(sourceTerminalStopsActorAndClearsBuf) and not(invariant))
 
   // fraktor-added: Check the violated invariant independently of replay.
-  run bugSourceLeakBridgeAfterCancelTest =
+  run bugSourceAddsIntermediaryTest =
     initWith(AckSource)
-      .then(sourceCreateOrReject)
-      .then(bugSourceLeakBridgeAfterCancel)
-      .expect(not(sourceBridgeTracksBackpressureSource) and not(invariant))
+      .then(bugSourceAddsIntermediary)
+      .expect(not(noIntermediary) and not(invariant))
 
   // fraktor-added: Check the violated invariant independently of replay.
   run bugSinkSendBeforeInitOrAckTest =
@@ -484,11 +515,10 @@ module stream_typed_actor_source_sink_contract {
       .expect(not(noReentrantDoubleSend) and not(invariant))
 
   // fraktor-added: Check the violated invariant independently of replay.
-  run bugSinkLeakBridgeAfterCompleteTest =
+  run bugSinkAddsIntermediaryTest =
     initWith(AckSink)
-      .then(sinkSendInit)
-      .then(bugSinkLeakBridgeAfterComplete)
-      .expect(not(sinkBridgeStopsOnStreamEnd) and not(invariant))
+      .then(bugSinkAddsIntermediary)
+      .expect(not(noIntermediary) and not(invariant))
 
   // fraktor-added: Check the violated invariant independently of replay.
   run bugSinkMissingAbruptTest =
@@ -497,14 +527,26 @@ module stream_typed_actor_source_sink_contract {
       .expect(not(sinkTerminalMessageAtMostOnce) and not(invariant))
 
   // fraktor-added: Check the violated invariant independently of replay.
-  run bugSinkUnexpectedBridgeTest =
-    initWith(Direct)
-      .then(bugSinkUnexpectedBridge)
-      .expect(not(sinkBridgeStopsOnStreamEnd) and not(invariant))
+  run bugSinkHidesStageTest =
+    initWith(AckSink)
+      .then(bugSinkHidesStage)
+      .expect(not(stageIsSender) and not(invariant))
 
   // fraktor-added: Check the violated invariant independently of replay.
-  run bugSinkAcceptTargetWithoutClassicTest =
+  run bugSinkAcceptsTargetWithoutClassicTest =
     initWith(DirectWithoutClassic)
-      .then(bugSinkAcceptTargetWithoutClassic)
-      .expect(not(sinkTargetWithoutClassicRejected) and not(invariant))
+      .then(bugAcceptTargetWithoutClassic)
+      .expect(not(targetWithoutClassicRefused) and not(invariant))
+
+  // fraktor-added: Check the violated invariant independently of replay.
+  run bugAckSinkAcceptsTargetWithoutClassicTest =
+    initWith(AckSinkWithoutClassic)
+      .then(bugAcceptTargetWithoutClassic)
+      .expect(not(targetWithoutClassicRefused) and not(invariant))
+
+  // fraktor-added: Check the violated invariant independently of replay.
+  run bugAckSourceAcceptsTargetWithoutClassicTest =
+    initWith(AckSourceWithoutClassic)
+      .then(bugAcceptTargetWithoutClassic)
+      .expect(not(targetWithoutClassicRefused) and not(invariant))
 }

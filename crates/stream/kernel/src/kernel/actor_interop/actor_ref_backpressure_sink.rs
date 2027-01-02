@@ -28,7 +28,7 @@ use fraktor_stream_domain::actor_interop::BackpressureSinkBuffer;
 
 use super::{
   numeric_ack::{is_same_shared_float, numeric_ack_from_payload},
-  ActorInteropError, BackpressureSinkCore, BackpressureSinkMessages, StageTarget,
+  ActorInteropError, BackpressureSinkCore, BackpressureSinkMessages, StageMessage, StageTarget,
 };
 use crate::kernel::{
   attributes::{Attributes, InputBufferAttribute},
@@ -50,7 +50,7 @@ const DEFAULT_MAX_BUFFER: u32 = 16;
 /// `InputBuffer.max` elements, and completes when `target` terminates.
 pub struct ActorRefBackpressureSink<T> {
   target: StageTarget,
-  messages: BackpressureSinkMessages<T>,
+  messages: BackpressureSinkMessages<T, StageMessage>,
 }
 
 impl<T> Clone for ActorRefBackpressureSink<T> {
@@ -101,7 +101,7 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
     message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static,
     on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static,
     ack: Option<A>,
-    on_complete_message: Message,
+    on_complete_message: impl Into<StageMessage>,
     on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static,
   ) -> Self {
     Self::with_ack_matcher(
@@ -199,7 +199,7 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
     on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static,
     ack: Option<A>,
     match_reply: impl Fn(&A, &Message) -> Option<bool> + Send + Sync + 'static,
-    on_complete_message: Message,
+    on_complete_message: impl Into<StageMessage>,
     on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static,
   ) -> Self {
     let match_reply = UserValue::new(match_reply);
@@ -225,7 +225,8 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
       },
       | None => Box::new(|_| true),
     };
-    // The conversion of the target may run code of the user, so it finds every value guarded.
+    // The conversions of the completion message and of the target may run code of the user, so each finds
+    // the other values guarded.
     let messages =
       BackpressureSinkMessages::new(message_adapter, on_init_message, is_ack, on_complete_message, on_failure_message);
     Self { target: target.into(), messages }
@@ -255,7 +256,7 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
     logic.set_label(LABEL);
     logic.set_attributes(inherited);
     let max = inherited.get::<InputBufferAttribute>().map_or(DEFAULT_MAX_BUFFER, InputBufferAttribute::max);
-    let mut core = BackpressureSinkCore::new(target, self.messages.clone());
+    let mut core = BackpressureSinkCore::new(target, self.messages.of_stage());
     let limits = BackpressureSinkBuffer::validate(max);
     if let Some(limits) = limits {
       core.set_limits(limits);
