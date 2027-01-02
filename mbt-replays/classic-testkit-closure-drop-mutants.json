@@ -1,0 +1,18 @@
+{
+  "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_closure_drop_boundary.qnt",
+  "source": "crates/actor-testkit/bundle/src/fraktorspec/given_function_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "target_files": [
+    "crates/actor-testkit/bundle/src/fraktorspec/fraktor_spec.rs",
+    "crates/actor-testkit/bundle/src/test_kit/test_kit_base.rs",
+    "crates/actor-testkit/bundle/src/test_kit/test_probe.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "fraktorspec::fraktor_spec::tests::given_function_drop_mbt_test::given_function_drop_rejects_each_mutant"
+}

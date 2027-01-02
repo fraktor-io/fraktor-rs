@@ -1,0 +1,18 @@
+{
+  "issue": 4178,
+  "behavior": "A function that a test gives to FraktorSpec or to a TestProbe may own a value whose Drop panics. When the call fails, the process goes on, and the test hears of the failure of the call and not of the drop. When the call returns, the test gets the value. The function is dropped once, and the next call works. Pekko v2.0.0 throws the failure of the call alone and leaves the function to the garbage collector (testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:297-315,329-358,414-437,485-491,515-526,535-546,786-815, testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:126-138, testkit/src/main/scala/org/apache/pekko/testkit/package.scala:25-45)",
+  "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_closure_drop_boundary.qnt",
+  "module": "classic_testkit_closure_drop_boundary",
+  "run": "assertionThatNeverHoldsGoesTest",
+  "replay": "classic-testkit-closure-drop",
+  "evidence": {
+    "operation": "A real FraktorSpec and a real TestProbe get a function that owns a value whose Drop panics or not. The nine calls are within_range, await_assert, eventually, await_cond, expect_msg_pf, fish_for_message, fish_for_specific_message, receive_while and intercept. Each ends by itself, with the panic of the function, or with what it waits for",
+    "observation": "The panic or the value that reaches the test, the number of drops, and the calls that come behind all follow the model. The walks take every end of every call. The five broken models differ at their own action and in the fields that it is about, and so do a test kit that leaks the function and one that drops it without a guard",
+    "pending": {
+      "quint": "Locally, quint test passes all 9 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, given_function_drop_matches_quint_spec passes live and from the cache. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, given_function_drop_rejects_each_mutant and given_function_drop_rejects_each_broken_kit name the action and the fields of each divergence. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at bb8922d972, all 21 tests of given_function_drop_test fail. 19 child processes and the cached replay end with SIGABRT, `panic in a destructor during cleanup`, and in 2 the panic of the drop takes the place of the result. The URL of a CI job is not available for that state."
+    }
+  }
+}
