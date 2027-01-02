@@ -48,9 +48,11 @@ const PRODUCT_SPEC: &str = "crates/fraktor-actor-kernel/specs/boundary/fixture_b
 const PRODUCT_BUILD_SCRIPT: &str = "crates/fraktor-actor-kernel/build.rs";
 const DOCS_FILE: &str = "docs/guide.md";
 
-/// The directory of the workspace, from which the shared replayer takes the repository root.
+/// `tools/xtask`, from which the shared replayer takes the repository root. This file is a test of
+/// two packages, the one in that directory and `xtask` below it.
 fn tools_xtask() -> &'static Path {
-  Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the package lies in the workspace tools/xtask")
+  let package = Path::new(env!("CARGO_MANIFEST_DIR"));
+  package.ancestors().find(|dir| dir.join("xtask/Cargo.toml").is_file()).expect("the workspace of the package `xtask`")
 }
 
 fn cli() -> &'static Path {

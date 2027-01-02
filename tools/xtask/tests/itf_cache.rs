@@ -1304,3 +1304,39 @@ fn recorded_mutant_edits_follow_the_flags_and_belong_to_mutants() {
     assert!(refusal.contains("can only be used with a mutant entry, but `demo/single` is a baseline"), "{refusal}");
   }
 }
+
+/// A change of the spec can make a mutant and its baseline equal although both differ from their
+/// cached traces, so the new traces are compared with each other.
+#[cfg(unix)]
+#[test]
+fn a_bulk_run_compares_the_new_traces_of_mutants_and_baselines_with_each_other() {
+  let mutant = RecordedMutant::new();
+  let root = mutant.repo.path();
+  mutant.record(RecordedMutant::ID, &json!([{ "find": "c::CAP", "replace": "c::CAP // BUG_ROOT" }]));
+  mutant.run(true, &["generate", "--all"]);
+  let files = [
+    RecordedMutant::MANIFEST,
+    RecordedMutant::TRACE,
+    "itf-cache/traces/demo/init.itf.json",
+    "itf-cache/traces/demo/single.itf.json",
+  ];
+  let cached = files.map(|file| mutant.read(file));
+
+  // `x` was 0 in the baseline and 100 in the mutant. With this constant it is 200 in both.
+  let base = String::from_utf8(mutant.read("crates/demo/specs/base.qnt")).expect("UTF-8 spec");
+  write_file(root, "crates/demo/specs/base.qnt", &base.replace("LIMIT = 2", "LIMIT = 99"));
+  for target in ["--all", "crates/demo/specs/model.qnt"] {
+    let refusal = mutant.run(false, &["generate", target]);
+    assert!(refusal.contains("[MUTANT_MATCHES_BASELINE] demo/mutant/BugOne"), "{refusal}");
+    assert!(refusal.contains("baseline entry `demo/single`"), "{refusal}");
+    assert_eq!(files.map(|file| mutant.read(file)), cached, "{target} changed the cache");
+  }
+
+  // Without any trace in the checkout, the new ones are enough for the comparison.
+  write_file(root, "crates/demo/specs/base.qnt", &base);
+  for trace in &files[1..] {
+    fs::remove_file(root.join(trace)).expect("remove a trace");
+  }
+  mutant.run(true, &["generate", "--all"]);
+  assert_eq!(files.map(|file| mutant.read(file)), cached);
+}
