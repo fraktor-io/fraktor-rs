@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use std::cell::Cell;
+
 use serde_json::{json, Value};
 
 use super::*;
@@ -52,7 +54,13 @@ fn a_trial_that_did_other_work_is_refused() {
 #[test]
 fn every_trial_of_fraktor_prints_what_the_driver_reads() {
   for name in SCENARIOS.iter().map(|scenario| scenario.id).chain([RESOURCES]) {
-    let output = trial::run(name, &Plan::SMOKE).expect("run the trial");
+    let steps = Cell::new(0);
+    let output = trial::run(name, &Plan::SMOKE, &|| steps.set(steps.get() + 1)).expect("run the trial");
+    // The start, the end and every batch. `resources` runs two batches and holds idle actors, whose
+    // start and end count.
+    let batches = if name == RESOURCES { 2 } else { Plan::SMOKE.warm_up_batches + Plan::SMOKE.measured_batches() };
+    let held = if name == RESOURCES { 2 } else { 0 };
+    assert_eq!(steps.get(), 2 + batches + held, "{name}");
     read_output(&Plan::SMOKE, FRAKTOR, name, &output.to_string()).unwrap_or_else(|error| panic!("{name}: {error}"));
   }
 }

@@ -7,7 +7,9 @@ use std::{
   env::{args, var},
   fs,
   path::{Path, PathBuf},
-  process::ExitCode,
+  process::{exit, ExitCode},
+  sync::Arc,
+  time::Duration,
 };
 
 #[path = "../../../actor-compare/benches/actor_compare/fraktor_backend.rs"]
@@ -27,10 +29,16 @@ mod sample_statistics;
 #[expect(dead_code, reason = "the pair and burst scenarios belong to the thread-count comparison")]
 mod scenarios;
 mod trial;
+mod watchdog;
 
 use plan::Plan;
 use report::{failures, machine, resource_results, results};
 use runner::{run_all, Jvm};
+use watchdog::Watchdog;
+
+/// Ends a trial that hangs in spite of the timeout of every reply. It is longer than two of these
+/// timeouts in a row, so that a missing reply is reported as such. `Main.scala` has the same limit.
+const STALL_LIMIT: Duration = Duration::from_secs(90);
 
 const USAGE: &str = "usage: fraktor-pekko-compare-driver [--smoke] (--classpath <file> --out <dir> | --trial <name>)";
 
@@ -83,7 +91,12 @@ fn run() -> Result<(), String> {
   let plan = if options.smoke { Plan::SMOKE } else { Plan::FULL };
   match (options.trial, options.classpath, options.out) {
     | (Some(name), None, None) => {
-      println!("{}", trial::run(&name, &plan)?);
+      let watchdog = Arc::new(Watchdog::new(STALL_LIMIT));
+      watchdog.watch(|| {
+        eprintln!("the trial made no progress for {STALL_LIMIT:?}");
+        exit(1);
+      });
+      println!("{}", trial::run(&name, &plan, &|| watchdog.progress())?);
       Ok(())
     },
     | (None, Some(classpath), Some(out)) => compare(&plan, &classpath, &out),
