@@ -19,6 +19,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 use core::any::type_name;
 use core::time::Duration;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -30,9 +31,11 @@ use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props, Status};
+use crate::kernel::event::EventClass;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::{AskError, AskFuture, NonPositiveAskTimeoutError};
@@ -511,6 +514,92 @@ fn a_selection_through_a_terminated_system_does_not_call_the_factory() {
   );
   assert!(!*called.lock().unwrap(), "a refused deadline builds no question");
   assert!(matches!(future.try_await_result(Duration::ZERO), Err(AskError::Failed(_))));
+}
+
+/// What a typed reference makes of a question for its actor.
+struct Envelope(Request);
+
+/// Panics when it is dropped.
+struct DropBomb;
+
+impl Drop for DropBomb {
+  fn drop(&mut self) {
+    panic!("the envelope function cannot be dropped");
+  }
+}
+
+// `AskSupport.scala:401-417` names the class of the question, which is what the recipient gets. An envelope takes the
+// place of the question in the message only.
+#[test]
+fn an_enveloped_question_is_sent_in_its_envelope_and_named_by_its_own_type() {
+  let mut system = system();
+  let letters = Arc::new(Mutex::new(Vec::new()));
+  let seen = letters.clone();
+  let listener = system.function_ref("dead-letters", move |_: Option<&ActorRef>, message: Message| {
+    if let Some(letter) = message.downcast_ref::<DeadLetter>() {
+      let reply_to = letter.message().downcast_ref::<Envelope>().map(|Envelope(request)| request.reply_to.clone());
+      seen.lock().unwrap().push((reply_to, letter.sender().clone()));
+    }
+  });
+  assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()));
+  let received = Arc::new(Mutex::new(Vec::new()));
+  let asked = received.clone();
+  let target = system.function_ref("target", move |sender: Option<&ActorRef>, message: Message| {
+    let Envelope(request) = message.downcast_ref::<Envelope>().expect("the question comes in its envelope");
+    asked.lock().unwrap().push((request.reply_to.clone(), sender.cloned()));
+  });
+  let (stopped, _) = silent(&mut system);
+  system.stop(&stopped);
+  system.run_until_idle();
+  let ask = |recipient: &ActorRef, timeout| {
+    let question = |reply_to| Request { text: "hello", reply_to };
+    recipient.ask_with_reply_to_in_envelope(question, |request| Message::new(Envelope(request)), Timeout::new(timeout))
+  };
+
+  let timeout = dilated(Duration::from_millis(50));
+  assert_times_out_with(&ask(&target, timeout), &target, timeout, type_name::<Request>());
+  let (reply_to, sender) = received.lock().unwrap().pop().expect("the question is sent");
+  assert_eq!(sender, Some(reply_to), "the question comes from the address that the reply goes to");
+
+  match ask(&target, Duration::ZERO).try_await_result(Duration::ZERO) {
+    | Err(AskError::Failed(cause)) => {
+      let expected = NonPositiveAskTimeoutError::new(&target, type_name::<Request>(), None);
+      assert_eq!(cause.downcast_ref::<NonPositiveAskTimeoutError>(), Some(&expected));
+    },
+    | other => panic!("unexpected result {other:?}"),
+  }
+  assert!(received.lock().unwrap().is_empty(), "a zero timeout sends nothing");
+
+  // The recipient is looked at before the timeout.
+  for timeout in [dilated(POSITIVE), Duration::ZERO] {
+    match ask(&stopped, timeout).try_await_result(Duration::ZERO) {
+      | Err(AskError::AskTimedOut(cause)) => {
+        assert_eq!(cause, AskTimeoutError::recipient_terminated(&stopped, type_name::<Request>(), None));
+      },
+      | other => panic!("unexpected result {other:?}"),
+    }
+    system.run_until_idle();
+    let dead_letters = system.dead_letters();
+    assert_eq!(*letters.lock().unwrap(), [(Some(dead_letters.clone()), dead_letters)]);
+    letters.lock().unwrap().clear();
+  }
+}
+
+#[test]
+fn a_panicking_factory_survives_the_panicking_drop_of_its_envelope_function() {
+  let mut system = system();
+  let (target, _) = silent(&mut system);
+  let bomb = DropBomb;
+  let envelope = move |request| {
+    let _kept = &bomb;
+    Message::new(Envelope(request))
+  };
+  let question = |_: ActorRef| -> Request { panic!("the factory fails") };
+  let asked = catch_unwind(AssertUnwindSafe(|| {
+    target.ask_with_reply_to_in_envelope(question, envelope, Timeout::new(dilated(Duration::from_millis(50))))
+  }));
+  let payload = asked.map(|_| ()).expect_err("the panic of the factory reaches the caller");
+  assert_eq!(payload.downcast_ref::<&str>(), Some(&"the factory fails"));
 }
 
 /// Checks that `future` ends with the timeout of a question of type

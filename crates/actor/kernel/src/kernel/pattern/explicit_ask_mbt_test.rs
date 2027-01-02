@@ -18,6 +18,8 @@
 //! (`ask_with_reply_to`) of an actor reference and of a selection (#1776),
 //! and against the explicit ask on behalf of a sender
 //! (`ask_with_reply_to_and_sender`), whose failures name the sender (#1304).
+//! The runs of an actor reference from no sender also go through the ask that
+//! sends an envelope around the question (`ask_with_reply_to_in_envelope`).
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -90,6 +92,19 @@ const RUNS: [&str; 22] = [
   "selectionNamedSenderZeroNamesItTest",
   "namedSenderReplyNamesNoOneTest",
 ];
+/// The runs that ask an actor reference from no sender, which is what an ask with an envelope does.
+const ENVELOPED_RUNS: [&str; 10] = [
+  "refRepliedTest",
+  "lateReplyGoesToDeadLettersTest",
+  "statusFailureFailsTest",
+  "stoppedRecipientGetsTheQuestionForDeadLettersTest",
+  "zeroTimeoutBuildsForDeadLettersTest",
+  "expiryNamesTheBuiltQuestionTest",
+  "reentrantReplyCompletesBeforeTheQuestionTest",
+  "reentrantReplyAfterTheDeadlineIsADeadLetterTest",
+  "slowFactoryTimesOutUnnamedTest",
+  "panickingFactoryLeavesAddressForSchedulerTest",
+];
 /// Long enough that no step before `Expire` reaches the deadline on a slow
 /// runner: the ask's deadline is read on the host's real wait clock.
 const POSITIVE: Duration = Duration::from_secs(3);
@@ -107,6 +122,17 @@ struct Request {
   reply_to: ActorRef,
 }
 
+/// The message that carries a question, whose type no failure may name.
+struct Envelope(Request);
+
+/// Returns the question that `message` is, or the one in its envelope if the question has to be in one.
+fn question_of(message: &Message, enveloped: bool) -> Option<&Request> {
+  if enveloped {
+    return message.downcast_ref::<Envelope>().map(|Envelope(request)| request);
+  }
+  message.downcast_ref::<Request>()
+}
+
 /// What the recipient saw: the questions it received and the address the
 /// last one carried.
 #[derive(Default)]
@@ -115,12 +141,15 @@ struct Received {
   reply_to: Option<ActorRef>,
 }
 
-struct Recipient(Arc<Mutex<Received>>);
+struct Recipient {
+  received: Arc<Mutex<Received>>,
+  enveloped: bool,
+}
 
 impl Actor for Recipient {
   fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> ActorResult<(), ActorError> {
-    if let Some(request) = message.downcast_ref::<Request>() {
-      let mut received = self.0.lock();
+    if let Some(request) = question_of(&message, self.enveloped) {
+      let mut received = self.received.lock();
       received.questions += 1;
       received.reply_to = Some(request.reply_to.clone());
     };
@@ -151,6 +180,8 @@ struct Fixture {
   kept: Arc<Mutex<Option<ActorRef>>>,
   /// The sender the ask is made on behalf of, when the caller names one.
   sender: Option<ActorRef>,
+  /// Whether the question goes out in an envelope.
+  enveloped: bool,
 }
 
 struct StdThreadSpawner;
@@ -194,7 +225,7 @@ impl ShardBoundary for ThreadedBoundary {
 }
 
 impl Fixture {
-  fn start() -> Result<Self> {
+  fn start(enveloped: bool) -> Result<Self> {
     let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(Duration::from_millis(10)));
     let mut system =
       ActorSystem::with_setup("ExplicitAskMBT", Arc::new(ThreadedBoundary(ChannelBoundary::new())), setup);
@@ -203,7 +234,7 @@ impl Fixture {
     let listener = system.function_ref("dead-letters", move |_: Option<&ActorRef>, message: Message| {
       if let Some(letter) = message.downcast_ref::<DeadLetter>() {
         let text = letter.message().downcast_ref::<&str>();
-        if letter.message().downcast_ref::<Request>().is_some() || text == Some(&REPLY) || text == Some(&EARLY) {
+        if question_of(letter.message(), enveloped).is_some() || text == Some(&REPLY) || text == Some(&EARLY) {
           *counted.lock() += 1;
         }
       }
@@ -214,7 +245,7 @@ impl Fixture {
     let received = Arc::new(Mutex::new(Received::default()));
     let recipient = system.actor_of({
       let received = received.clone();
-      Props::new(move || Recipient(received.clone()))
+      Props::new(move || Recipient { received: received.clone(), enveloped })
     });
     system.run_until_idle();
     Ok(Self {
@@ -229,13 +260,18 @@ impl Fixture {
       timeout: dilated(POSITIVE),
       kept: Arc::new(Mutex::new(None)),
       sender: None,
+      enveloped,
     })
   }
 
   /// Asks the recipient with `factory`, on behalf of the fixture's sender
   /// when it names one.
-  fn ask_ref<M: Any + Send + Sync>(&self, factory: impl FnOnce(ActorRef) -> M, timeout: Duration) -> AskFuture {
+  fn ask_ref(&self, factory: impl FnOnce(ActorRef) -> Request, timeout: Duration) -> AskFuture {
     match &self.sender {
+      | None if self.enveloped => {
+        let envelope = |request| Message::new(Envelope(request));
+        self.recipient.ask_with_reply_to_in_envelope(factory, envelope, Timeout::new(timeout))
+      },
       | Some(sender) => self.recipient.ask_with_reply_to_and_sender(factory, Timeout::new(timeout), sender),
       | None => self.recipient.ask_with_reply_to(factory, Timeout::new(timeout)),
     }
@@ -329,9 +365,8 @@ impl Fixture {
       | "AskPanicking" => {
         let built = self.built.clone();
         let kept = self.kept.clone();
-        let recipient = self.recipient.clone();
-        let result = catch_unwind(AssertUnwindSafe(move || {
-          recipient.ask_with_reply_to(
+        let result = catch_unwind(AssertUnwindSafe(|| {
+          self.ask_ref(
             move |reply_to: ActorRef| -> Request {
               let mut seen = built.lock();
               seen.calls += 1;
@@ -340,7 +375,7 @@ impl Fixture {
               *kept.lock() = Some(reply_to);
               panic!("the factory fails")
             },
-            Timeout::new(dilated(POSITIVE)),
+            dilated(POSITIVE),
           )
         }));
         if result.is_ok() {
@@ -511,7 +546,17 @@ struct ExplicitAskState {
 }
 
 #[derive(Default)]
-struct ExplicitAskDriver(Option<Fixture>);
+struct ExplicitAskDriver {
+  fixture: Option<Fixture>,
+  enveloped: bool,
+}
+
+impl ExplicitAskDriver {
+  /// Replays the asks with an envelope around the question.
+  fn enveloped() -> Self {
+    Self { fixture: None, enveloped: true }
+  }
+}
 
 impl ReplayDriver for ExplicitAskDriver {
   type State = ExplicitAskState;
@@ -522,10 +567,10 @@ impl ReplayDriver for ExplicitAskDriver {
 
   fn step(&mut self, step: &dyn StepView) -> Result {
     if step.action_taken() == "InitLive" {
-      self.0 = Some(Fixture::start()?);
+      self.fixture = Some(Fixture::start(self.enveloped)?);
       return Ok(());
     }
-    let fixture = self.0.as_mut().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
+    let fixture = self.fixture.as_mut().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
     fixture.step(step.action_taken())
   }
 
@@ -548,7 +593,7 @@ impl Driver for ExplicitAskDriver {
 
 impl State<ExplicitAskDriver> for ExplicitAskState {
   fn from_driver(driver: &ExplicitAskDriver) -> Result<Self> {
-    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
+    let fixture = driver.fixture.as_ref().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
     let recipient = if fixture.recipient.is_terminated() { RecipientKind::Stopped } else { RecipientKind::Live };
     let (outcome, failure_names_sender) = fixture.outcome()?;
     let built_for = fixture.built_for()?;
@@ -575,7 +620,9 @@ impl State<ExplicitAskDriver> for ExplicitAskState {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn an_explicit_ask_follows_the_runs_of_its_spec_mbt() {
   let mut failures = Vec::new();
-  for run in RUNS {
+  let plain = RUNS.map(|run| (run, ExplicitAskDriver::default as fn() -> ExplicitAskDriver));
+  let enveloped = ENVELOPED_RUNS.map(|run| (run, ExplicitAskDriver::enveloped as fn() -> ExplicitAskDriver));
+  for (run, driver) in plain.into_iter().chain(enveloped) {
     let config = TestRunner {
       test_name: run.to_string(),
       gen_config: TestConfig {
@@ -587,9 +634,9 @@ fn an_explicit_ask_follows_the_runs_of_its_spec_mbt() {
       },
     };
     let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, ExplicitAskDriver::default())
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver())
     } else {
-      run_test(ExplicitAskDriver::default(), config)
+      run_test(driver(), config)
     };
     if let Err(error) = replay_result {
       failures.push(format!("{run}: {error:#}"));
@@ -732,4 +779,6 @@ fn an_explicit_ask_rejects_each_mutant_of_its_spec() {
     },
   ];
   assert_rejects_run_mutants(SPEC, SEED, &mutants, ExplicitAskDriver::default);
+  // The first eight change runs of an actor reference that is asked from no sender.
+  assert_rejects_run_mutants(SPEC, SEED, &mutants[..8], ExplicitAskDriver::enveloped);
 }
