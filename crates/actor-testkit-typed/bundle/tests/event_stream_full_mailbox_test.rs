@@ -456,7 +456,7 @@ impl Serializer for Codec {
 fn a_dead_letter_that_was_written_and_read_back_is_still_one() {
   let serialization = SerializationSetup::new(|cx| {
     let bound = cx.types().register_cloneable::<Got>("full-mailbox.Got");
-    cx.types().register_no_verification::<Unchecked>("full-mailbox.Unchecked");
+    cx.types().register_no_verification::<Unchecked>("full-mailbox.Unchecked").expect("the name is free");
     vec![SerializerDetails::new("codec", Arc::new(Codec), vec![bound])]
   });
   let verifying = setup(dispatchers())

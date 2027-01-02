@@ -474,7 +474,7 @@ impl NoSerializationVerificationNeeded for Ask {}
 fn adapters_and_asks_receive_the_message_that_was_sent() {
   let setup = verifying(Answer::Keeps(Message::new(DECODED)), |types| {
     types.register_cloneable::<Copied>("app.Copied");
-    types.register_no_verification::<Ask>("app.Ask");
+    types.register_no_verification::<Ask>("app.Ask").expect("the name is free");
     types.register::<Request>("app.Request")
   });
   let (sender, received) = mpsc::channel();

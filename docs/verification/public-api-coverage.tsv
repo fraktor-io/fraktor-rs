@@ -5683,7 +5683,7 @@ pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::is_assign
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register<T: Any + Send + Sync>(&mut self, name: &str) -> SerializableType	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_abstract(&mut self, name: &str) -> SerializableType	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_cloneable<T: Any + Clone + Send + Sync>(&mut self, name: &str) -> SerializableType	serialize-messages-verification
-pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_no_verification<T: NoSerializationVerificationNeeded>(&mut self, name: &str) -> SerializableType	serialize-messages-verification
+pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_no_verification<T: NoSerializationVerificationNeeded>(&mut self, name: &str) -> Result<SerializableType, SerializationError>	serialize-messages-verification
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_scope<T: Scope + Clone>(&mut self, name: &str) -> SerializableType	deployment-scope-types
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::scope_of(&self, message: &Message) -> Option<Arc<dyn Scope>>	deployment-scope-types
 pub fn fraktor_actor_kernel::kernel::serialization::Serialization::bindings(&self) -> &[(SerializableType, Arc<dyn Serializer>)]	serialization-byte-arrays

@@ -18,7 +18,7 @@ use std::{any::TypeId, borrow::Cow, convert::Infallible, sync::Arc};
 
 use crate::serialization_support::{serializer, start as new_system, startup_failure};
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
+  actor::{actor_system::ActorSystem, setup::ActorSystemSetup, NoSerializationVerificationNeeded},
   bytes::{byte_string::ByteString, ByteBuffer},
   message::Message,
   serialization::{
@@ -528,5 +528,83 @@ fn byte_string_custom_type_alias_binds_all_representations() {
         "{class_name} should keep concrete binding"
       );
     }
+  }
+}
+
+const MARKER: &str = "org.apache.pekko.actor.NoSerializationVerificationNeeded";
+
+struct Marked;
+
+impl NoSerializationVerificationNeeded for Marked {}
+
+/// The names under which `types` knows `Marked`, its marker, and who is exempt by it.
+fn marked(types: &SerializableTypes, name: &str) -> (Option<String>, bool, bool) {
+  let of_type = types.by_type_id(TypeId::of::<Marked>()).map(|ty| ty.name().to_owned());
+  let exempt = match (types.by_name(MARKER), types.by_name(name)) {
+    | (Some(marker), Some(ty)) => types.is_assignable_from(marker, ty),
+    | _ => false,
+  };
+  (of_type, types.by_name(MARKER).is_some(), exempt)
+}
+
+#[test]
+fn a_marked_type_is_registered_again_under_its_name() {
+  let mut types = SerializableTypes::default();
+  let first = types.register_no_verification::<Marked>("example.Marked").expect("the name is free");
+  let second = types.register_no_verification::<Marked>("example.Marked").expect("the name is its own");
+  assert_eq!(first.name(), second.name());
+  assert_eq!(marked(&types, "example.Marked"), (Some(String::from("example.Marked")), true, true));
+}
+
+#[test]
+fn a_marked_type_with_a_conflict_is_an_error_that_registers_nothing() {
+  type Before = fn(&mut SerializableTypes);
+  let conflicts: [(&str, Before, &str); 5] = [
+    (
+      "example.Marked",
+      |types| {
+        types.register::<u8>("example.Marked");
+      },
+      "serialization name [example.Marked] belongs to another type",
+    ),
+    (
+      "example.Marked",
+      |types| {
+        types.register_abstract("example.Marked");
+      },
+      "serialization name [example.Marked] belongs to another type",
+    ),
+    (
+      "example.Marked",
+      |types| {
+        types.register::<u8>(MARKER);
+      },
+      "serialization name [org.apache.pekko.actor.NoSerializationVerificationNeeded] belongs to a concrete type",
+    ),
+    (
+      MARKER,
+      |_| {},
+      "serialization name [org.apache.pekko.actor.NoSerializationVerificationNeeded] belongs to the marker",
+    ),
+    (
+      "example.Marked",
+      |types| {
+        types.register::<Marked>("example.Parent");
+        types.register_abstract(MARKER);
+        types.declare_subclass(MARKER, "example.Parent");
+      },
+      "inheritance cycle detected: [example.Marked] cannot inherit from \
+       [org.apache.pekko.actor.NoSerializationVerificationNeeded]",
+    ),
+  ];
+  for (name, prepare, reason) in conflicts {
+    let mut types = SerializableTypes::default();
+    prepare(&mut types);
+    let before = marked(&types, name);
+    let known = types.by_name(name).cloned();
+    let error = types.register_no_verification::<Marked>(name).expect_err(reason);
+    assert_eq!((error.kind(), error.message()), (SerializationErrorKind::IllegalArgument, reason));
+    assert_eq!(marked(&types, name), before, "{reason}: the registry stays as it was");
+    assert_eq!(types.by_name(name).cloned(), known, "{reason}: the name stays as it was");
   }
 }

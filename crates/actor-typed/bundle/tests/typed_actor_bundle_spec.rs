@@ -204,7 +204,7 @@ mod serialize_messages {
   #[test]
   fn a_marked_send_only_message_keeps_its_exemption() {
     let serialization = SerializationSetup::new(|cx| {
-      cx.types().register_no_verification::<Local>("app.Local");
+      cx.types().register_no_verification::<Local>("app.Local").expect("the name is free");
       Vec::new()
     });
     let strict = SerializationSettings::default().with_serialize_messages(true).with_no_verification_prefixes(&[]);
