@@ -1,0 +1,18 @@
+{
+  "issue": 4178,
+  "behavior": "A blueprint of ActorSource.actorRef, ActorSource.actorRefWithBackpressure, ActorSink.actorRef or ActorSink.actorRefWithBackpressure, and its stage, drop the matchers, functions and messages of the user one by one. A Drop that panics ends the process neither when another one panics as well, nor when it meets the refusal of OverflowStrategy.Backpressure, a panic of the owner, or a panic of a function while the stage handles a message, an acknowledgement or a failure. The caller or the stream hears of the refusal or of the first panic, and never of a drop. Pekko v2.0.0 keeps the same values in the stages and leaves them to the garbage collector (stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:753-772, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:619-620,643-657)",
+  "spec": "crates/stream-typed/kernel/specs/boundary/actor_ref_stage_drop_boundary.qnt",
+  "module": "actor_ref_stage_drop_boundary",
+  "run": "refusalIsHeardTest",
+  "replay": "stream-typed-actor-ref-drop",
+  "evidence": {
+    "operation": "Each of the four typed builders makes a real blueprint whose values have a Drop that panics or not. The blueprint is refused, discarded, unwound by a panic of its owner, or run on the real interpreter until the stream completes or a function of the user panics",
+    "observation": "What the caller or the other end of the stream hears, and the values that are dropped, each of them once, follow the model. The walks take every builder on every way with no, one and all drops panicking. The four broken models differ at their own action and in the fields that it is about, at every builder",
+    "pending": {
+      "quint": "Locally, quint test passes all 8 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, actor_ref_stage_drop_matches_quint_spec passes live and from the cache. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, actor_ref_stage_drop_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at b75544f4a2, all 17 child processes of stream_typed_actor_ref_drop_mbt_test that let a blueprint go end with SIGABRT, `panic in a destructor during cleanup`. The URL of a CI job is not available for that state."
+    }
+  }
+}

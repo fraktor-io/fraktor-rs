@@ -1,0 +1,26 @@
+{
+  "spec": "crates/stream-typed/kernel/specs/boundary/actor_ref_stage_drop_boundary.qnt",
+  "source": "crates/stream-typed/kernel/tests/stream_typed_actor_ref_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-typed-kernel",
+  "target_files": [
+    "crates/stream/kernel/src/kernel/actor_interop/actor_ref_backpressure_sink.rs",
+    "crates/stream/kernel/src/kernel/actor_interop/actor_ref_backpressure_source.rs",
+    "crates/stream/kernel/src/kernel/actor_interop/actor_ref_sink.rs",
+    "crates/stream/kernel/src/kernel/actor_interop/backpressure_sink_core.rs",
+    "crates/stream/kernel/src/kernel/actor_interop/backpressure_sink_messages.rs",
+    "crates/stream/kernel/src/kernel/actor_interop/backpressure_source_core.rs",
+    "crates/stream/kernel/src/kernel/actor_interop/completion_matcher.rs",
+    "crates/stream/kernel/src/kernel/actor_interop/failure_matcher.rs",
+    "crates/stream/kernel/src/kernel/actor_interop/source_core.rs",
+    "crates/stream/kernel/src/kernel/actor_interop/source_element.rs",
+    "crates/stream/kernel/src/kernel/actor_interop/stage_target.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-stream-typed-kernel",
+  "target": "stream_typed_actor_ref_drop_mbt_test",
+  "job": "quint",
+  "step": "Stream typed MBT",
+  "test": "actor_ref_stage_drop_rejects_each_mutant"
+}
