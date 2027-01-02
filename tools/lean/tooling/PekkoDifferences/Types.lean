@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace check_domain
 
 /-- [check_domain::pekko_differences::Place]
-    Source: 'check-domain/src/pekko_differences.rs', lines 15:0-21:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 11:0-17:1
     Visibility: public -/
 structure pekko_differences.Place where
   is_file : Bool
@@ -29,7 +29,7 @@ structure pekko_differences.Place where
   is_directory : Bool
 
 /-- [check_domain::pekko_differences::PlaceFault]
-    Source: 'check-domain/src/pekko_differences.rs', lines 24:0-28:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 20:0-24:1
     Visibility: public -/
 @[discriminant isize]
 inductive pekko_differences.PlaceFault where
@@ -38,7 +38,7 @@ inductive pekko_differences.PlaceFault where
 | Missing : pekko_differences.PlaceFault
 
 /-- [check_domain::pekko_differences::ChildVerdict]
-    Source: 'check-domain/src/pekko_differences.rs', lines 79:0-84:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 75:0-80:1
     Visibility: public -/
 @[discriminant isize]
 inductive pekko_differences.ChildVerdict where
@@ -47,7 +47,7 @@ inductive pekko_differences.ChildVerdict where
 | Stray : pekko_differences.ChildVerdict
 
 /-- [check_domain::pekko_differences::FieldState]
-    Source: 'check-domain/src/pekko_differences.rs', lines 97:0-101:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 93:0-97:1
     Visibility: public -/
 @[discriminant isize]
 inductive pekko_differences.FieldState where
@@ -56,7 +56,7 @@ inductive pekko_differences.FieldState where
 | Filled : pekko_differences.FieldState
 
 /-- [check_domain::pekko_differences::Field]
-    Source: 'check-domain/src/pekko_differences.rs', lines 104:0-112:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 100:0-108:1
     Visibility: public -/
 @[discriminant isize]
 inductive pekko_differences.Field where
@@ -69,7 +69,7 @@ inductive pekko_differences.Field where
 | Status : pekko_differences.Field
 
 /-- [check_domain::pekko_differences::Fields]
-    Source: 'check-domain/src/pekko_differences.rs', lines 116:0-124:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 112:0-120:1
     Visibility: public -/
 structure pekko_differences.Fields where
   category : pekko_differences.FieldState
@@ -81,7 +81,7 @@ structure pekko_differences.Fields where
   status : pekko_differences.FieldState
 
 /-- [check_domain::pekko_differences::FieldFault]
-    Source: 'check-domain/src/pekko_differences.rs', lines 127:0-130:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 123:0-126:1
     Visibility: public -/
 @[discriminant isize]
 inductive pekko_differences.FieldFault where
@@ -89,7 +89,7 @@ inductive pekko_differences.FieldFault where
 | Blank : pekko_differences.Field → pekko_differences.FieldFault
 
 /-- [check_domain::pekko_differences::ApiVisible]
-    Source: 'check-domain/src/pekko_differences.rs', lines 173:0-177:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 169:0-173:1
     Visibility: public -/
 @[discriminant isize]
 inductive pekko_differences.ApiVisible where
@@ -98,24 +98,15 @@ inductive pekko_differences.ApiVisible where
 | Other : pekko_differences.ApiVisible
 
 /-- [check_domain::pekko_differences::StandingFault]
-    Source: 'check-domain/src/pekko_differences.rs', lines 180:0-184:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 176:0-180:1
     Visibility: public -/
 @[discriminant isize]
 inductive pekko_differences.StandingFault where
 | Closed : pekko_differences.StandingFault
 | ApiVisible : pekko_differences.StandingFault
 
-/-- [check_domain::pekko_differences::IssueChar]
-    Source: 'check-domain/src/pekko_differences.rs', lines 199:0-203:1
-    Visibility: public -/
-@[discriminant isize]
-inductive pekko_differences.IssueChar where
-| Hash : pekko_differences.IssueChar
-| Digit : pekko_differences.IssueChar
-| Other : pekko_differences.IssueChar
-
 /-- [check_domain::pekko_differences::Temporary]
-    Source: 'check-domain/src/pekko_differences.rs', lines 222:0-227:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 195:0-200:1
     Visibility: public -/
 structure pekko_differences.Temporary where
   is_open : Bool
@@ -123,7 +114,7 @@ structure pekko_differences.Temporary where
   is_repeated : Bool
 
 /-- [check_domain::pekko_differences::TemporaryFault]
-    Source: 'check-domain/src/pekko_differences.rs', lines 230:0-234:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 203:0-207:1
     Visibility: public -/
 @[discriminant isize]
 inductive pekko_differences.TemporaryFault where
@@ -132,12 +123,19 @@ inductive pekko_differences.TemporaryFault where
 | Repeated : pekko_differences.TemporaryFault
 
 /-- [check_domain::pekko_differences::Verdict]
-    Source: 'check-domain/src/pekko_differences.rs', lines 255:0-260:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 228:0-233:1
     Visibility: public -/
 @[discriminant isize]
 inductive pekko_differences.Verdict where
 | Consistent : pekko_differences.Verdict
 | Conflicting : pekko_differences.Verdict
 | Unusable : pekko_differences.Verdict
+
+/-- [check_domain::pekko_differences::IssueNumber]
+    Source: 'check-domain/src/pekko_differences.rs', lines 351:0-355:1
+    Visibility: public -/
+structure pekko_differences.IssueNumber where
+  length : Std.Usize
+  digits : alloc.vec.Vec Std.U32
 
 end check_domain

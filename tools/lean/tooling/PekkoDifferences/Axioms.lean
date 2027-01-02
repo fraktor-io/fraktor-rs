@@ -12,7 +12,13 @@ import PekkoDifferences
 #print axioms PekkoDifferences.Proofs.fields_total
 #print axioms PekkoDifferences.Proofs.standing_passes_iff
 #print axioms PekkoDifferences.Proofs.closed_iff
-#print axioms PekkoDifferences.Proofs.issue_eq
+#print axioms PekkoDifferences.Proofs.closed_status_eq
+#print axioms PekkoDifferences.Proofs.open_status_eq
+#print axioms PekkoDifferences.Proofs.temporary_category_eq
+#print axioms PekkoDifferences.Proofs.exact_issue_iff
+#print axioms PekkoDifferences.Proofs.referenced_issues_iff
+#print axioms PekkoDifferences.Proofs.same_issue_iff
+#print axioms PekkoDifferences.Proofs.same_named_issue_iff
 #print axioms PekkoDifferences.Proofs.temporary_passes_iff
 #print axioms PekkoDifferences.Proofs.temporary_list_passes_iff
 #print axioms PekkoDifferences.Proofs.exit_zero_iff

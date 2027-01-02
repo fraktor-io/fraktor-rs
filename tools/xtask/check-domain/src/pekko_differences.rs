@@ -3,11 +3,7 @@
 //! entries are usable, and when a ported ledger node contradicts an open temporary difference
 //! (#1827, #2164).
 
-use alloc::{
-  collections::BTreeSet,
-  string::{String, ToString},
-  vec::Vec,
-};
+use alloc::{string::ToString, vec::Vec};
 use core::fmt;
 
 /// What the file system has for the list of differences.
@@ -194,29 +190,6 @@ pub fn standing_fault(is_closed: bool, is_temporary: bool, api_visible: ApiVisib
   }
 }
 
-/// A character of an issue field.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum IssueChar {
-  Hash,
-  Digit,
-  Other,
-}
-
-/// Whether the text is `#` and a number, and nothing else.
-pub fn is_issue(text: &[IssueChar]) -> bool {
-  if text.len() < 2 || !matches!(text[0], IssueChar::Hash) {
-    return false;
-  }
-  let mut at = 1;
-  while at < text.len() {
-    if !matches!(text[at], IssueChar::Digit) {
-      return false;
-    }
-    at += 1;
-  }
-  true
-}
-
 /// An entry whose category is temporary.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Temporary {
@@ -276,38 +249,99 @@ pub fn exit_code(verdict: Verdict) -> u8 {
   }
 }
 
+/// The code points of a text. The decisions below read them, because Lean cannot read a `str`.
+pub fn code_points(text: &str) -> Vec<u32> {
+  text.chars().map(u32::from).collect()
+}
+
 /// White space as `str.strip` and `\s` of Python see it.
-fn is_space(character: char) -> bool {
-  character.is_whitespace() || matches!(character, '\u{1c}'..='\u{1f}')
+fn is_space(point: u32) -> bool {
+  matches!(
+    point,
+    0x09..=0x0d
+      | 0x1c..=0x20
+      | 0x85
+      | 0xa0
+      | 0x1680
+      | 0x2000..=0x200a
+      | 0x2028
+      | 0x2029
+      | 0x202f
+      | 0x205f
+      | 0x3000
+  )
 }
 
 pub fn strip(text: &str) -> &str {
-  text.trim_matches(is_space)
+  text.trim_matches(|character| is_space(u32::from(character)))
+}
+
+/// `一時的`
+const JAPANESE: [u32; 3] = [0x4e00, 0x6642, 0x7684];
+/// `temporary`
+const ENGLISH: [u32; 9] = [0x74, 0x65, 0x6d, 0x70, 0x6f, 0x72, 0x61, 0x72, 0x79];
+/// `closed`
+const CLOSED: [u32; 6] = [0x63, 0x6c, 0x6f, 0x73, 0x65, 0x64];
+/// `open`
+const OPEN: [u32; 4] = [0x6f, 0x70, 0x65, 0x6e];
+/// `#`
+const HASH: [u32; 1] = [0x23];
+/// `issues/`
+const ISSUES: [u32; 7] = [0x69, 0x73, 0x73, 0x75, 0x65, 0x73, 0x2f];
+
+/// The letter in lower case, for ASCII only.
+fn lower_case(point: u32) -> u32 {
+  if matches!(point, 0x41..=0x5a) {
+    point + 0x20
+  } else {
+    point
+  }
+}
+
+/// Whether the word stands at this place. With `any_case`, upper case letters count as well.
+fn has_word(text: &[u32], at: usize, word: &[u32], any_case: bool) -> bool {
+  if at > text.len() || text.len() - at < word.len() {
+    return false;
+  }
+  let mut offset = 0;
+  while offset < word.len() {
+    let point = text[at + offset];
+    let point = if any_case { lower_case(point) } else { point };
+    if point != word[offset] {
+      return false;
+    }
+    offset += 1;
+  }
+  true
+}
+
+/// Whether the word `temporary` ends before this: white space, `:` or an opening parenthesis.
+fn ends_category(point: u32) -> bool {
+  is_space(point) || matches!(point, 0x3a | 0x28 | 0xff08)
 }
 
 /// Whether the category is `一時的...`, or `temporary` at the end or before white space, `:` or a
 /// parenthesis, in any case.
-pub fn is_temporary_category(category: &str) -> bool {
-  const ENGLISH: &str = "temporary";
-  category.starts_with("一時的")
-    || category.split_at_checked(ENGLISH.len()).is_some_and(|(word, rest)| {
-      word.eq_ignore_ascii_case(ENGLISH) && rest.chars().next().is_none_or(|c| is_space(c) || ":(（".contains(c))
-    })
+pub fn is_temporary_category(category: &[u32]) -> bool {
+  if has_word(category, 0, &JAPANESE, false) {
+    return true;
+  }
+  has_word(category, 0, &ENGLISH, true) && (category.len() == ENGLISH.len() || ends_category(category[ENGLISH.len()]))
 }
 
-pub fn is_closed_status(status: &str) -> bool {
-  status.get(..6).is_some_and(|word| word.eq_ignore_ascii_case("closed"))
+pub fn is_closed_status(status: &[u32]) -> bool {
+  has_word(status, 0, &CLOSED, true)
 }
 
-pub fn is_open_status(status: &str) -> bool {
-  status.starts_with("open")
+pub fn is_open_status(status: &[u32]) -> bool {
+  has_word(status, 0, &OPEN, false)
 }
 
-/// A digit of a number that a person writes: ASCII or full-width.
-fn digit(character: char) -> Option<char> {
-  match character {
-    | '0'..='9' => Some(character),
-    | '０'..='９' => char::from_digit(u32::from(character) - u32::from('０'), 10),
+/// The value of a digit in a number that a person writes: ASCII or full-width.
+fn digit(point: u32) -> Option<u32> {
+  match point {
+    | 0x30..=0x39 => Some(point - 0x30),
+    | 0xff10..=0xff19 => Some(point - 0xff10),
     | _ => None,
   }
 }
@@ -316,61 +350,102 @@ fn digit(character: char) -> Option<char> {
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct IssueNumber {
   length: usize,
-  digits: String,
+  /// The values of the digits, without zeros at the start.
+  digits: Vec<u32>,
 }
 
-impl IssueNumber {
-  /// The number at the start of the text.
-  fn at_start(text: &str) -> Option<Self> {
-    let digits: String = text.chars().map_while(digit).collect();
-    if digits.is_empty() {
-      return None;
+/// The digits from `start` on, without zeros at their start, and where they end.
+fn read_digits(text: &[u32], start: usize) -> (Vec<u32>, usize) {
+  let mut digits = Vec::new();
+  let mut at = start;
+  while at < text.len() {
+    let Some(value) = digit(text[at]) else { break };
+    if value != 0 || !digits.is_empty() {
+      digits.push(value);
     }
-    let significant = digits.trim_start_matches('0');
-    let digits = if significant.is_empty() { "0" } else { significant }.to_string();
-    Some(Self { length: digits.len(), digits })
+    at += 1;
   }
-
-  /// The first `#N` in the text.
-  pub fn first_in(text: &str) -> Option<Self> {
-    text.split('#').skip(1).find_map(Self::at_start)
-  }
-
-  /// The number of an issue field that is `#N` and nothing else.
-  pub fn exactly(text: &str) -> Option<Self> {
-    let class = |character: char| match character {
-      | '#' => IssueChar::Hash,
-      | _ if digit(character).is_some() => IssueChar::Digit,
-      | _ => IssueChar::Other,
-    };
-    is_issue(&text.chars().map(class).collect::<Vec<_>>()).then(|| Self::first_in(text)).flatten()
-  }
+  (digits, at)
 }
 
-impl fmt::Display for IssueNumber {
-  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    formatter.write_str(&self.digits)
+/// The number that starts here, and where it ends.
+fn number_at(text: &[u32], start: usize) -> Option<(IssueNumber, usize)> {
+  let (mut digits, end) = read_digits(text, start);
+  if end == start {
+    return None;
+  }
+  if digits.is_empty() {
+    digits.push(0);
+  }
+  Some((IssueNumber { length: digits.len(), digits }, end))
+}
+
+/// An ASCII letter, an ASCII digit or `_`.
+fn continues_word(point: u32) -> bool {
+  matches!(point, 0x30..=0x39 | 0x41..=0x5a | 0x5f | 0x61..=0x7a)
+}
+
+/// Where the number of a reference starts whose `#` or `issues/` stands at this place.
+fn number_start(text: &[u32], at: usize) -> Option<usize> {
+  if at > 0 && continues_word(text[at - 1]) {
+    None
+  } else if has_word(text, at, &HASH, false) {
+    Some(at + HASH.len())
+  } else if has_word(text, at, &ISSUES, false) {
+    Some(at + ISSUES.len())
+  } else {
+    None
   }
 }
 
 /// The issues that a text refers to, as `#N` or `issues/N` without an ASCII letter, an ASCII digit
 /// or `_` before it. Japanese text may stand right before it.
-pub fn referenced_issues(text: &str) -> BTreeSet<IssueNumber> {
-  let mut issues = BTreeSet::new();
-  for mark in ["#", "issues/"] {
-    for (at, _) in text.match_indices(mark) {
-      let continues_word = text[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
-      if !continues_word {
-        issues.extend(IssueNumber::at_start(&text[at + mark.len()..]));
+pub fn referenced_issues(text: &[u32]) -> Vec<IssueNumber> {
+  let mut issues = Vec::new();
+  let mut at = 0;
+  while at < text.len() {
+    if let Some(start) = number_start(text, at) {
+      if let Some((number, _)) = number_at(text, start) {
+        issues.push(number);
       }
     }
+    at += 1;
   }
   issues
 }
 
+impl IssueNumber {
+  /// The number of an issue field that is `#N` and nothing else.
+  pub fn exactly(text: &[u32]) -> Option<Self> {
+    if !has_word(text, 0, &HASH, false) {
+      return None;
+    }
+    match number_at(text, HASH.len()) {
+      | Some((number, end)) if end == text.len() => Some(number),
+      | _ => None,
+    }
+  }
+
+  /// The first `#N` in the text.
+  pub fn first_in(text: &[u32]) -> Option<Self> {
+    (0..text.len())
+      .filter(|at| has_word(text, *at, &HASH, false))
+      .find_map(|at| number_at(text, at + HASH.len()))
+      .map(|(number, _)| number)
+  }
+}
+
+impl fmt::Display for IssueNumber {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    self.digits.iter().try_for_each(|digit| write!(formatter, "{digit}"))
+  }
+}
+
 /// The order of the entries: by the first issue that they name, then by the name of the file. An
 /// entry without an issue comes last, where `sys.maxsize` put it.
-pub fn sort_key(issue: &str) -> IssueNumber {
-  let last = i64::MAX.to_string();
-  IssueNumber::first_in(issue).unwrap_or(IssueNumber { length: last.len(), digits: last })
+pub fn sort_key(issue: &[u32]) -> IssueNumber {
+  IssueNumber::first_in(issue).unwrap_or_else(|| {
+    let digits: Vec<u32> = i64::MAX.to_string().bytes().map(|digit| u32::from(digit - b'0')).collect();
+    IssueNumber { length: digits.len(), digits }
+  })
 }
