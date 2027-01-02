@@ -178,7 +178,11 @@ fn two_values_in_one_closure_end_the_process() {
   }
   let output = child("two_values_in_one_closure_end_the_process");
   let stderr = String::from_utf8_lossy(&output.stderr);
-  assert_eq!(output.status.code(), None, "a signal ends the child:\n{stderr}");
+  // An abort is a signal on Unix, and an exit code elsewhere. The texts below tell it from a failed assertion.
+  #[cfg(unix)]
+  assert!(output.status.code().is_none(), "no signal ended the child, but {}:\n{stderr}", output.status);
+  #[cfg(not(unix))]
+  assert!(!output.status.success(), "the child came to its end by itself:\n{stderr}");
   assert_eq!(stderr.matches(DROP_PANIC).count(), 4, "every drop panics:\n{stderr}");
   assert!(stderr.contains("panic in a destructor during cleanup"), "the panics meet:\n{stderr}");
 }
