@@ -23,7 +23,7 @@ use fraktor_stream_kernel::kernel::{
   traversal::NotUsed,
 };
 
-use core::fmt::Debug;
+use core::error::Error;
 
 use alloc::{
   boxed::Box,
@@ -32,23 +32,23 @@ use alloc::{
 };
 
 use fraktor_actor_kernel::kernel::actor::{
-  actor_system::WeakActorSystem,
-  address::AddressDisplay,
-  logging::{LogClass, LogPublisher},
+  actor_system::WeakActorSystem, address::AddressDisplay, supervision::ActorError,
 };
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_remote_domain::{envelope_header::FixedHeader, framing::FrameLength};
 use fraktor_remote_port::RemoteSerializerPort;
 
-use super::{decode_failure::DecodeFailure, encoder_stage as logic};
+use super::{codec_failure::CodecFailure, encoder_stage as logic};
 use crate::kernel::{
-  envelope::{HeaderRef, LaneEnvelope, PooledFrame},
+  envelope::{EnvelopeError, HeaderRef, LaneEnvelope, PooledFrame},
   instrument::{InstrumentedMessage, MetadataEntries, RemoteInstruments, RemoteMessage},
-  sync::Arc,
+  serialization::SerializerFailure,
 };
 
 /// Rebuilds messages inside one lane, returning the frame even when a callback unwinds.
 ///
-/// It logs each frame that the serializer rejects to the event stream, and goes on.
+/// It logs each frame that the serializer cannot read to the event stream, with the error or the panic of the
+/// serializer as the cause, and goes on.
 pub struct DeserializerStage<M, S> {
   system: WeakActorSystem,
   serializer: S,
@@ -71,8 +71,7 @@ impl<M, S> DeserializerStage<M, S> {
 }
 
 // Codecs.scala:695-706.
-fn report(system: &WeakActorSystem, envelope: &LaneEnvelope<PooledFrame>, failure: DecodeFailure) {
-  let Some(events) = system.event_stream() else { return };
+fn report(system: &WeakActorSystem, envelope: &LaneEnvelope<PooledFrame>, error: ActorError) {
   let from = envelope
     .association
     .as_ref()
@@ -81,11 +80,10 @@ fn report(system: &WeakActorSystem, envelope: &LaneEnvelope<PooledFrame>, failur
     | HeaderRef::Literal(text) => text.to_string(),
     | HeaderRef::Compressed(id) => format!("compressed {id}"),
   };
-  LogPublisher::new(&events, "Artery.Deserializer", LogClass::new(0)).error(
-    Arc::new(failure),
-    "Failed to deserialize message from [{}] with serializer id [{}] and manifest [{}].",
-    &[from, envelope.header.serializer.to_string(), manifest],
-  );
+  let serializer = envelope.header.serializer;
+  let text =
+    format!("Failed to deserialize message from [{from}] with serializer id [{serializer}] and manifest [{manifest}].");
+  CodecFailure::new(error).report(system, "Artery.Deserializer", &text);
 }
 
 fn path(reference: &Option<HeaderRef>) -> Option<&str> {
@@ -98,7 +96,7 @@ fn path(reference: &Option<HeaderRef>) -> Option<&str> {
 impl<M, S> FlowStage for DeserializerStage<M, S>
 where
   M: Send + 'static,
-  S: RemoteSerializerPort<M, Error: Debug> + Clone + Send + Sync + 'static,
+  S: RemoteSerializerPort<M, Error: Error + Send + Sync + 'static> + Clone + Send + Sync + 'static,
 {
   type Mat = NotUsed;
 
@@ -113,19 +111,14 @@ where
     let mut instruments = (self.instruments)();
     Ok(logic::stage("Artery.Deserializer", input, output, cx, move |env: LaneEnvelope<PooledFrame>, cx| {
       let start = instruments.start_time();
-      let decoded = match &env.header.manifest {
-        | HeaderRef::Literal(text) => env.payload().ok_or(DecodeFailure::NoPayload).and_then(|payload| {
-          let read = serializer.deserialize(env.header.serializer, text, payload);
-          read.map_err(|error| DecodeFailure::Serializer(format!("{error:?}")))
-        }),
-        | HeaderRef::Compressed(_) => Err(DecodeFailure::UnknownManifest),
-      };
-      let decoded = decoded.map_err(|failure| report(&system, &env, failure)).ok();
-      let output = decoded.map(|message| {
+      let mut read = |manifest: &str, payload: &[u8]| {
+        // The message may panic in its `Drop` too, and an instrument may panic while it is there.
+        let message = DropOneByOne(Some(serializer.deserialize(env.header.serializer, manifest, payload)?));
+        let Some(user) = message.as_ref() else { return Ok(message) };
         let instrumented = InstrumentedMessage {
           recipient: path(&env.header.recipient),
           sender: path(&env.header.sender),
-          message: RemoteMessage::User(&message),
+          message: RemoteMessage::User(user),
         };
         if let Some(entries) = &env.header.metadata {
           let start = FrameLength::WIDTH + FixedHeader::WIDTH + 4;
@@ -137,8 +130,22 @@ where
           env.message.bytes().len() - FrameLength::WIDTH,
           instruments.time_since(start),
         );
-        env.with_message(message)
-      });
+        Ok(message)
+      };
+      let decoded = match (&env.header.manifest, env.payload()) {
+        | (HeaderRef::Compressed(_), _) => Err(ActorError::from(EnvelopeError::UnknownManifest)),
+        | (_, None) => Err(ActorError::from(EnvelopeError::TruncatedSection)),
+        | (HeaderRef::Literal(manifest), Some(payload)) => {
+          SerializerFailure::<S::Error>::catching(|| read(manifest, payload)).map_err(SerializerFailure::into_error)
+        },
+      };
+      let output = match decoded {
+        | Ok(message) => message.into_inner().map(|message| env.with_message(message)),
+        | Err(error) => {
+          report(&system, &env, error);
+          None
+        },
+      };
       logic::forward(cx, output)
     }))
   }
@@ -147,7 +154,7 @@ where
 impl<M, S> TypedFlowStage for DeserializerStage<M, S>
 where
   M: Send + 'static,
-  S: RemoteSerializerPort<M, Error: Debug> + Clone + Send + Sync + 'static,
+  S: RemoteSerializerPort<M, Error: Error + Send + Sync + 'static> + Clone + Send + Sync + 'static,
 {
   type In = LaneEnvelope<PooledFrame>;
   type Out = LaneEnvelope<M>;

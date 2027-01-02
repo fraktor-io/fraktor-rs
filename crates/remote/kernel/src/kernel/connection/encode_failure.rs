@@ -16,44 +16,42 @@
 
 //! Why the encoder wrote no frame for a message (Codecs.scala:176-210).
 
-use core::fmt::{Debug, Display, Formatter, Result};
+use core::error::Error;
 
-use alloc::{format, string::String};
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, bytes::ByteBufferError};
 
-use crate::kernel::envelope::EnvelopeError;
+use crate::kernel::{
+  envelope::EnvelopeError,
+  serialization::{catch_panic, SerializerFailure},
+};
 
-/// The step that failed. `E` is what the serializer reported.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What failed. `E` is the error of the serializer.
 pub(crate) enum EncodeFailure<E> {
-  Serializer(E),
-  Manifest(E),
+  /// The lookup of the serializer, the manifest or the payload failed.
+  Serializer(SerializerFailure<E>),
   Header(EnvelopeError),
-  Payload(E),
   /// The frame would exceed its limit, Pekko's `BufferOverflowException`.
   Oversized,
 }
 
-impl<E: Debug> EncodeFailure<E> {
-  /// This failure with the text of the serializer's error, which need not be `Send`.
-  pub(crate) fn into_text(self) -> EncodeFailure<String> {
-    match self {
-      | Self::Serializer(error) => EncodeFailure::Serializer(format!("{error:?}")),
-      | Self::Manifest(error) => EncodeFailure::Manifest(format!("{error:?}")),
-      | Self::Header(error) => EncodeFailure::Header(error),
-      | Self::Payload(error) => EncodeFailure::Payload(format!("{error:?}")),
-      | Self::Oversized => EncodeFailure::Oversized,
-    }
+impl<E> EncodeFailure<E> {
+  pub(crate) const fn returned(error: E) -> Self {
+    Self::Serializer(SerializerFailure::returned(error))
+  }
+
+  /// Runs `body`, which encodes one message. Its panic is a failure of that message alone.
+  pub(crate) fn catching<R>(body: impl FnOnce() -> Result<R, Self>) -> Result<R, Self> {
+    catch_panic(body).unwrap_or_else(|payload| Err(Self::Serializer(SerializerFailure::raised(payload))))
   }
 }
 
-impl Display for EncodeFailure<String> {
-  fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+impl<E: Error + Send + Sync + 'static> EncodeFailure<E> {
+  /// The cause as Pekko catches it, with its type.
+  pub(crate) fn into_error(self) -> ActorError {
     match self {
-      | Self::Serializer(error) => write!(f, "no serializer took the message: {error}"),
-      | Self::Manifest(error) => write!(f, "the serializer gave no manifest: {error}"),
-      | Self::Header(error) => write!(f, "the envelope header was not written: {error:?}"),
-      | Self::Payload(error) => write!(f, "the serializer did not write the message: {error}"),
-      | Self::Oversized => f.write_str("the frame exceeds its limit"),
+      | Self::Serializer(failure) => failure.into_error(),
+      | Self::Header(error) => ActorError::from(error),
+      | Self::Oversized => ActorError::from(ByteBufferError::Overflow),
     }
   }
 }

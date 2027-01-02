@@ -16,7 +16,12 @@
 
 //! A graph interpreter for each boundary, including an independent deserializer per lane.
 
-use super::{flush_serializer::FlushSerializer, serializing_system, stage_pipe::Pipe};
+use super::{
+  flush_serializer::FlushSerializer,
+  scripted_failure::{FailureKind, ScriptedFailure},
+  serializing_system,
+  stage_pipe::Pipe,
+};
 use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -51,6 +56,7 @@ use std::time::Duration;
 use std::{
   borrow::Cow,
   mem,
+  panic::panic_any,
   sync::{Arc, Mutex},
 };
 
@@ -62,7 +68,11 @@ pub enum Packet {
   /// Data for the actor that a peer deploys here.
   Deployed(u8),
   EncodeError,
+  /// The serializer panics.
+  EncodePanic,
   BadPayload,
+  /// The deserializer panics.
+  DecodePanic,
 }
 
 fn peer() -> UniqueAddress {
@@ -126,12 +136,38 @@ fn instruments(events: Arc<Mutex<Vec<&'static str>>>) -> RemoteInstruments<Packe
 struct Serializer {
   artery: u32,
   flush: (u32, &'static str),
+  failures: Failures,
 }
+
+/// How the failures of a serializer behave.
+#[derive(Clone, Copy, Default)]
+pub struct Failures {
+  /// They panic when they are formatted or dropped.
+  pub are_hostile: bool,
+  /// A failure has the text that it should have, and another class.
+  pub have_wrong_kind: bool,
+}
+
+impl Failures {
+  pub fn returned(self, text: &'static str) -> ScriptedFailure {
+    let kind = if self.have_wrong_kind { FailureKind::IllegalState } else { FailureKind::NotSerializable };
+    self.failure(kind, text)
+  }
+
+  const fn failure(self, kind: FailureKind, text: &'static str) -> ScriptedFailure {
+    ScriptedFailure { kind, text, text_panics: self.are_hostile, drop_panics: self.are_hostile }
+  }
+
+  pub fn panic(self, text: &'static str) -> ! {
+    panic_any(self.failure(FailureKind::IllegalState, text))
+  }
+}
+
 impl RemoteSerializerPort<Packet> for Serializer {
-  type Error = &'static str;
-  fn identifier(&self, p: &Packet) -> Result<u32, &'static str> {
+  type Error = ScriptedFailure;
+  fn identifier(&self, p: &Packet) -> Result<u32, ScriptedFailure> {
     if *p == Packet::Data(250) {
-      return Err("no serializer");
+      return Err(self.failures.returned("no serializer"));
     }
     Ok(match p {
       | Packet::Handshake => self.artery,
@@ -139,38 +175,39 @@ impl RemoteSerializerPort<Packet> for Serializer {
       | _ => 71,
     })
   }
-  fn manifest<'a>(&'a self, p: &'a Packet) -> Result<Cow<'a, str>, &'static str> {
+  fn manifest<'a>(&'a self, p: &'a Packet) -> Result<Cow<'a, str>, ScriptedFailure> {
     Ok(Cow::Borrowed(match p {
-      | Packet::Data(251) => return Err("no manifest"),
+      | Packet::Data(251) => return Err(self.failures.returned("no manifest")),
       | Packet::Data(252) => "not ASCII: é",
       | Packet::Handshake => "d",
       | Packet::Flush => self.flush.1,
       | _ => "data",
     }))
   }
-  fn serialize(&self, p: &Packet, write: &mut dyn FnMut(&[u8])) -> Result<(), &'static str> {
+  fn serialize(&self, p: &Packet, write: &mut dyn FnMut(&[u8])) -> Result<(), ScriptedFailure> {
     match p {
       | Packet::Handshake => {
         write(&HandshakeReq::new(peer(), Address::with_host_port("pekko", "local", "host", 2501)).encode().unwrap())
       },
       | Packet::Flush => {},
-      | Packet::EncodeError => return Err("not serializable"),
+      | Packet::EncodeError => return Err(self.failures.returned("not serializable")),
       | Packet::Data(253) => write(&[0; 513]),
-      | Packet::Data(254) => panic!("serializer unwound"),
+      | Packet::EncodePanic => self.failures.panic("serializer unwound"),
       | Packet::Data(n) | Packet::Deployed(n) => write(&[*n]),
       | Packet::BadPayload => write(&[0]),
+      | Packet::DecodePanic => write(&[255]),
     }
     Ok(())
   }
-  fn deserialize(&self, id: u32, manifest: &str, bytes: &[u8]) -> Result<Packet, &'static str> {
+  fn deserialize(&self, id: u32, manifest: &str, bytes: &[u8]) -> Result<Packet, ScriptedFailure> {
     match (id, manifest, bytes) {
       | (id, "d", bytes) if id == self.artery => HandshakeReq::decode(bytes).ok().map(|_| Packet::Handshake),
       | (id, manifest, []) if (id, manifest) == self.flush => Some(Packet::Flush),
-      | (71, "data", [255]) => panic!("deserializer unwound"),
+      | (71, "data", [255]) => self.failures.panic("deserializer unwound"),
       | (71, "data", [n]) if *n > 0 => Some(Packet::Data(*n)),
       | _ => None,
     }
-    .ok_or("unreadable")
+    .ok_or_else(|| self.failures.returned("unreadable"))
   }
 }
 
@@ -190,7 +227,7 @@ pub struct Pipeline {
   association: Arc<Mutex<Option<CodecAssociation>>>,
   pub pool: Arc<EnvelopeBufferPool>,
   pub events: Arc<Mutex<Vec<&'static str>>>,
-  reports: Arc<Mutex<Vec<String>>>,
+  reports: Reports,
   capacity: usize,
   /// Whether the last message for the deployed actor got the reference of that actor.
   pub reached: bool,
@@ -202,23 +239,24 @@ pub struct Pipeline {
   lanes: Vec<Pipe<Decoded, LaneEnvelope<Packet>>>,
 }
 
-pub(super) fn record_reports(system: &mut ActorSystem) -> Arc<Mutex<Vec<String>>> {
+/// A text of the event stream, and the class of the failure that caused it, if a serializer threw one.
+pub type Report = (String, Option<FailureKind>);
+pub(super) type Reports = Arc<Mutex<Vec<Report>>>;
+
+pub(super) fn record_reports(system: &mut ActorSystem) -> Reports {
   let reports = Arc::new(Mutex::new(Vec::new()));
   let seen = reports.clone();
   let listener = system.function_ref("reports", move |_, message| {
-    let text = if let Some(error) = message.downcast_ref::<Error>() {
-      format!(
-        "{} {}",
-        error.message().map(ToString::to_string).unwrap_or_default(),
-        error.cause_message().unwrap_or_default()
-      )
+    let report = if let Some(error) = message.downcast_ref::<Error>() {
+      let kind = error.with_cause_ref(|failure: &ScriptedFailure| failure.kind).expect("nobody else reads the cause");
+      (format!("{} {}", error.message().unwrap_or_default(), error.cause_message().unwrap_or_default()), kind)
     } else {
       let dropped = message.downcast_ref::<Dropped>().expect("an error or a dropped message");
       let packet = dropped.message().downcast_ref::<Packet>().expect("the message itself");
       let sender = dropped.sender().map(ActorRef::uid);
-      format!("{packet:?} from {sender:?} to {}: {}", dropped.recipient().uid(), dropped.reason())
+      (format!("{packet:?} from {sender:?} to {}: {}", dropped.recipient().uid(), dropped.reason()), None)
     };
-    seen.lock().unwrap().push(text);
+    seen.lock().unwrap().push(report);
   });
   for class in [EventClass::of::<Error>(), EventClass::of::<Dropped>()] {
     assert!(system.event_stream().subscribe(Some(listener.clone()), class));
@@ -237,6 +275,10 @@ pub enum Binding {
 
 impl Pipeline {
   pub fn new(n: usize, binding: Option<Binding>) -> Self {
+    Self::with_failures(n, binding, Failures::default())
+  }
+
+  pub fn with_failures(n: usize, binding: Option<Binding>, failures: Failures) -> Self {
     let (artery, flush, mut system) = match binding {
       | None => (17, (17, "o"), serializing_system::start_system()),
       | Some(Binding::Artery(id)) => {
@@ -253,7 +295,7 @@ impl Pipeline {
         )
       },
     };
-    let serializer = Serializer { artery, flush };
+    let serializer = Serializer { artery, flush, failures };
     let weak = system.downgrade();
     // The contract fixes the lane of this actor, which its random incarnation decides (`ArteryTransport.scala:1039-1042`).
     let deployed = (0..)
@@ -317,8 +359,8 @@ impl Pipeline {
         .collect(),
     }
   }
-  /// Takes what the event stream carried about messages that were not encoded.
-  pub fn take_reports(&self) -> Vec<String> {
+  /// Takes what the event stream carried about messages that the serializer gave up.
+  pub fn take_reports(&self) -> Vec<Report> {
     mem::take(&mut self.reports.lock().unwrap())
   }
   pub fn associate(&self) {

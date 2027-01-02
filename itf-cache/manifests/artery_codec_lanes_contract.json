@@ -12,8 +12,8 @@
       "max_samples": 4,
       "max_steps": 30,
       "mbt": true,
-      "qnt_closure_hash": "c69c627cb198a8326191d0fd5670359364310a0f87bdfc1989ae2ac97bba36b5",
-      "itf_json_hash": "29ebd4941f7579ecd5a345ab1e8524d20c3a847309c78ee79cff4318d442fb70"
+      "qnt_closure_hash": "0eae35fec00e10847c987698b42ddc8b74eaaa18b623aa62288ec1b09c899523",
+      "itf_json_hash": "7bddf63a166bfd46eea2700cb75e3e7df98a37a3554225a8f838c5662b9cb4aa"
     },
     "artery_codec_lanes_contract/init": {
       "spec": "crates/remote/kernel/specs/interface/artery_codec_lanes_contract.qnt",
@@ -25,8 +25,8 @@
       "max_samples": 24,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "c69c627cb198a8326191d0fd5670359364310a0f87bdfc1989ae2ac97bba36b5",
-      "itf_json_hash": "38a098dd14feaf8722d8439b3aff4f6f20bc4774fab4edeb213f8dd8f2011cea"
+      "qnt_closure_hash": "0eae35fec00e10847c987698b42ddc8b74eaaa18b623aa62288ec1b09c899523",
+      "itf_json_hash": "79cd010034e445827166cc7d8201ee7105983153feb620ec2cf57b1a6e9c678c"
     }
   }
 }

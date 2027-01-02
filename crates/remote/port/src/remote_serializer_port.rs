@@ -51,10 +51,9 @@ pub trait RemoteSerializerPort<M> {
   /// Rebuilds a message from its serializer, manifest, and bytes.
   ///
   /// The arguments come from the network, also from a peer that has not completed its handshake or is
-  /// quarantined, so an implementation returns an error for any input it cannot read and does not
-  /// panic. Pekko catches what its serializers throw and drops the message
-  /// (`Codecs.scala:693-705`). The kernel catches nothing: a panic leaves the call that passed in the
-  /// received bytes.
+  /// quarantined, so an implementation returns an error for any input it cannot read. A panic costs
+  /// the message as an error does, as Pekko catches what its serializers throw
+  /// (`Codecs.scala:693-705`). A host that cannot unwind does not survive it.
   ///
   /// # Errors
   ///

@@ -18,52 +18,42 @@
 
 use core::any::{type_name, Any};
 
-use alloc::{
-  format,
-  string::{String, ToString},
-};
+use alloc::{format, string::ToString};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::WeakActorSystem,
     logging::{LogClass, LogPublisher},
+    supervision::ActorError,
     Dropped,
   },
   message::Message,
   sync::Arc,
 };
+use fraktor_stream_kernel::kernel::error::StreamError;
 
-use super::oversized_payload::OversizedPayload;
-use crate::kernel::{
-  connection::EncodeFailure,
-  envelope::{OutboundEnvelope, ReusableOutboundEnvelope},
-  serialization::ActorRefResolveCache,
-};
+use super::{codec_failure::CodecFailure, oversized_payload::OversizedPayload};
+use crate::kernel::{envelope::OutboundEnvelope, serialization::ActorRefResolveCache};
 
 /// Publishes to the event stream of the actor system. A system that is gone gets no report.
 pub(super) struct EncodeFailureLog(pub(super) WeakActorSystem);
 
 impl EncodeFailureLog {
-  /// Reports a system message. The stage then fails (Codecs.scala:179-184).
-  pub(super) fn system<M: Any>(&self, message: &M, failure: EncodeFailure<String>) {
-    self.error("Failed to serialize system message [{}].", message, failure);
+  /// Reports a system message. The stage then fails with what this returns (Codecs.scala:179-184).
+  pub(super) fn system<M: Any>(&self, message: &M, error: ActorError) -> StreamError {
+    let failure = CodecFailure::new(error);
+    failure.report(&self.0, LOG_SOURCE, &format!("Failed to serialize system message [{}].", message_name(message)));
+    StreamError::from_error(failure)
   }
 
-  /// Reports any other message. The stage goes on (Codecs.scala:185-209).
-  pub(super) fn user<M: Any + Send + Sync>(
-    &self,
-    lease: ReusableOutboundEnvelope<M>,
-    failure: EncodeFailure<String>,
-    limit: usize,
-  ) {
-    if failure == EncodeFailure::Oversized {
-      self.oversized(lease.into_envelope(), limit);
-    } else {
-      self.error("Failed to serialize message [{}].", lease.envelope().message(), failure);
-    }
+  /// Reports any other message. The stage goes on (Codecs.scala:207-209).
+  pub(super) fn user<M: Any>(&self, message: &M, error: ActorError) {
+    let text = format!("Failed to serialize message [{}].", message_name(message));
+    CodecFailure::new(error).report(&self.0, LOG_SOURCE, &text);
   }
 
-  fn oversized<M: Any + Send + Sync>(&self, envelope: OutboundEnvelope<M>, limit: usize) {
+  /// Reports an oversized message, and publishes it as `Dropped`. The stage goes on (Codecs.scala:185-206).
+  pub(super) fn oversized<M: Any + Send + Sync>(&self, envelope: OutboundEnvelope<M>, limit: usize) {
     let Some(events) = self.0.event_stream() else { return };
     let name = message_name(envelope.message());
     let recipient = envelope.recipient().unwrap_or("None");
@@ -80,13 +70,6 @@ impl EncodeFailureLog {
     let sender = envelope.sender().map(&mut resolve);
     let recipient = envelope.recipient().map_or_else(|| self.0.dead_letters().no_sender(), resolve);
     events.publish(Dropped::new(envelope.into_message(), &reason, sender, recipient));
-  }
-
-  fn error<M: Any>(&self, template: &str, message: &M, failure: EncodeFailure<String>) {
-    if let Some(events) = self.0.event_stream() {
-      let log = LogPublisher::new(&events, LOG_SOURCE, LogClass::new(0));
-      log.error(Arc::new(failure), template, &[message_name(message)]);
-    }
   }
 }
 

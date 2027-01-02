@@ -250,11 +250,13 @@ where
     let limit = self.frame_limit();
     let tables = tables.filter(|_| self.stream == StreamId::Ordinary);
     let encoder = EnvelopeEncoder { origin_uid: self.origin_uid, limit };
-    let serializer = self.serializer.identifier(message).map_err(EncodeFailure::Serializer)?;
-    let manifest = self.serializer.manifest(message).map_err(EncodeFailure::Manifest)?;
-    let metadata = self.instruments.serialize(instrumented, Self::metadata_room(limit));
-    let header = encoder.header(envelope, tables, serializer, &manifest, metadata)?;
-    encoder.write(&header, &self.serializer, message, frame)
+    EncodeFailure::catching(|| {
+      let serializer = self.serializer.identifier(message).map_err(EncodeFailure::returned)?;
+      let manifest = self.serializer.manifest(message).map_err(EncodeFailure::returned)?;
+      let metadata = self.instruments.serialize(instrumented, Self::metadata_room(limit));
+      let header = encoder.header(envelope, tables, serializer, &manifest, metadata)?;
+      encoder.write(&header, &self.serializer, message, frame)
+    })
   }
 
   fn frame_limit(&self) -> usize {

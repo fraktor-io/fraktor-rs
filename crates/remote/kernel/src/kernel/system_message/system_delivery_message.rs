@@ -29,6 +29,7 @@ use super::SystemMessageEnvelope;
 use crate::kernel::{
   control::{ControlPayload, ProtoWriter, UniqueAddress},
   envelope::{EnvelopeError, HeaderRef, InboundEnvelope},
+  serialization::SerializerFailure,
 };
 
 /// A system message with its sequence number, or the reply to one.
@@ -63,14 +64,15 @@ impl<M> SystemDeliveryMessage<M> {
     let manifest = match self {
       | Self::Envelope { envelope, ack_reply_to } => {
         let message = envelope.payload();
-        let unreadable = |_| EnvelopeError::InvalidUserPayload;
         let mut payload = Vec::new();
-        serializer.serialize(message, &mut |bytes| payload.extend_from_slice(bytes)).map_err(unreadable)?;
+        let (identifier, manifest) = SerializerFailure::catching(|| {
+          serializer.serialize(message, &mut |bytes| payload.extend_from_slice(bytes))?;
+          Ok((serializer.identifier(message)?, serializer.manifest(message)?))
+        })
+        .map_err(|_: SerializerFailure<S::Error>| EnvelopeError::InvalidUserPayload)?;
         writer.bytes::<1>(&payload);
         // An `int32` takes the sign of all 64 bits.
-        let identifier = serializer.identifier(message).map_err(unreadable)?;
         writer.varint::<2>(i64::from(identifier as i32) as u64);
-        let manifest = serializer.manifest(message).map_err(unreadable)?;
         if !manifest.is_empty() {
           writer.bytes::<3>(manifest.as_bytes());
         }
@@ -121,8 +123,8 @@ impl<M> SystemDeliveryMessage<M> {
     let manifest = String::from_utf8_lossy(payload.bytes(3)?.unwrap_or_default());
     let seq_no = SeqNo::new(payload.varint(4)?.ok_or(missing)?);
     let ack_reply_to = UniqueAddress::decode_message(&payload.nested(5))?;
-    let message =
-      serializer.deserialize(identifier, &manifest, bytes).map_err(|_| EnvelopeError::InvalidUserPayload)?;
+    let message = SerializerFailure::catching(|| serializer.deserialize(identifier, &manifest, bytes))
+      .map_err(|_| EnvelopeError::InvalidUserPayload)?;
     Ok(Self::Envelope { envelope: SystemMessageEnvelope::new(seq_no, message), ack_reply_to })
   }
 }

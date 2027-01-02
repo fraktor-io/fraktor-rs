@@ -17,23 +17,58 @@
 //! `MessageSerializer` has no spec of its own in Pekko. These cases follow `MessageSerializer.scala:27-114`;
 //! the replay of `remote_message_serializer_contract.qnt` covers what a connection does with it.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::Arc};
 
 use fraktor_actor_domain::actor::Address;
 use fraktor_actor_kernel::kernel::{
-  actor::Kill,
+  actor::{setup::ActorSystemSetup, Kill},
   message::Message,
   routing::router_config::{PoolKind, RouterConfig},
-  serialization::{SerializationErrorKind, SerializerId},
+  serialization::{
+    setup::{SerializationSetup, SerializerDetails},
+    DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, Serializer, SerializerId,
+  },
 };
 use fraktor_remote_kernel::kernel::serialization::{MessageSerializer, SerializedMessage};
 use fraktor_remote_port::RemoteSerializerPort;
 
-use crate::Fixture;
+use crate::{start_system_with, Fixture};
 
 const MAXIMUM_PAYLOAD: usize = 64;
 
 struct Unbound;
+
+/// A message whose serializer panics.
+struct Panicking;
+
+struct PanickingSerializer;
+
+impl Serializer for PanickingSerializer {
+  fn identifier(&self) -> SerializerId {
+    SerializerId::new(89)
+  }
+
+  fn class_name(&self) -> &str {
+    "PanickingSerializer"
+  }
+
+  fn include_manifest(&self) -> bool {
+    false
+  }
+
+  fn to_binary(&self, _: &Message) -> Result<Vec<u8>, SerializationError> {
+    panic!("the serializer panics")
+  }
+
+  fn deserialize_binary(
+    &self,
+    _: &[u8],
+    _: Option<&SerializableType>,
+    _: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    Ok(Message::new(Panicking))
+  }
+}
 
 fn serializer(fixture: &Fixture) -> MessageSerializer {
   MessageSerializer::new(fixture.system.downgrade(), MAXIMUM_PAYLOAD)
@@ -79,6 +114,20 @@ fn failures_to_serialize_name_the_message_and_the_serializer() {
   let unknown = SerializedMessage::new(Vec::new(), SerializerId::new(4711), String::new());
   let error = serializer.deserialize(&unknown).expect_err("no such serializer");
   assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
+}
+
+/// Lines 72-77 wrap whatever the serializer throws.
+#[test]
+fn a_panic_of_the_serializer_is_a_failure_to_serialize() {
+  let setup = SerializationSetup::new(|cx| {
+    let types = vec![cx.types().register::<Panicking>("Panicking")];
+    vec![SerializerDetails::new("panicking", Arc::new(PanickingSerializer), types)]
+  });
+  let fixture = Fixture::of(start_system_with(ActorSystemSetup::empty().with_setup(setup)));
+  let failed = serializer(&fixture).serialize(&Message::new(Panicking)).expect_err("the serializer panics");
+  let text = failed.message();
+  assert!(text.starts_with("Failed to serialize remote message ["), "{text}");
+  assert!(text.ends_with("using serializer [PanickingSerializer]. the serializer panics"), "{text}");
 }
 
 /// Lines 81-103. A buffer serves message after message and keeps nothing of the last one.
