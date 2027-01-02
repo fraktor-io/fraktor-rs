@@ -15,14 +15,14 @@
 // This file has been modified from the Apache Pekko original.
 
 use super::ActorFlow;
-use alloc::{format, string::ToString};
-use core::any::{type_name, TypeId};
+use alloc::string::ToString;
+use core::any::TypeId;
 
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef as ClassicActorRef,
   message::Message,
-  pattern::{AskError, AskFuture, StatusReply},
-  routing::{AskTimeoutError, TimeoutError},
+  pattern::{AskError, StatusReply},
+  routing::TimeoutError,
   timing::timeout::Timeout,
   UserValue,
 };
@@ -56,42 +56,6 @@ fn read_status_reply<A: Clone + 'static>(reply: Message) -> Option<StatusReply<A
     | Ok(answer) => Some(answer),
     | Err(shared) => StatusReply::typed_from_message(&UserValue::new(shared)),
   }
-}
-
-/// Asks `target` what `make` makes, as the classic `ask` does (`ActorFlow.scala:44`, `AskSupport.scala:401-417`).
-///
-/// The question goes out as the typed reference sends it, because a narrowed one converts it. A failure names
-/// the type of the question, and not the envelope around it.
-///
-/// # Errors
-///
-/// Returns the failure of a question to a terminated target, which gets it from no sender all the same.
-fn ask_target<Q: Send + Sync + 'static>(
-  target: &ClassicTarget<Q>,
-  make: impl FnOnce(ClassicActorRef) -> Q,
-  timeout: Timeout,
-) -> Result<AskFuture, AskTimeoutError> {
-  let classic = target.classic();
-  // Such a question is made and not sent, so nothing has to convert it.
-  if timeout.duration().is_zero() && !classic.is_terminated() {
-    return Ok(classic.ask_with_reply_to(make, timeout));
-  }
-  let dead_letters = classic.provider_dead_letters().unwrap_or_else(|| classic.no_sender());
-  let mut refused = false;
-  let build = |to: ClassicActorRef| (target.message(make(to.clone())), to);
-  let reply = classic.ask_with_reply_to_via(timeout, type_name::<Q>(), build, |(question, to)| {
-    // The ask itself looks whether the target has terminated, and only then offers dead letters for the reply.
-    // So a target that stops at this very moment is told apart as well.
-    refused = to == dead_letters;
-    classic.tell(question, if refused { classic.no_sender() } else { to });
-  });
-  if refused {
-    let question = type_name::<Q>();
-    return Err(AskTimeoutError::new(format!(
-      "Recipient [{classic}] had already been terminated. Message of type [{question}]."
-    )));
-  }
-  Ok(reply)
 }
 
 impl ActorFlow {
@@ -207,13 +171,14 @@ impl ActorFlow {
       let (element, context) = split(input);
       // The reply and the context lie side by side until the reply is read.
       let context = UserValue::new(context);
-      let asked = StreamError::catching(|| ask_target(&target, |to| make(element, to.to_typed()), timeout))?;
+      // `ActorFlow.scala:44` asks the classic reference. The question goes out as the typed one sends it, because a
+      // narrowed reference converts it.
+      let future = StreamError::catching(|| {
+        let question = |to: ClassicActorRef| make(element, to.to_typed());
+        target.classic().ask_with_reply_to_in_envelope(question, |question| target.message(question), timeout)
+      })?;
       Ok(async move {
-        let reply = match asked {
-          | Ok(reply) => reply.await,
-          | Err(terminated) => Err(AskError::AskTimedOut(terminated)),
-        };
-        let reply = reply.map_err(|error| match error {
+        let reply = future.await.map_err(|error| match error {
           | AskError::AskTimedOut(cause) => StreamError::from_error(TimeoutError::new(cause.to_string())),
           | AskError::Failed(cause) => StreamError::from_shared(cause),
           | other => StreamError::from_error(other),
