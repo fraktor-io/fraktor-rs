@@ -10,7 +10,7 @@ use super::{check, inspect, parse_args, ACTOR_CONTEXT, HARNESS, MANIFEST, TESTKI
 const CONTEXT: &str = "pub trait ActorContext<T: 'static> {\n  fn self_ref(&self);\n  fn spawn_child(&mut self);\n}\n\
                        impl<T: 'static> dyn ActorContext<T> + '_ {\n  pub fn spawn(&mut self) {\n    \
                        self.spawn_child();\n  }\n}\n";
-const NAMES_A: &str = "[package]\nautotests = false\n\n[[test]]\nname = \"a\"\npath = \"tests/a.rs\"\n";
+const TARGETS: &str = "[package]\nautotests = false\n\n[[test]]\nname = \"a\"\npath = \"tests/a.rs\"\n\n[[test]]\nname = \"integration\"\npath = \"tests/integration.rs\"\n";
 const REAL: &str =
   "#[test]\nfn real() {\n  let kit = ActorTestKit::new(\"Real\");\n  kit.spawn(Behaviors::receive(|ctx, _: \
                     ()| {\n    ctx.self_ref();\n    ctx.spawn();\n    Behaviors::same()\n  }));\n}\n";
@@ -21,11 +21,11 @@ fn write(root: &Path, path: &str, text: &str) {
   fs::write(file, text).unwrap();
 }
 
-/// A tree whose manifest names `tests/a.rs`.
+/// A tree whose manifest names `tests/a.rs` and the harness.
 fn tree(context: &str, harness: &str, tests: &[(&str, &str)]) -> TempDir {
   let tree = tempdir().unwrap();
   write(tree.path(), ACTOR_CONTEXT, context);
-  write(tree.path(), MANIFEST, NAMES_A);
+  write(tree.path(), MANIFEST, TARGETS);
   write(tree.path(), HARNESS, harness);
   for (name, text) in tests {
     write(tree.path(), &format!("{TESTKIT_TESTS}/{name}"), text);

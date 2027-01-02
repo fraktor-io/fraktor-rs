@@ -10,9 +10,10 @@ use check_domain::typed_actor_context_tests::{
   text::mask,
   verdict,
   wiring::{harness_modules, manifest_tests},
-  Declared, EntryPoint, TestBody, TestFile, Verdict,
+  Declared, EntryPoint, Harness, TestBody, TestFile, Verdict,
 };
 
+const PLAIN: Harness = Harness { in_manifest: true, mentions_cfg: false };
 const BUILT: TestFile = TestFile { in_manifest: true, in_harness: false, mentions_cfg: false };
 
 fn chars(text: &str) -> Vec<char> {
@@ -23,7 +24,7 @@ fn chars(text: &str) -> Vec<char> {
 fn calls(source: &str) -> Vec<String> {
   let source = chars(source);
   let file = TestFile { mentions_cfg: mentions_cfg(&source), ..BUILT };
-  let real = tests(&source).into_iter().filter(|test| is_real_path_test(file, test.body));
+  let real = tests(&source).into_iter().filter(|test| is_real_path_test(PLAIN, file, test.body));
   let mut calls: Vec<_> = real.flat_map(|test| test.calls).collect();
   calls.sort();
   calls
@@ -144,6 +145,17 @@ fn the_manifest_names_files_in_its_test_tables() {
 }
 
 #[test]
+fn the_manifest_may_space_a_path_as_it_likes() {
+  for path in ["path = \"tests/a.rs\"", "path=\"tests/a.rs\"", "path  =\"tests/a.rs\"", "path=\t\"tests/a.rs\""] {
+    let names = manifest_tests(&format!("[[test]]\nname=\"x\"\n{path}\n"));
+    assert_eq!(names.into_iter().collect::<Vec<_>>(), ["a"], "{path}");
+  }
+  for other in ["paths = \"tests/a.rs\"", "name = \"tests/a.rs\"", "path = \"src/a.rs\"", "path"] {
+    assert!(manifest_tests(&format!("[[test]]\n{other}\n")).is_empty(), "{other}");
+  }
+}
+
+#[test]
 fn the_harness_names_files_in_plain_lines_at_its_top_level() {
   let harness = "//! Docs.\n#![allow(dead_code)]\n\nmod support {\n  mod inner;\n}\n\nmod a; // why\nmod b;\n// mod \
                  c;\n/*\nmod d;\n*/\n#[cfg(any())]\nmod e;\n#[path = \"x.rs\"]\n\n// moved\nmod f;\nmod g;\nmod h {}\n";
@@ -154,14 +166,17 @@ fn the_harness_names_files_in_plain_lines_at_its_top_level() {
 fn verdicts_match_the_proven_rules() {
   let real = TestBody { ignored: false, actor_test_kit: true, behavior_test_kit: false };
   let named = |in_manifest, in_harness| TestFile { in_manifest, in_harness, mentions_cfg: false };
-  assert!(is_real_path_test(named(true, false), real) && is_real_path_test(named(false, true), real));
-  assert!(!is_real_path_test(named(false, false), real));
-  assert!(!is_real_path_test(TestFile { mentions_cfg: true, ..BUILT }, real));
+  for harness in [PLAIN, Harness { in_manifest: false, ..PLAIN }, Harness { mentions_cfg: true, ..PLAIN }] {
+    assert!(is_real_path_test(harness, named(true, false), real), "{harness:?}");
+    assert_eq!(is_real_path_test(harness, named(false, true), real), harness == PLAIN, "{harness:?}");
+    assert!(!is_real_path_test(harness, named(false, false), real), "{harness:?}");
+  }
+  assert!(!is_real_path_test(PLAIN, TestFile { mentions_cfg: true, ..BUILT }, real));
   for other in [TestBody { ignored: true, ..real }, TestBody { actor_test_kit: false, ..real }, TestBody {
     behavior_test_kit: true,
     ..real
   }] {
-    assert!(!is_real_path_test(BUILT, other), "{other:?}");
+    assert!(!is_real_path_test(PLAIN, BUILT, other), "{other:?}");
   }
 
   let point = |declared, called| EntryPoint { declared, called };

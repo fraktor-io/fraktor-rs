@@ -16,7 +16,7 @@ use check_domain::typed_actor_context_tests::{
   test_code::{mentions_cfg, tests},
   verdict,
   wiring::{harness_modules, manifest_tests},
-  EntryPoint, TestFile, Verdict,
+  EntryPoint, Harness, TestFile, Verdict,
 };
 
 use crate::lean_omega::read_text;
@@ -29,6 +29,7 @@ const USAGE: &str = "usage: xtask typed-actor-context-tests [--root DIR]";
 const ACTOR_CONTEXT: &str = "crates/actor-typed/kernel/src/context/actor_context.rs";
 const MANIFEST: &str = "crates/actor-testkit-typed/bundle/Cargo.toml";
 const HARNESS: &str = "crates/actor-testkit-typed/bundle/tests/integration.rs";
+const HARNESS_NAME: &str = "integration";
 const TESTKIT_TESTS: &str = "crates/actor-testkit-typed/bundle/tests";
 const SUGGESTED_TEST: &str = "crates/actor-testkit-typed/bundle/tests/actor_context_real_system_test.rs";
 
@@ -45,7 +46,9 @@ fn read_source(path: &Path) -> Result<Vec<char>, String> {
 /// The methods that the real-path tests directly in the `tests` directory call on a context.
 fn called_methods(root: &Path) -> Result<BTreeSet<String>, String> {
   let in_manifest = manifest_tests(&read_text(&root.join(MANIFEST))?);
-  let in_harness = harness_modules(&read_source(&root.join(HARNESS))?);
+  let source = read_source(&root.join(HARNESS))?;
+  let harness = Harness { in_manifest: in_manifest.contains(HARNESS_NAME), mentions_cfg: mentions_cfg(&source) };
+  let in_harness = harness_modules(&source);
   let mut called = BTreeSet::new();
   for name in in_manifest.union(&in_harness) {
     let path = root.join(TESTKIT_TESTS).join(format!("{name}.rs"));
@@ -58,8 +61,9 @@ fn called_methods(root: &Path) -> Result<BTreeSet<String>, String> {
       in_harness:   in_harness.contains(name),
       mentions_cfg: mentions_cfg(&source),
     };
-    called
-      .extend(tests(&source).into_iter().filter(|test| is_real_path_test(file, test.body)).flat_map(|test| test.calls));
+    called.extend(
+      tests(&source).into_iter().filter(|test| is_real_path_test(harness, file, test.body)).flat_map(|test| test.calls),
+    );
   }
   Ok(called)
 }

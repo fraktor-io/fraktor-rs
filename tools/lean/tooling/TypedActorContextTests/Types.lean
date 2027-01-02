@@ -20,8 +20,15 @@ set_option maxRecDepth 2048
 
 namespace check_domain
 
+/-- [check_domain::typed_actor_context_tests::Harness]
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 15:0-20:1
+    Visibility: public -/
+structure typed_actor_context_tests.Harness where
+  in_manifest : Bool
+  mentions_cfg : Bool
+
 /-- [check_domain::typed_actor_context_tests::TestFile]
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 15:0-22:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 24:0-31:1
     Visibility: public -/
 structure typed_actor_context_tests.TestFile where
   in_manifest : Bool
@@ -29,7 +36,7 @@ structure typed_actor_context_tests.TestFile where
   mentions_cfg : Bool
 
 /-- [check_domain::typed_actor_context_tests::TestBody]
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 26:0-30:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 35:0-39:1
     Visibility: public -/
 structure typed_actor_context_tests.TestBody where
   ignored : Bool
@@ -37,7 +44,7 @@ structure typed_actor_context_tests.TestBody where
   behavior_test_kit : Bool
 
 /-- [check_domain::typed_actor_context_tests::Declared]
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 44:0-51:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 53:0-60:1
     Visibility: public -/
 @[discriminant isize]
 inductive typed_actor_context_tests.Declared where
@@ -46,14 +53,14 @@ inductive typed_actor_context_tests.Declared where
 | DynMethod : typed_actor_context_tests.Declared
 
 /-- [check_domain::typed_actor_context_tests::EntryPoint]
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 54:0-58:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 63:0-67:1
     Visibility: public -/
 structure typed_actor_context_tests.EntryPoint where
   declared : typed_actor_context_tests.Declared
   called : Bool
 
 /-- [check_domain::typed_actor_context_tests::Verdict]
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 72:0-82:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 81:0-91:1
     Visibility: public -/
 @[discriminant isize]
 inductive typed_actor_context_tests.Verdict where
