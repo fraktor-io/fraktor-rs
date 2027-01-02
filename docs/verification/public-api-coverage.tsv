@@ -4178,6 +4178,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_path::RootActorPath::with_name
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask<M: Any + Send + Sync>(&self, message: M) -> AskFuture	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_reply_to<M: Any + Send + Sync>(&self, message_factory: impl FnOnce(ActorRef) -> M, timeout: Timeout) -> AskFuture	explicit-ask-ref
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_reply_to_and_sender<M: Any + Send + Sync>(&self, message_factory: impl FnOnce(ActorRef) -> M, timeout: Timeout, sender: &ActorRef) -> AskFuture	explicit-ask-sender-ref
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_reply_to_in_envelope<Q>(&self, message_factory: impl FnOnce(ActorRef) -> Q, envelope: impl FnOnce(Q) -> Message, timeout: Timeout) -> AskFuture	explicit-ask-ref
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_reply_to_via<Q>(&self, timeout: Timeout, question_type: &str, build: impl FnOnce(ActorRef) -> Q, send: impl FnOnce(Q)) -> AskFuture	typed-context-ask
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_sender<M: Any + Send + Sync>(&self, message: M, timeout: Timeout, sender: &ActorRef) -> AskFuture	ask-with-sender-ref
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ask_with_status(&self, message: impl Any + Send + Sync, timeout: Timeout) -> StatusAskFuture	gap-actor-executor

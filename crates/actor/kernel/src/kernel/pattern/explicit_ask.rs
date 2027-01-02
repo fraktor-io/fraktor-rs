@@ -22,13 +22,14 @@
 //! reply address and builds the question from it, so the recipient replies to
 //! the address the question carries instead of to the sender.
 
-use core::any::Any;
+use core::any::{type_name, Any};
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::AskFuture;
 use crate::kernel::timing::timeout::Timeout;
+use crate::kernel::UserValue;
 
 #[cfg(all(test, feature = "blocking-api"))]
 #[path = "explicit_ask_test.rs"]
@@ -56,6 +57,28 @@ impl ActorRef {
     timeout: Timeout,
   ) -> AskFuture {
     self.ask_question(timeout, UNBUILT_QUESTION_TYPE, None, |reply_to| Message::new(message_factory(reply_to)))
+  }
+
+  /// Asks as [`ask_with_reply_to`](Self::ask_with_reply_to) does, and sends
+  /// what `envelope` makes of the question.
+  ///
+  /// Each failure names `Q`, the type of the question, and not the type of the
+  /// message around it. In Pekko a typed reference and its classic one are the
+  /// same object, so `ActorFlow.ask` asks `ref.toClassic` with the typed
+  /// question as it is (`ActorFlow.scala:39-44`). Here the typed reference may
+  /// convert the question or put it in an envelope, which `envelope` does.
+  pub fn ask_with_reply_to_in_envelope<Q>(
+    &self,
+    message_factory: impl FnOnce(ActorRef) -> Q,
+    envelope: impl FnOnce(Q) -> Message,
+    timeout: Timeout,
+  ) -> AskFuture {
+    // A panic of the factory unwinds through `envelope`, whose drop may panic as well.
+    let envelope = UserValue::new(envelope);
+    self.ask_named_question(timeout, UNBUILT_QUESTION_TYPE, None, |reply_to| {
+      let question = message_factory(reply_to);
+      (envelope.into_inner()(question), type_name::<Q>())
+    })
   }
 
   /// Asks as [`ask_with_reply_to`](Self::ask_with_reply_to) does, on behalf

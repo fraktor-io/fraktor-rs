@@ -236,7 +236,8 @@ impl ActorRef {
   pub fn ask<M: Any + Send + Sync>(&self, message: M) -> AskFuture {
     let message = Message::new(message);
     if self.is_terminated() {
-      return self.ask_terminated(message, None);
+      let question_type = message.payload_type_name();
+      return self.ask_terminated(message, question_type, None);
     }
     self.start_ask(message, AskDeadline::Unspecified)
   }
@@ -293,11 +294,30 @@ impl ActorRef {
     sender: Option<&ActorRef>,
     build: impl FnOnce(ActorRef) -> Message,
   ) -> AskFuture {
+    self.ask_named_question(timeout, deadline_type, sender, |reply_to| {
+      let message = build(reply_to);
+      let question_type = message.payload_type_name();
+      (message, question_type)
+    })
+  }
+
+  /// Asks as [`ask_question`](Self::ask_question) does, with a message and the name that each failure gives its
+  /// type. The two differ when the message is an envelope around the question.
+  pub(crate) fn ask_named_question(
+    &self,
+    timeout: Timeout,
+    deadline_type: &str,
+    sender: Option<&ActorRef>,
+    build: impl FnOnce(ActorRef) -> (Message, &'static str),
+  ) -> AskFuture {
     match self.ask_start(timeout) {
-      | AskStart::RecipientTerminated => return self.ask_terminated(build(self.asked_dead_letters()), sender),
+      | AskStart::RecipientTerminated => {
+        let (message, question_type) = build(self.asked_dead_letters());
+        return self.ask_terminated(message, question_type, sender);
+      },
       | AskStart::NonPositiveTimeout => {
-        let message = build(self.asked_dead_letters());
-        let cause = NonPositiveAskTimeoutError::new(self, message.payload_type_name(), sender);
+        let (_message, question_type) = build(self.asked_dead_letters());
+        let cause = NonPositiveAskTimeoutError::new(self, question_type, sender);
         return AskFuture::new(AskHandle::not_sent(Arc::new(cause)));
       },
       | AskStart::Send => {},
@@ -305,9 +325,9 @@ impl ActorRef {
     let prefix = self.path().name().replace('/', "_");
     let deadline = AskDeadline::from_timeout(timeout, self, deadline_type, sender);
     let (handle, built) = self.start_ask_returning(&prefix, deadline, |replier| (build(replier.clone()), replier));
-    if let Some((message, replier)) = built {
-      if message.payload_type_name() != deadline_type {
-        handle.name_question(self, timeout, message.payload_type_name(), sender);
+    if let Some(((message, question_type), replier)) = built {
+      if question_type != deadline_type {
+        handle.name_question(self, timeout, question_type, sender);
       }
       self.tell(message, replier);
     }
@@ -371,10 +391,10 @@ impl ActorRef {
   }
 
   /// Sends the question to this recipient, which has already been terminated,
-  /// from no sender, and fails the ask at once with
-  /// [`AskTimeoutError`] naming `sender`, as Pekko's `internalAsk` does.
-  fn ask_terminated(&self, message: Message, sender: Option<&ActorRef>) -> AskFuture {
-    let cause = AskTimeoutError::recipient_terminated(self, message.payload_type_name(), sender);
+  /// from no sender, and fails the ask at once with [`AskTimeoutError`]
+  /// naming `question_type` and `sender`, as Pekko's `internalAsk` does.
+  fn ask_terminated(&self, message: Message, question_type: &str, sender: Option<&ActorRef>) -> AskFuture {
+    let cause = AskTimeoutError::recipient_terminated(self, question_type, sender);
     self.tell(message, self.no_sender());
     AskFuture::new(AskHandle::recipient_terminated(cause))
   }
