@@ -89,8 +89,8 @@ impl<T: Send + 'static> GroupedWeightedStage<T> {
     let cost = UserValue::new(cost);
     let empty = GroupWeight::new(min_weight)
       .ok_or_else(|| IllegalArgumentError::requirement_failed("minWeight must be greater than 0"))?;
-    let cost = Arc::from(Box::new(cost.into_inner()) as Box<dyn Fn(&T) -> i64 + Send + Sync>);
-    Ok(Self { empty, cost, describe })
+    let shared = Arc::from(Box::new(cost.into_inner()) as Box<dyn Fn(&T) -> i64 + Send + Sync>);
+    Ok(Self { empty, cost: shared, describe })
   }
 }
 
