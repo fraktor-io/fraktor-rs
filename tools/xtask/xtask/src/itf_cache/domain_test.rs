@@ -36,6 +36,7 @@ fn sample_entry(closure: &BTreeMap<String, Vec<u8>>, trace_bytes: &[u8]) -> Mani
     max_samples:      Some(10),
     max_steps:        Some(20),
     mbt:              true,
+    mutant_edits:     Vec::new(),
     qnt_closure_hash: compute_qnt_closure_hash(closure),
     itf_json_hash:    compute_sha256_hex(trace_bytes),
   }
@@ -54,6 +55,7 @@ fn sample_test_entry(closure: &BTreeMap<String, Vec<u8>>, trace_bytes: &[u8]) ->
     max_samples:      Some(1),
     max_steps:        None,
     mbt:              false,
+    mutant_edits:     Vec::new(),
     qnt_closure_hash: compute_qnt_closure_hash(closure),
     itf_json_hash:    compute_sha256_hex(trace_bytes),
   }

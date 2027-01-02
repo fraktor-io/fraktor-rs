@@ -115,8 +115,18 @@ pub(crate) fn run_generate(options: &GenerateOptions) -> Result<(), String> {
       .map_err(|err| format!("collect `.qnt` closure for `{entry_id}` (`{}`): {err:?}", entry.spec))?;
     let qnt_closure_hash = compute_qnt_closure_hash(&closure);
 
+    // `--skip-mutants` keeps a mutant as it is, so its recorded edits are no source then.
+    let skip_mutants = options.skip_mutants && is_mutant;
+    let recorded;
+    let source = match &mutant_source {
+      | MutantSource::None if !entry.mutant_edits.is_empty() && !skip_mutants => {
+        recorded = MutantSource::Edits(entry.mutant_edits.clone());
+        &recorded
+      },
+      | given => given,
+    };
     let (staged_closure, mutant_differs_from_baseline) = if is_mutant {
-      match &mutant_source {
+      match source {
         | MutantSource::None => (None, false),
         | MutantSource::SpecFile(mutated_bytes) => {
           let mut staged = closure.clone();
@@ -137,9 +147,9 @@ pub(crate) fn run_generate(options: &GenerateOptions) -> Result<(), String> {
 
     let verdict = mutant_generate_verdict(MutantGenerateFacts {
       is_mutant_entry: is_mutant,
-      has_mutant_source,
+      has_mutant_source: !matches!(source, MutantSource::None),
       mutant_differs_from_baseline,
-      skip_mutants: options.skip_mutants,
+      skip_mutants,
       selected_by_entry_id: *selected_by_entry_id,
     });
 
@@ -148,6 +158,12 @@ pub(crate) fn run_generate(options: &GenerateOptions) -> Result<(), String> {
         planned.push(PlannedGeneration { entry_id: entry_id.clone(), entry, qnt_closure_hash, staged_closure: None });
       },
       | MutantGenerateVerdict::GenerateMutant => {
+        // The entry names the edits that made its trace, and none for a trace from a whole spec.
+        let mutant_edits = match source {
+          | MutantSource::Edits(edits) => edits.clone(),
+          | MutantSource::SpecFile(_) | MutantSource::None => Vec::new(),
+        };
+        let entry = ManifestEntry { mutant_edits, ..entry };
         planned.push(PlannedGeneration { entry_id: entry_id.clone(), entry, qnt_closure_hash, staged_closure });
       },
       | MutantGenerateVerdict::SkipMutant => {
@@ -165,8 +181,8 @@ pub(crate) fn run_generate(options: &GenerateOptions) -> Result<(), String> {
       },
       | MutantGenerateVerdict::UnexpectedMutantSource => {
         return Err(format!(
-          "`--mutant-spec` / `--mutant-edits` can only be used with a mutant entry, but `{entry_id}` is a baseline \
-           entry"
+          "`--mutant-spec`, `--mutant-edits`, and recorded `mutant_edits` can only be used with a mutant entry, but \
+           `{entry_id}` is a baseline entry"
         ));
       },
       | MutantGenerateVerdict::MutantSourceUnchanged => {
@@ -187,8 +203,9 @@ pub(crate) fn run_generate(options: &GenerateOptions) -> Result<(), String> {
     return Err(format!(
       "[MUTANT_REGENERATE_REFUSED] refusing to overwrite {} mutant negative-control trace(s) from unmutated `.qnt` \
        spec(s): {listed}\nexisting mutant trace(s) were preserved untouched.\nTo proceed:\n  - regenerate one mutant \
-       entry with `--mutant-spec <mutated.qnt>` or `--mutant-edits <edits.json>`, or\n  - pass `--skip-mutants` when \
-       regenerating by `.qnt` spec path or `--all` to update only baseline entries",
+       entry with `--mutant-edits <edits.json>`, which records the edits in its entry, or with `--mutant-spec \
+       <mutated.qnt>`, or\n  - pass `--skip-mutants` when regenerating by `.qnt` spec path or `--all` to update only \
+       baseline entries",
       refused_mutants.len()
     ));
   }
@@ -278,8 +295,9 @@ fn unverifiable_baseline(root: &Path, manifest: &Manifest, mutant_id: &str, spec
   })
 }
 
-/// Compare the new trace of baseline `baseline_id` with every mutant trace of the same `spec`,
-/// which the run leaves in place.
+/// Compare the new trace of baseline `baseline_id` with every cached mutant trace of the same
+/// `spec`. A mutant that the same run renews is compared as it was before; `verify` compares the
+/// new ones.
 ///
 /// A mutant without a trace is skipped: its first generation needs the baselines, and `verify`
 /// reports it as `[MISSING_TRACE]`.
@@ -470,8 +488,9 @@ fn resolve_quint_binary(repo_root: &Path, explicit: Option<&str>) -> String {
   bin_name.to_owned()
 }
 
-/// Runs Quint with the recorded parameters of `entry` and returns the trace. Nothing is written:
-/// the caller stores the bytes only under the hash of the manifest (#4205).
+/// Runs Quint with the recorded parameters of `entry` and returns the trace. The recorded
+/// `mutant_edits` go into a temporary copy of the spec. Nothing is written to the repository: the
+/// caller stores the bytes only under the hash of the manifest (#4205).
 pub(crate) fn regenerate_trace(
   root: &Path,
   quint_bin: Option<&str>,
@@ -486,7 +505,14 @@ pub(crate) fn regenerate_trace(
       entry.spec
     ));
   }
-  generate_trace_payload(root, &resolve_quint_binary(root, quint_bin), entry_id, entry).map(|(bytes, _)| bytes)
+  let quint_bin = resolve_quint_binary(root, quint_bin);
+  if entry.mutant_edits.is_empty() {
+    return generate_trace_payload(root, &quint_bin, entry_id, entry).map(|(bytes, _)| bytes);
+  }
+  let mutated = apply_mutant_edits(&entry.spec, &closure, &entry.mutant_edits)
+    .map_err(|err| format!("apply mutant edits for `{entry_id}`: {err}"))?;
+  let stage_dir = stage_qnt_closure(entry_id, &mutated)?;
+  generate_trace_payload(stage_dir.path(), &quint_bin, entry_id, entry).map(|(bytes, _)| bytes)
 }
 
 /// Removes the time at which Quint ran, which it writes into two fields, so that equal parameters

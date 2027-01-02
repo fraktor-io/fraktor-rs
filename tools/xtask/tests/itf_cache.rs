@@ -1149,3 +1149,158 @@ fn generate_writes_only_the_manifests_of_the_generated_entries() {
   assert_eq!(files, 2, "`generate` left a temporary file");
   assert_itf_cache_ok(root, &["verify"]);
 }
+
+/// A repo with the baselines `demo/init` and `demo/single` and the mutant `demo/mutant/BugOne`, all
+/// generated, whose temporary files go to the returned directory.
+#[cfg(unix)]
+struct RecordedMutant {
+  repo:      TempDir,
+  temporary: TempDir,
+}
+
+#[cfg(unix)]
+impl RecordedMutant {
+  const ID: &str = "demo/mutant/BugOne";
+  const MANIFEST: &str = "itf-cache/manifests/demo.json";
+  const SPECS: [&str; 3] =
+    ["crates/demo/specs/base.qnt", "crates/demo/specs/contract.qnt", "crates/demo/specs/model.qnt"];
+  const TRACE: &str = "itf-cache/traces/demo/mutant/BugOne.itf.json";
+
+  fn new() -> Self {
+    let repo = TempDir::new().expect("tempdir");
+    setup_generated_mutant_repo(repo.path());
+    write_file(repo.path(), "package.json", r#"{"devDependencies":{"@informalsystems/quint":"0.35.0"}}"#);
+    edit_manifest(repo.path(), Self::MANIFEST, |manifest| {
+      manifest["entries"].as_object_mut().expect("entries").remove("demo/invariant_mutant/InvBug");
+    });
+    fs::remove_dir_all(repo.path().join("itf-cache/traces/demo/invariant_mutant")).expect("remove InvBug trace");
+    Self { repo, temporary: TempDir::new().expect("directory for temporary files") }
+  }
+
+  fn record(&self, entry_id: &str, edits: &Value) {
+    edit_manifest(self.repo.path(), Self::MANIFEST, |manifest| {
+      manifest["entries"][entry_id]["mutant_edits"] = edits.clone();
+    });
+  }
+
+  fn recorded(&self, entry_id: &str) -> Option<Value> {
+    let manifest: Value = serde_json::from_slice(&self.read(Self::MANIFEST)).expect("parse manifest");
+    manifest["entries"][entry_id].get("mutant_edits").cloned()
+  }
+
+  fn read(&self, rel: &str) -> Vec<u8> {
+    fs::read(self.repo.path().join(rel)).expect("read file of the repo")
+  }
+
+  /// Runs the command and returns its stderr. It must leave every spec as it was and no temporary
+  /// file behind, also when it fails.
+  fn run(&self, succeeds: bool, args: &[&str]) -> String {
+    let root = self.repo.path();
+    let specs = Self::SPECS.map(|spec| self.read(spec));
+    let output = xtask_cli()
+      .arg("itf-cache")
+      .args(args)
+      .arg("--root")
+      .arg(root)
+      .arg("--quint-bin")
+      .arg(root.join("spec-aware-stub-quint"))
+      .env("TMPDIR", self.temporary.path())
+      .output()
+      .expect("run itf-cache");
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.success(), succeeds, "{args:?}: {stderr}");
+    assert_eq!(Self::SPECS.map(|spec| self.read(spec)), specs, "{args:?} changed a spec");
+    assert_eq!(fs::read_dir(self.temporary.path()).expect("list temporary files").count(), 0, "{args:?} left files");
+    stderr
+  }
+}
+
+#[cfg(unix)]
+const REGENERATE_MISSING: [&str; 3] = ["fetch", "--offline", "--generate-missing"];
+
+#[cfg(unix)]
+#[test]
+fn recorded_mutant_edits_repeat_a_mutant_without_a_patched_spec() {
+  let mutant = RecordedMutant::new();
+  let root = mutant.repo.path();
+  let edits = json!([{ "find": "LIMIT = 2", "replace": "LIMIT = 99", "file": "crates/demo/specs/base.qnt" }]);
+  write_file(root, "edits.json", &edits.to_string());
+
+  // `--mutant-edits` records what made the trace, and an entry without edits gets no new field.
+  mutant.run(true, &["generate", "--mutant-edits", "edits.json", RecordedMutant::ID]);
+  assert_eq!(mutant.recorded(RecordedMutant::ID), Some(edits.clone()));
+  assert_eq!(mutant.recorded("demo/single"), None);
+  let (trace, manifest) = (mutant.read(RecordedMutant::TRACE), mutant.read(RecordedMutant::MANIFEST));
+  let states: Value = serde_json::from_slice(&trace).expect("parse the trace of the mutant");
+  assert_eq!(states["states"][0]["x"], 200);
+
+  // The manifest alone is enough from now on.
+  for command in [&REGENERATE_MISSING[..], &["generate", RecordedMutant::ID], &["generate", "--all"]] {
+    fs::remove_file(root.join(RecordedMutant::TRACE)).expect("remove the trace of the mutant");
+    mutant.run(true, command);
+    assert_eq!(mutant.read(RecordedMutant::TRACE), trace, "{command:?}");
+    assert_eq!(mutant.read(RecordedMutant::MANIFEST), manifest, "{command:?}");
+  }
+
+  // Edits that make another trace than the recorded one are no source for it.
+  mutant.record(RecordedMutant::ID, &json!([{ "find": "c::CAP", "replace": "c::CAP // BUG_ROOT" }]));
+  fs::remove_file(root.join(RecordedMutant::TRACE)).expect("remove the trace of the mutant");
+  let refusal = mutant.run(false, &REGENERATE_MISSING);
+  assert!(refusal.contains("[HASH_MISMATCH]"), "{refusal}");
+  assert!(!root.join(RecordedMutant::TRACE).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn recorded_mutant_edits_that_do_not_fit_the_spec_are_refused() {
+  let mutant = RecordedMutant::new();
+  let root = mutant.repo.path();
+  let trace = mutant.read(RecordedMutant::TRACE);
+  let fitting = json!({ "find": "c::CAP", "replace": "c::CAP // BUG_ROOT" });
+  let cases = [
+    (json!([fitting, { "find": "absent", "replace": "x" }]), "mutant edit #1 did not match in"),
+    (json!([{ "find": "action", "replace": "x" }]), "mutant edit #0 matched 2 times in"),
+    (json!([fitting, { "find": "c::CAP // BUG_ROOT", "replace": "c::CAP" }]), "[MUTANT_SPEC_UNCHANGED]"),
+  ];
+  for (edits, objection) in cases {
+    mutant.record(RecordedMutant::ID, &edits);
+    let manifest = mutant.read(RecordedMutant::MANIFEST);
+    let refusal = mutant.run(false, &["generate", RecordedMutant::ID]);
+    assert!(refusal.contains(objection), "{refusal}");
+    assert_eq!(mutant.read(RecordedMutant::TRACE), trace);
+
+    fs::remove_file(root.join(RecordedMutant::TRACE)).expect("remove the trace of the mutant");
+    let refusal = mutant.run(false, &REGENERATE_MISSING);
+    assert!(refusal.contains(objection), "{refusal}");
+    assert!(!root.join(RecordedMutant::TRACE).exists());
+    assert_eq!(mutant.read(RecordedMutant::MANIFEST), manifest);
+    fs::write(root.join(RecordedMutant::TRACE), &trace).expect("restore the trace of the mutant");
+  }
+}
+
+#[cfg(unix)]
+#[test]
+fn recorded_mutant_edits_follow_the_flags_and_belong_to_mutants() {
+  let mutant = RecordedMutant::new();
+  let by_spec = ["generate", "crates/demo/specs/model.qnt"];
+  let edits = json!([{ "find": "c::CAP", "replace": "c::CAP // BUG_ROOT" }]);
+  mutant.record(RecordedMutant::ID, &edits);
+
+  // `--skip-mutants` still preserves the mutant, and refuses one that is named by its ID.
+  let trace = mutant.read(RecordedMutant::TRACE);
+  mutant.run(true, &[&by_spec[..], &["--skip-mutants"]].concat());
+  assert_eq!(mutant.read(RecordedMutant::TRACE), trace);
+  let refusal = mutant.run(false, &["generate", "--skip-mutants", RecordedMutant::ID]);
+  assert!(refusal.contains("[MUTANT_REGENERATE_REFUSED]"), "{refusal}");
+
+  // A whole mutated spec takes the place of the recorded edits, which no longer make the trace.
+  mutant.run(true, &["generate", "--mutant-spec", "bug.qnt", RecordedMutant::ID]);
+  assert_eq!(mutant.recorded(RecordedMutant::ID), None);
+
+  // A baseline comes from the spec as it is.
+  mutant.record("demo/single", &edits);
+  for args in [&["generate", "demo/single"][..], &["generate", "--skip-mutants", "demo/single"]] {
+    let refusal = mutant.run(false, args);
+    assert!(refusal.contains("can only be used with a mutant entry, but `demo/single` is a baseline"), "{refusal}");
+  }
+}

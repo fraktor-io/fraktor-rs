@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::TraceKind;
+use super::{MutantEdit, TraceKind};
 
 /// One hash-verified cached ITF trace entry in `itf-cache/manifests/<spec_stem>.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +38,9 @@ pub struct ManifestEntry {
   /// Whether `--mbt` metadata variables are enabled during `quint run`.
   #[serde(default, skip_serializing_if = "is_false")]
   pub mbt: bool,
+  /// Edits that make the mutant from the `.qnt` files that `qnt_closure_hash` covers.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub mutant_edits: Vec<MutantEdit>,
   /// Lowercase hex SHA-256 over the root `.qnt` file and all transitively imported `.qnt` files.
   pub qnt_closure_hash: String,
   /// Lowercase hex SHA-256 over the raw cached ITF JSON file bytes.
