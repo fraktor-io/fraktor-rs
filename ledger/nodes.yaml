@@ -28130,25 +28130,26 @@ nodes:
     module: remote
     class: MetadataCarryingSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
-    testkit: ['test-actor', 'implicit-sender', 'expect-msg', 'test-probe']
+    testkit: []
     premise_flags: []
   depends_on_impl:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/metadata_carrying_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala
   name: remote:MiscMessageSerializerSpec
   kind: test
@@ -29569,25 +29570,26 @@ nodes:
     module: remote
     class: SerializationErrorSpec
     test_cases_approx: 2
-  status: unported
+  status: green
   triage:
-    kind: pending
+    kind: ported
     reason: null
   needs:
-    testkit: ['implicit-sender', 'expect-msg', 'event-filter']
+    testkit: []
     premise_flags: []
   depends_on_impl:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/serialization_error_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/SerializationTransportInformationSpec.scala
   name: remote:SerializationTransportInformationSpec
   kind: test

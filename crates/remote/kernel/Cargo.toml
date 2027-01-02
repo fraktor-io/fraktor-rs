@@ -142,3 +142,11 @@ path = "tests/remote_actor_ref_provider_mbt_test.rs"
 [[test]]
 name = "log_source_spec"
 path = "tests/log_source_spec.rs"
+
+[[test]]
+name = "metadata_carrying_spec"
+path = "tests/metadata_carrying_spec.rs"
+
+[[test]]
+name = "serialization_error_spec"
+path = "tests/serialization_error_spec.rs"
