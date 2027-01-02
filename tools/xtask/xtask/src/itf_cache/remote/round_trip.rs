@@ -104,7 +104,9 @@ fn round_trip(options: RoundTripOptions) -> Result<String, String> {
   let root = empty.path().to_owned();
   // A base snapshot or Quint would hide that the source lacks a trace.
   let (seed, generation) = (Seed::Off, None);
-  let outcome = fetch(&FetchOptions { root, offline: false, bucket, objects, mirror_url, shard, seed, generation });
+  let (offline, from_snapshot) = (false, None);
+  let outcome =
+    fetch(&FetchOptions { root, offline, from_snapshot, bucket, objects, mirror_url, shard, seed, generation });
   match (mode, outcome) {
     | (Mode::NegativeControl, Err(FetchFailure::Missing { traces, total, .. })) if traces.len() == total => {
       report_missing(&traces);

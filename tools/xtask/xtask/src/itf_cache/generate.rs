@@ -28,8 +28,10 @@ use super::{
 const DEFAULT_SAMPLES: usize = 100;
 /// What `xtask itf-cache` reads from the environment about the bucket. Quint and its packages are
 /// not ours, so they never see it (#4205).
-const BUCKET_VARIABLES: [&str; 5] = [
+const BUCKET_VARIABLES: [&str; 7] = [
   "ITF_CACHE_S3_ENDPOINT",
+  "ITF_CACHE_S3_BUCKET",
+  "ITF_CACHE_S3_REGION",
   "ITF_CACHE_S3_ACCESS_KEY_ID",
   "ITF_CACHE_S3_SECRET_ACCESS_KEY",
   "ITF_CACHE_S3_RW_ACCESS_KEY_ID",

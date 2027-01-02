@@ -4,14 +4,16 @@
 //
 // Which sources `xtask itf-cache fetch` asks for the traces that a checkout lacks, and how it ends.
 //
-// The command looks at the local traces, asks the health probe of the S3 bucket, and then asks the
-// bucket, the HTTPS mirror, and the mirror again for the snapshot of the base commit, each at most once
-// and only for what is still missing. At last it runs Quint, if it may (#4205). It succeeds when every
-// trace is local, and fails when no source is left or when Quint writes other bytes than the manifest
-// says. After its end `xtask itf-cache size-cap` judges the checkout as the command left it: a row of
-// its lockfile holds without its trace while a manifest names the trace, and is stale otherwise.
-// This is a model of its own, because the specs of `itf-cache-domain` describe the manifests and the
-// traces at rest and have no source, and `itf_cache_size_cap_boundary.qnt` has no manifest.
+// The command looks at the local traces, and refuses a checkout in which one has other bytes than its
+// manifest says: it asks nobody and leaves the file as it is. Otherwise it asks the health probe of the
+// S3 bucket, and then the bucket, the HTTPS mirror, and the mirror again for the snapshot of the base
+// commit, each at most once and only for what is still missing. At last it runs Quint, if it may
+// (#4205). It succeeds when every trace is local, and fails when no source is left or when Quint writes
+// other bytes than the manifest says. After its end `xtask itf-cache size-cap` judges the checkout as
+// the command left it: a row of its lockfile holds without its trace while a manifest names the trace,
+// and is stale otherwise. This is a model of its own, because the specs of `itf-cache-domain` describe
+// the manifests and the traces at rest and have no source, and `itf_cache_size_cap_boundary.qnt` has no
+// manifest.
 //
 // The model has two traces, and sets of them are records of two flags, which keeps `quint verify` fast.
 // An object of a server with other content than its manifest says is not in it: that stops the command
@@ -36,17 +38,19 @@ module itf_cache_fetch_rules {
   // fraktor-added: the command may not run Quint, or Quint writes the recorded bytes or other ones.
   type QuintKind = NotAllowed | Faithful | Unfaithful
 
-  // fraktor-added: how the command ended. `Rejected` says that Quint wrote other bytes.
-  type Outcome = Running | Complete | Missing | Rejected
+  // fraktor-added: how the command ended. `Rejected` says that Quint wrote other bytes, and `Refused`
+  // that the checkout had a trace with other bytes.
+  type Outcome = Running | Complete | Missing | Rejected | Refused
 
   // fraktor-added: what `size-cap` says of the rows of the lockfile.
   type Gate = NotJudged | Passed | StaleRow
 
   // fraktor-added: what surrounds one run of the command. The lockfile has a row for the first trace,
-  // and with `strayRow` also one for a trace that no manifest names.
+  // and with `strayRow` also one for a trace that no manifest names. With `altered`, the first trace
+  // that is not in `before` is there with other bytes than its manifest says.
   type World = {
-    before: Traces, offline: bool, bucket: BucketKind, mirror: MirrorKind, base: BaseKind,
-    quint: QuintKind, strayRow: bool,
+    before: Traces, altered: bool, offline: bool, bucket: BucketKind, mirror: MirrorKind,
+    base: BaseKind, quint: QuintKind, strayRow: bool,
   }
 
   // fraktor-added: who has been asked. The probe belongs to the bucket.
@@ -101,24 +105,31 @@ module itf_cache_fetch_rules {
   pure def serversHave(world: World): Traces =
     if (world.offline) NONE else both(both(bucketHas(world), mirrorHas(world)), baseHas(world))
 
+  // fraktor-added: a trace is there with other bytes. A checkout with every right trace has none.
+  pure def isAltered(world: World): bool = world.altered and world.before != ALL
+
   // fraktor-added: the command succeeds only with every trace. It fails when one is missing that no
-  // server has and that it may not generate, and when Quint does not repeat one.
+  // server has and that it may not generate, and when Quint does not repeat one. It refuses a checkout
+  // with an altered trace, and no other one.
   pure def outcomeIsRight(c: Contract): bool = match c.outcome {
     | Running => true
-    | Complete => c.local == ALL
+    | Refused => isAltered(c.world)
+    | Complete => c.local == ALL and not(isAltered(c.world))
     | Missing => and {
-        c.local != ALL, within(serversHave(c.world), c.local), c.world.quint == NotAllowed,
+        not(isAltered(c.world)), c.local != ALL, within(serversHave(c.world), c.local),
+        c.world.quint == NotAllowed,
       }
     | Rejected => and {
-        c.local != ALL, within(serversHave(c.world), c.local), c.world.quint == Unfaithful,
-        c.asked.quint,
+        not(isAltered(c.world)), c.local != ALL, within(serversHave(c.world), c.local),
+        c.world.quint == Unfaithful, c.asked.quint,
       }
   }
 
-  // fraktor-added: nobody is asked for a complete checkout, and no server offline. Each source is asked
-  // only for what the ones before it left open, and Quint only if it may run.
+  // fraktor-added: nobody is asked for a complete checkout or one with an altered trace, and no server
+  // offline. Each source is asked only for what the ones before it left open, and Quint only if it may
+  // run.
   pure def requestsAreRight(c: Contract): bool = and {
-    c.world.before == ALL implies c.asked == NOBODY,
+    (c.world.before == ALL or isAltered(c.world)) implies c.asked == NOBODY,
     c.world.offline implies
       not(c.asked.probe or c.asked.bucket or c.asked.mirror or c.asked.base),
     c.asked.bucket implies c.asked.probe and c.world.bucket != Sick,
@@ -167,8 +178,8 @@ module itf_cache_fetch_boundary {
 
   // fraktor-added: the bucket lacks a trace that the mirror has.
   pure val GAP: World = {
-    before: NONE, offline: false, bucket: Serving(FIRST), mirror: Snapshot(ALL), base: NoBase,
-    quint: NotAllowed, strayRow: false,
+    before: NONE, altered: false, offline: false, bucket: Serving(FIRST), mirror: Snapshot(ALL),
+    base: NoBase, quint: NotAllowed, strayRow: false,
   }
 
   // fraktor-added: no source has the second trace.
@@ -232,16 +243,17 @@ module itf_cache_fetch_boundary {
   pure def serverLeft(s: State): bool =
     not(s.seen.world.offline) and (s.bucketLeft or s.mirrorLeft or s.baseLeft)
 
-  // fraktor-added: the command has looked at the local traces.
+  // fraktor-added: the command has looked at the local traces. An altered one leaves nothing to ask.
   pure def begun(world: World): State = {
     seen: {
       world: world, local: world.before, asked: NOBODY, outcome: Running, gate: NotJudged,
     },
-    probed: world.offline or world.before == ALL or world.bucket == NoBucket,
+    probed:
+      world.offline or world.before == ALL or world.bucket == NoBucket or isAltered(world),
     bucketLeft: false,
-    mirrorLeft: world.mirror != NoMirror,
-    baseLeft: hasBase(world),
-    quintLeft: world.quint != NotAllowed,
+    mirrorLeft: world.mirror != NoMirror and not(isAltered(world)),
+    baseLeft: hasBase(world) and not(isAltered(world)),
+    quintLeft: world.quint != NotAllowed and not(isAltered(world)),
   }
 
   // fraktor-added: the contract after a source gave out `traces`.
@@ -250,7 +262,10 @@ module itf_cache_fetch_boundary {
 
   // fraktor-added: how a command ends that has nothing left to do.
   pure def ending(c: Contract): Outcome =
-    if (c.local == ALL) Complete else if (c.asked.quint) Rejected else Missing
+    if (isAltered(c.world)) Refused
+    else if (c.local == ALL) Complete
+    else if (c.asked.quint) Rejected
+    else Missing
 
   // fraktor-added: the command starts in this world.
   action begin(world: World): bool = all {
@@ -261,6 +276,7 @@ module itf_cache_fetch_boundary {
   // fraktor-added: any world.
   action beginAny: bool = {
     nondet before = PARTS.oneOf()
+    nondet altered = Set(true, false).oneOf()
     nondet offline = Set(true, false).oneOf()
     nondet bucket = BUCKETS.oneOf()
     nondet mirror = MIRRORS.oneOf()
@@ -268,8 +284,8 @@ module itf_cache_fetch_boundary {
     nondet quint = Set(NotAllowed, Faithful, Unfaithful).oneOf()
     nondet strayRow = Set(true, false).oneOf()
     begin({
-      before: before, offline: offline, bucket: bucket, mirror: mirror, base: base, quint: quint,
-      strayRow: strayRow,
+      before: before, altered: altered, offline: offline, bucket: bucket, mirror: mirror, base: base,
+      quint: quint, strayRow: strayRow,
     })
   }
 
@@ -401,9 +417,10 @@ module itf_cache_fetch_boundary {
     lastAction' = MutantAcceptMissing,
   }
 
-  // fraktor-added: negative control, a loop that does not know `--offline`.
+  // fraktor-added: negative control, a loop that does not know `--offline`, or that takes an altered
+  // trace for a missing one.
   action mutantIgnoreOffline: bool = all {
-    state.seen.world.offline,
+    state.seen.world.offline or isAltered(state.seen.world),
     state' = {
       ...state,
       seen: answered(state.seen, { ...state.seen.asked, probe: true }, NONE),
@@ -422,6 +439,19 @@ module itf_cache_fetch_boundary {
   run offlineTest = begin({ ...GAP, offline: true })
     .then(finish).expect(state.seen.outcome == Missing and state.seen.asked == NOBODY and invariant)
     .then(judgeRows).expect(state.seen.gate == Passed and invariant)
+
+  // fraktor-added: an altered trace is refused, although the bucket has the right one.
+  run alteredTest = begin({ ...GAP, bucket: Serving(ALL), altered: true, quint: Faithful })
+    .then(finish)
+    .expect(and {
+      state.seen.outcome == Refused, state.seen.asked == NOBODY, state.seen.local == NONE, invariant,
+    })
+    .then(judgeRows).expect(state.seen.gate == Passed and invariant)
+
+  // fraktor-added: the trace beside the altered one stays, also offline.
+  run alteredBesideTest = begin({ ...GAP, before: FIRST, altered: true, offline: true })
+    .then(finish)
+    .expect(state.seen.outcome == Refused and state.seen.local == FIRST and invariant)
 
   // fraktor-added: a bucket with everything makes the mirror needless.
   run fullBucketTest = begin({ ...GAP, bucket: Serving(ALL) })
@@ -502,7 +532,9 @@ module itf_cache_fetch_boundary {
     .then(begin({ ...GAP, offline: true, strayRow: true }))
     .then(finish).then(mutantAcceptMissing).expect(not(gateIsRight(state.seen)))
 
-  // fraktor-added: the third negative control breaks the contract.
+  // fraktor-added: the third negative control breaks the contract offline and with an altered trace.
   run mutantIgnoreOfflineTest = begin({ ...GAP, offline: true })
+    .then(mutantIgnoreOffline).expect(not(requestsAreRight(state.seen)))
+    .then(begin({ ...GAP, altered: true }))
     .then(mutantIgnoreOffline).expect(not(requestsAreRight(state.seen)))
 }

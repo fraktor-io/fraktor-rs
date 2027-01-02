@@ -1260,11 +1260,12 @@ mod itf_cache_fetch {
   }
 }
 
-/// The jobs of itf-cache-publish.yml bring the traces into their checkout before they publish them
-/// (#4205). Each call that could hand a key on is rejected for its own reason.
+/// Of the jobs of itf-cache-publish.yml, only the one without a secret may run npm and Quint, and
+/// the one with the write keys takes its archive (#4205). Each weakened form is rejected for its
+/// own reason.
 #[cfg(unix)]
 mod itf_cache_publish {
-  use std::{fs, path::Path, thread};
+  use std::{collections::BTreeMap, fs, path::Path, thread};
 
   use serde_json::{json, Value};
 
@@ -1272,9 +1273,20 @@ mod itf_cache_publish {
 
   const FILE: &str = ".github/workflows/itf-cache-publish.yml";
   const USES: &str = "./.github/actions/itf-cache-fetch";
+  const UNPACK: &str = "Unpack the traces that the checkout lacks";
+  const MASK: &str = "Mask the bucket address";
+  const UPLOAD: &str = "Upload the missing blobs and the snapshot";
 
   /// What was changed, the change, and the job and the rule that `check-workflows` must name.
   type Case = (&'static str, fn(&mut Value), &'static str);
+
+  const FRAME: &str = "publish-s3: its guard, runner, environment, permissions, needs, or concurrency changed";
+  const SECRETS: &str = "publish-s3: it may read only its reviewed secrets";
+  const ACTIONS: &str = "publish-s3: it may use only its reviewed actions";
+  const COMMANDS: &str = "publish-s3: its `xtask itf-cache` commands changed";
+  const MASK_ORDER: &str = "publish-s3: it must mask the address of the bucket before any other step gets a secret";
+  const STEPS: &str =
+    "publish-s3: a job with the write keys may run only its reviewed steps in their order, and neither npm nor Quint";
 
   fn steps<'a>(doc: &'a mut Value, job: &str) -> &'a mut Vec<Value> {
     doc["jobs"][job]["steps"].as_array_mut().unwrap()
@@ -1289,55 +1301,133 @@ mod itf_cache_publish {
     &mut steps(doc, job)[at]
   }
 
+  /// The expression that reads `ITF_CACHE_S3_<name>`.
+  fn reads(name: &str) -> Value {
+    json!(format!("${{{{ secrets.ITF_CACHE_S3_{name} }}}}"))
+  }
+
+  /// The call with its three inputs, whose names follow from those of the variables.
+  fn bucket_call() -> Value {
+    let inputs = ["ENDPOINT", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"];
+    let with = inputs.map(|name| (name.to_ascii_lowercase().replace('_', "-"), reads(name)));
+    json!({ "uses": USES, "with": BTreeMap::from(with) })
+  }
+
+  /// The place of a named step of `publish-s3`.
+  fn at(doc: &mut Value, name: &str) -> usize {
+    steps(doc, "publish-s3").iter().position(|step| step["name"] == name).expect("the job has the step")
+  }
+
+  fn step<'a>(doc: &'a mut Value, name: &str) -> &'a mut Value {
+    let at = at(doc, name);
+    &mut steps(doc, "publish-s3")[at]
+  }
+
+  /// Puts `new` in front of a named step of `publish-s3`.
+  fn insert(doc: &mut Value, name: &str, new: Value) {
+    let at = at(doc, name);
+    steps(doc, "publish-s3").insert(at, new);
+  }
+
+  fn append(doc: &mut Value, name: &str, line: &str) {
+    let run = &mut step(doc, name)["run"];
+    *run = json!(format!("{}\n{line}\n", run.as_str().unwrap().trim_end()));
+  }
+
   const CASES: &[Case] = &[
+    // What could bring npm or Quint to the write keys.
+    ("the action without a secret", |d| insert(d, MASK, json!({ "uses": USES })), ACTIONS),
+    ("the action with the read-only keys", |d| insert(d, UPLOAD, bucket_call()), SECRETS),
+    ("Node.js", |d| insert(d, UNPACK, json!({ "uses": "actions/setup-node@v4" })), ACTIONS),
+    ("npm without a secret", |d| insert(d, UNPACK, json!({ "run": "npm ci" })), STEPS),
+    ("npm behind the mask", |d| insert(d, UPLOAD, json!({ "run": "npm ci --ignore-scripts" })), STEPS),
+    (
+      "npm with a write key",
+      |d| insert(d, MASK, json!({ "run": "npm ci", "env": { "GIVEN": reads("RW_SECRET_ACCESS_KEY") } })),
+      MASK_ORDER,
+    ),
+    ("Quint", |d| insert(d, UNPACK, json!({ "run": "node_modules/.bin/quint run x.qnt" })), STEPS),
+    (
+      "a generation with Quint",
+      |d| {
+        let run = "tools/xtask/target/debug/xtask itf-cache fetch --offline --generate-missing";
+        insert(d, MASK, json!({ "run": run }));
+      },
+      COMMANDS,
+    ),
+    ("npm in the build", |d| append(d, "Build xtask", "npm ci"), STEPS),
+    ("npm in the unpacking", |d| append(d, UNPACK, "npm ci"), STEPS),
+    ("npm in the mask", |d| append(d, MASK, "npm ci"), STEPS),
+    ("npm beside the upload", |d| append(d, UPLOAD, "npm ci"), STEPS),
+    ("another shell", |d| step(d, UNPACK)["shell"] = json!("npx zx {0}"), STEPS),
+    ("a step behind the upload", |d| steps(d, "publish-s3").push(json!({ "run": "npm ci" })), STEPS),
+    // What could let the job take other traces than those of the archive.
+    ("no archive to wait for", |d| drop(d["jobs"]["publish-s3"].as_object_mut().unwrap().remove("needs")), FRAME),
+    ("another job to wait for", |d| d["jobs"]["publish-s3"]["needs"] = json!("publish-mirror"), FRAME),
+    ("no download", |d| steps(d, "publish-s3").retain(|step| step["with"]["name"] != "itf-cache-snapshot"), ACTIONS),
+    (
+      "another artifact",
+      |d| {
+        let at = at(d, UNPACK) - 1;
+        steps(d, "publish-s3")[at]["with"]["name"] = json!("other");
+      },
+      STEPS,
+    ),
+    (
+      "an upload without the unpacking",
+      |d| {
+        let at = at(d, UNPACK);
+        steps(d, "publish-s3").remove(at);
+      },
+      COMMANDS,
+    ),
+    (
+      "the unpacking behind the mask",
+      |d| {
+        let (unpack, mask) = (at(d, UNPACK), at(d, MASK));
+        steps(d, "publish-s3").swap(unpack, mask);
+      },
+      STEPS,
+    ),
+    (
+      "the unpacking behind the upload",
+      |d| {
+        let at = at(d, UNPACK);
+        let unpack = steps(d, "publish-s3").remove(at);
+        steps(d, "publish-s3").push(unpack);
+      },
+      COMMANDS,
+    ),
+    (
+      "an unpacking that may ask a source",
+      |d| {
+        let run = step(d, UNPACK)["run"].as_str().unwrap().replace(" --offline", "");
+        step(d, UNPACK)["run"] = json!(run);
+      },
+      COMMANDS,
+    ),
+    ("an unpacking with a condition", |d| step(d, UNPACK)["if"] = json!("always()"), STEPS),
+    ("another archive", |d| step(d, UNPACK)["env"]["SNAPSHOT"] = json!("/tmp"), STEPS),
+    (
+      "the whole checkout",
+      |d| drop(steps(d, "publish-s3")[0]["with"].as_object_mut().unwrap().remove("sparse-checkout")),
+      STEPS,
+    ),
+    // The job that runs npm and Quint gets no secret, and the one with the release runs neither.
     (
       "the keys on a runner of GitHub",
-      |d| {
-        let bucket_call = call(d, "publish-s3").clone();
-        *call(d, "snapshot") = bucket_call;
-      },
+      |d| *call(d, "snapshot") = bucket_call(),
       "snapshot: it may read only its reviewed secrets",
     ),
     (
-      "a write key for the fetch",
-      |d| call(d, "publish-s3")["with"]["access-key-id"] = json!("${{ secrets.ITF_CACHE_S3_RW_ACCESS_KEY_ID }}"),
-      "publish-s3: it may read only its reviewed secrets",
-    ),
-    (
       "a token for the fetch",
-      |d| call(d, "publish-s3")["with"]["token"] = json!("${{ github.token }}"),
-      "publish-s3: it may use only its reviewed actions",
+      |d| call(d, "snapshot")["with"] = json!({ "token": "${{ github.token }}" }),
+      "snapshot: it may use only its reviewed actions",
     ),
     (
       "a fetch with a condition",
       |d| call(d, "snapshot")["if"] = json!("github.event_name == 'push'"),
       "snapshot: it may use only its reviewed actions",
-    ),
-    (
-      "a fetch before the mask",
-      |d| {
-        let at = call_at(d, "publish-s3");
-        let fetch = steps(d, "publish-s3").remove(at);
-        steps(d, "publish-s3").insert(1, fetch);
-      },
-      "publish-s3: it must mask the address of the bucket before any other step gets a secret",
-    ),
-    (
-      "an installation with the keys",
-      |d| {
-        let env = json!({ "KEY": "${{ secrets.ITF_CACHE_S3_RW_SECRET_ACCESS_KEY }}" });
-        let at = call_at(d, "publish-s3");
-        steps(d, "publish-s3").insert(at, json!({ "run": "npm ci", "env": env }));
-      },
-      "publish-s3: it must mask the address of the bucket before any other step gets a secret",
-    ),
-    (
-      "a bucket without a fetch before it",
-      |d| {
-        let at = call_at(d, "publish-s3");
-        steps(d, "publish-s3").remove(at);
-      },
-      "publish-s3: it may read only its reviewed secrets",
     ),
     (
       "a snapshot without a fetch before it",
@@ -1369,7 +1459,7 @@ mod itf_cache_publish {
   }
 
   #[test]
-  fn each_call_that_could_leak_a_key_is_rejected() {
+  fn neither_npm_nor_quint_comes_near_a_key() {
     assert_eq!(refusal(|_| ()), None);
     thread::scope(|scope| {
       for part in CASES.chunks(CASES.len().div_ceil(4)) {

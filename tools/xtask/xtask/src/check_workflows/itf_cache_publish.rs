@@ -7,17 +7,32 @@ use workflows_domain::{
   itf_cache_publish::{
     classify_action, classify_command, mirror_fault, publish_job_fault, publish_workflow_fault, JobFacts, JobFrame,
     JobNeeds, JobRunner, MirrorFault, MirrorStep, OwnKey, PublishAction, PublishJob, PublishJobFault, PublishStep,
-    PublishWorkflow, PublishWorkflowFault, SecretUse, TokenAccess,
+    PublishWorkflow, PublishWorkflowFault, SecretUse, StepText, TokenAccess,
   },
 };
 
 use super::{
-  itf_cache_fetch::{bucket_call, mirror_call, unnamed},
+  itf_cache_fetch::{mirror_call, unnamed},
   Check,
 };
 
 const GUARD: &str = "github.repository == 'fraktor-io/fraktor-rs' && github.ref == 'refs/heads/main'";
 const XTASK: &str = "tools/xtask/target/debug/xtask itf-cache ";
+/// Masks the address in both spellings. A command that is added to it would run before the step
+/// with the write keys, so the text counts as a whole.
+const MASK: &str = r#"set -euo pipefail
+if [[ -z "$ENDPOINT" ]]; then
+  echo '::error::The repository secret ITF_CACHE_S3_ENDPOINT is not set' >&2
+  exit 1
+fi
+for url in "$ENDPOINT" "$(tr '[:upper:]' '[:lower:]' <<< "$ENDPOINT")"; do
+  authority="${url#*://}"
+  authority="${authority%%/*}"
+  host="$authority"
+  if [[ "$authority" =~ ^(.+):[0-9]+$ ]]; then host="${BASH_REMATCH[1]}"; fi
+  printf '::add-mask::%s\n' "$url" "$authority" "$host"
+done
+"#;
 
 /// The secrets whose names follow `secrets.` in `value`. `check-workflows` already rejects every
 /// other way to read one.
@@ -89,19 +104,71 @@ fn frame_of(job: &Value) -> JobFrame {
   }
 }
 
-/// The `uses` of a step. A call of `itf-cache-fetch` counts only in one of its two reviewed forms.
+/// The `uses` of a step. A call of `itf-cache-fetch` counts only without an input.
 fn action_of(step: &Value) -> Option<PublishAction> {
-  let call = unnamed(step);
   let uses = step["uses"].as_str()?;
   Some(
-    if call == bucket_call() {
-      PublishAction::FetchTraces
-    } else if call == mirror_call() {
+    if unnamed(step) == mirror_call() {
       PublishAction::FetchFromMirror
     } else {
       classify_action(uses.split('@').next().unwrap_or_default())
     },
   )
+}
+
+/// Compares the whole step, so that a condition, a shell, or a variable that is added makes it
+/// another one. The pin of an action may change.
+fn text_of(step: &Value) -> StepText {
+  let mut step = Value::Object(unnamed(step));
+  if let Some(action) = step["uses"].as_str().and_then(|uses| uses.split_once('@')).map(|(action, _)| json!(action)) {
+    step["uses"] = action;
+  }
+  // The name of each variable is the name of its secret.
+  let environment = |names: &[&str]| -> Map<String, Value> {
+    names.iter().map(|name| ((*name).to_owned(), json!(format!("${{{{ secrets.{name} }}}}")))).collect()
+  };
+  let snapshot = "${{ runner.temp }}/snapshot";
+  let reviewed = [
+    (
+      StepText::CheckoutTools,
+      json!({ "uses": "actions/checkout", "with": {
+        "persist-credentials": false,
+        "sparse-checkout": "itf-cache\ntools/xtask\ntools/quint-shards-domain\n"
+      } }),
+    ),
+    (StepText::InstallRust, json!({ "run": "rustup toolchain install --no-self-update --profile minimal" })),
+    (
+      StepText::BuildXtask,
+      json!({ "run": "cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask" }),
+    ),
+    (
+      StepText::DownloadSnapshot,
+      json!({ "uses": "actions/download-artifact", "with": { "name": "itf-cache-snapshot", "path": snapshot } }),
+    ),
+    (
+      StepText::UnpackSnapshot,
+      json!({
+        "env": { "SNAPSHOT": snapshot },
+        "run": format!("{XTASK}fetch --offline --from-snapshot \"$SNAPSHOT\"")
+      }),
+    ),
+    (
+      StepText::MaskAddress,
+      json!({ "shell": "bash", "env": { "ENDPOINT": "${{ secrets.ITF_CACHE_S3_ENDPOINT }}" }, "run": MASK }),
+    ),
+    (
+      StepText::PushSnapshot,
+      json!({
+        "env": environment(&[
+          "ITF_CACHE_S3_ENDPOINT",
+          "ITF_CACHE_S3_RW_ACCESS_KEY_ID",
+          "ITF_CACHE_S3_RW_SECRET_ACCESS_KEY",
+        ]),
+        "run": format!("{XTASK}push --snapshot")
+      }),
+    ),
+  ];
+  reviewed.into_iter().find(|(_, reviewed)| *reviewed == step).map_or(StepText::Other, |(text, _)| text)
 }
 
 fn step_of(step: &Value) -> PublishStep {
@@ -110,9 +177,10 @@ fn step_of(step: &Value) -> PublishStep {
     holds_secret:      secrets_of(step) != SecretUse::default(),
     masks_address:     step["env"] == json!({ "ENDPOINT": "${{ secrets.ITF_CACHE_S3_ENDPOINT }}" })
       && run.contains(r#"printf '::add-mask::%s\n' "$url" "$authority" "$host""#),
-    runs_xtask:        run.starts_with(XTASK) || unnamed(step) == bucket_call(),
+    runs_xtask:        run.starts_with(XTASK),
     writes_github_env: run.contains("GITHUB_ENV"),
     ignores_failure:   step.get("continue-on-error").is_some(),
+    text:              text_of(step),
   }
 }
 
@@ -158,6 +226,9 @@ fn explain_job(fault: PublishJobFault) -> &'static str {
     | PublishJobFault::Commands => "its `xtask itf-cache` commands changed",
     | PublishJobFault::MaskOrder => "it must mask the address of the bucket before any other step gets a secret",
     | PublishJobFault::UnsafeStep => "no step may write GITHUB_ENV or continue on an error",
+    | PublishJobFault::Steps => {
+      "a job with the write keys may run only its reviewed steps in their order, and neither npm nor Quint"
+    },
   }
 }
 
