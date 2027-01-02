@@ -42052,6 +42052,15 @@ nodes:
     - test: a_narrowed_target_gets_converted_acknowledgements
       kind: auxiliary
       reason: "Checks that a narrowed typed reference still converts what the stage sends (#4224)."
+    - test: a_completion_message_is_made_only_when_the_stream_completes
+      kind: auxiliary
+      reason: "#4224 regression test verifying ActorSink.actorRefWithBackpressure clones and converts its completion message only when it sends it (ActorRefBackpressureSinkStage.scala:81-85)."
+    - test: a_failed_stream_makes_no_completion_message
+      kind: auxiliary
+      reason: "#4224 regression test verifying a failed stream sends the failure message without cloning or converting the completion message (ActorRefBackpressureSinkStage.scala:101-105)."
+    - test: a_completion_message_that_cannot_be_made_fails_the_stream
+      kind: auxiliary
+      reason: "#4224 regression test verifying a completion message whose clone or conversion panics fails the stream, and the target gets the failure message in post_stop (ActorRefBackpressureSinkStage.scala:81-85,107-111)."
     - test: the_ignoring_reference_takes_every_message_of_a_stage
       kind: auxiliary
       reason: "Checks that the reference that ignores every message is a valid target of each stage (#4224)."

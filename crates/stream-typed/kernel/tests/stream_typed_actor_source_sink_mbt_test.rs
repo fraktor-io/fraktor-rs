@@ -19,8 +19,10 @@
 extern crate fraktor_actor;
 
 mod actor_dsl {
+  mod running_streams;
   mod system_actors;
 
+  pub(super) use running_streams::RunningReplay;
   pub(super) use system_actors::system_actors;
 }
 
@@ -79,7 +81,7 @@ use quint_connect::{
 };
 use serde::{Deserialize, Serialize};
 
-use actor_dsl::system_actors;
+use actor_dsl::{system_actors, RunningReplay};
 use dsl_graph::connect;
 
 const SPEC: &str = "specs/interface/stream_typed_actor_source_sink_contract.qnt";
@@ -780,6 +782,11 @@ fn replay(mode: ReplayMode, run: &str) -> Result<usize, String> {
       run_test(driver, config)
     },
   };
+  outcome(run, result, &progress)
+}
+
+/// Returns the number of steps, or the first difference between the contract and the actors.
+fn outcome(run: &str, result: QuintResult, progress: &RefCell<Progress>) -> Result<usize, String> {
   let p = progress.borrow();
   match (result, &p.difference) {
     | (Ok(()), None) => Ok(p.steps),
@@ -869,4 +876,48 @@ fn stream_typed_actor_source_sink_replays_the_cached_traces() {
 #[test]
 fn stream_typed_actor_source_sink_rejects_the_cached_mutants() {
   rejects_each_mutant(ReplayMode::Cache);
+}
+
+/// Replays `run` on the threads of a system that nobody drives.
+fn replay_running(run: &str) -> Result<usize, String> {
+  let progress = Rc::new(RefCell::new(Progress::default()));
+  let entry = format!("stream_typed_actor_source_sink_contract/{run}");
+  let driver = RunningReplay::new(progress.clone());
+  let result = ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry, driver);
+  outcome(run, result, &progress)
+}
+
+#[test]
+fn stream_typed_actor_source_sink_follows_the_cached_traces_on_its_own_threads() {
+  let runs = [
+    ("actorSinkBackpressureProtocolTest", 7),
+    ("actorSinkBufferedElementDefersCompletionTest", 6),
+    ("actorSinkTargetTerminationTest", 3),
+    ("actorSinkNoBackpressureAcceptsDirectlyTest", 4),
+    ("actorSinkFailTest", 3),
+    ("actorSinkDirectTargetTerminationTest", 2),
+    ("actorSourceAckTest", 5),
+    ("actorSourceBackpressureSendBeforeAckFailsTest", 4),
+    ("actorSourceCancelTest", 4),
+  ];
+  for (run, states) in runs {
+    assert_eq!(replay_running(run), Ok(states), "{run}");
+  }
+}
+
+#[test]
+fn stream_typed_actor_source_sink_rejects_the_cached_mutants_on_its_own_threads() {
+  let mutants = [
+    ("bugSourceAddsIntermediaryTest", "step 1 Create.intermediaries: expected 1, got 0"),
+    ("bugSinkAddsIntermediaryTest", "step 1 InitSink.intermediaries: expected 1, got 0"),
+    ("bugSinkHidesStageTest", r#"step 1 InitSink.sender: expected {"tag":"Nobody"}, got {"tag":"StageActor"}"#),
+    ("bugReentrantDoubleSendTest", "step 3 Reentrant.delivered: expected 2, got 1"),
+    (
+      "bugSinkIgnoreTargetTerminationTest",
+      r#"step 1 TargetStops.phase: expected {"tag":"Running"}, got {"tag":"Cancelled"}"#,
+    ),
+  ];
+  for (run, divergence) in mutants {
+    assert_eq!(replay_running(run), Err(divergence.to_owned()), "{run}");
+  }
 }

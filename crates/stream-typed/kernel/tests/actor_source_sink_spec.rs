@@ -34,7 +34,10 @@ mod actor_dsl {
 
 use std::{
   panic::{catch_unwind, AssertUnwindSafe},
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
   thread,
   time::{Duration, Instant},
 };
@@ -551,6 +554,107 @@ fn a_narrowed_target_gets_converted_acknowledgements() {
     });
     assert_eq!(out.expect("complete"), ["one"]);
   });
+}
+/// What the code of a [`Notice`] has done so far.
+#[derive(Default)]
+struct Calls {
+  clones: AtomicUsize,
+  conversions: AtomicUsize,
+  clone_panics: bool,
+  conversion_panics: bool,
+}
+impl Calls {
+  /// How often the message has been cloned and converted.
+  fn counts(&self) -> (usize, usize) {
+    (self.clones.load(Ordering::SeqCst), self.conversions.load(Ordering::SeqCst))
+  }
+}
+/// A protocol that a narrowed reference turns into the one of its actor, and that watches its completion message.
+enum Notice {
+  Protocol(AckProto),
+  Done(Arc<Calls>),
+}
+impl Clone for Notice {
+  fn clone(&self) -> Self {
+    match self {
+      | Self::Protocol(message) => Self::Protocol(message.clone()),
+      | Self::Done(calls) => {
+        calls.clones.fetch_add(1, Ordering::SeqCst);
+        assert!(!calls.clone_panics, "no clone (expected)");
+        Self::Done(Arc::clone(calls))
+      },
+    }
+  }
+}
+impl From<Notice> for AckProto {
+  fn from(notice: Notice) -> Self {
+    match notice {
+      | Notice::Protocol(message) => message,
+      | Notice::Done(calls) => {
+        calls.conversions.fetch_add(1, Ordering::SeqCst);
+        assert!(!calls.conversion_panics, "no conversion (expected)");
+        Self::Complete
+      },
+    }
+  }
+}
+/// Runs a backpressured sink whose completion message is `Notice::Done(calls)` until `end` has ended its upstream.
+/// Returns how often that message was cloned and converted before the end, and the last message of the target.
+fn end_noticing_sink(calls: &Arc<Calls>, end: impl FnOnce(&mut GraphInterpreter)) -> ((usize, usize), AckProto) {
+  let mut outcome = None;
+  with_kit("NoticingSink", |kit, sup| {
+    let protocol = kit.create_test_probe::<AckProto>();
+    let target = acking_pilot(kit, protocol.actor_ref().clone());
+    let sink = ActorSink::actor_ref_with_backpressure::<String, Notice, String>(
+      target.narrow(),
+      |acks, element| Notice::Protocol(AckProto::Msg(acks, element)),
+      |acks| Notice::Protocol(AckProto::Init(acks)),
+      Some("ACK".into()),
+      Notice::Done(Arc::clone(calls)),
+      |_| Notice::Protocol(AckProto::Failed),
+    );
+    let mut i = start_sink(sup, &sink);
+    assert!(matches!(protocol.receive_message(), AckProto::Init(_)));
+    let before_the_end = calls.counts();
+    end(&mut i);
+    pump(sup, &mut i);
+    outcome = Some((before_the_end, protocol.receive_message()));
+    protocol.expect_no_message();
+  });
+  outcome.expect("the sink has run")
+}
+fn complete_upstream(i: &mut GraphInterpreter) {
+  i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
+}
+// `ActorRefBackpressureSinkStage.scala:81-85` — the message leaves in `finish`, so its code runs only there.
+#[test]
+fn a_completion_message_is_made_only_when_the_stream_completes() {
+  let calls = Arc::<Calls>::default();
+  assert_eq!(end_noticing_sink(&calls, complete_upstream), ((0, 0), AckProto::Complete));
+  assert_eq!(calls.counts(), (1, 1));
+}
+// `ActorRefBackpressureSinkStage.scala:101-105` — a failed stream sends the failure message alone. A completion
+// message that cannot be made changes nothing in it.
+#[test]
+fn a_failed_stream_makes_no_completion_message() {
+  for (clone_panics, conversion_panics) in [(false, false), (true, false), (false, true)] {
+    let calls = Arc::new(Calls { clone_panics, conversion_panics, ..Calls::default() });
+    let fail = |i: &mut GraphInterpreter| {
+      i.with_stage_context(0, |cx| cx.fail(OutletId::new(0), StreamError::from_message("boom")));
+    };
+    assert_eq!(end_noticing_sink(&calls, fail), ((0, 0), AckProto::Failed));
+    assert_eq!(calls.counts(), (0, 0));
+  }
+}
+// `ActorRefBackpressureSinkStage.scala:82-83,107-111` — the signal is set behind the send, so `postStop` still tells
+// the target of the end.
+#[test]
+fn a_completion_message_that_cannot_be_made_fails_the_stream() {
+  for (clone_panics, conversion_panics) in [(true, false), (false, true)] {
+    let calls = Arc::new(Calls { clone_panics, conversion_panics, ..Calls::default() });
+    assert_eq!(end_noticing_sink(&calls, complete_upstream), ((0, 0), AckProto::Failed));
+    assert_eq!(calls.counts(), (1, usize::from(conversion_panics)));
+  }
 }
 #[test]
 fn the_ignoring_reference_takes_every_message_of_a_stage() {

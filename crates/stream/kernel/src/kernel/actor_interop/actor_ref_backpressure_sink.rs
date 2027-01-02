@@ -50,7 +50,7 @@ const DEFAULT_MAX_BUFFER: u32 = 16;
 /// `InputBuffer.max` elements, and completes when `target` terminates.
 pub struct ActorRefBackpressureSink<T> {
   target: StageTarget,
-  messages: BackpressureSinkMessages<T, StageMessage>,
+  messages: BackpressureSinkMessages<T>,
 }
 
 impl<T> Clone for ActorRefBackpressureSink<T> {
@@ -268,7 +268,7 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
     logic.set_label(LABEL);
     logic.set_attributes(inherited);
     let max = inherited.get::<InputBufferAttribute>().map_or(DEFAULT_MAX_BUFFER, InputBufferAttribute::max);
-    let mut core = BackpressureSinkCore::new(target, self.messages.of_stage());
+    let mut core = BackpressureSinkCore::new(target, self.messages.clone());
     let limits = BackpressureSinkBuffer::validate(max);
     if let Some(limits) = limits {
       core.set_limits(limits);
