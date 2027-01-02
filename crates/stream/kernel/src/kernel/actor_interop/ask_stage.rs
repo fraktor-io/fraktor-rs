@@ -31,6 +31,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   pattern::{AskError, AskFuture},
   timing::timeout::Timeout,
+  UserValue,
 };
 use fraktor_stream_domain::{
   actor_interop::{AskReplyOutcome, WatchedStageKind},
@@ -119,8 +120,10 @@ fn extract_reply<Out: Any + Send + Sync + Clone>(message: Message) -> Result<Out
   match message.try_into_inner::<Out>() {
     | Ok(value) => Ok(value),
     | Err(message) => {
+      // A panic of the `Clone` unwinds through the message, whose drop may panic as well.
+      let message = UserValue::new(message);
       let shared = message.downcast_ref::<Out>().cloned();
-      release(message);
+      drop(message);
       shared.ok_or_else(|| {
         StreamError::from_message(format!(
           "'Flow.ask' failed: expected response of type [{}], got [{actual_type}]",
