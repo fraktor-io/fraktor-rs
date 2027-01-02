@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: typed_durable_delivery
+domain_code: TDQ
+requirements:
+- id: EARS-TDQ-001
+  parent: SRS-TDQ-001
+  pattern: event_driven
+  text: When the durable queue has loaded unconfirmed messages and both sides are connected, the ProducerController shall send these messages again with their sequence numbers before it asks the producer for a new one.
+  status: reverse-draft
+  sources:
+  - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala:55-90
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:240-262
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:319-344
+- id: EARS-TDQ-002
+  parent: SRS-TDQ-001
+  pattern: event_driven
+  text: When the durable queue has loaded its state, the ProducerController shall give the next new message the current sequence number of that state.
+  status: reverse-draft
+  sources:
+  - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala:294-324
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:240-262
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:319-344
+- id: EARS-TDQ-003
+  parent: SRS-TDQ-001
+  pattern: unwanted
+  text: If the last chunk of a message is missing when the durable queue starts, then the ProducerController shall send none of the stored chunks of that message and use their sequence numbers for new messages.
+  status: reverse-draft
+  sources:
+  - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala:229-292
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/DurableProducerQueue.scala:104-133
+- id: EARS-TDQ-004
+  parent: SRS-TDQ-002
+  pattern: event_driven
+  text: When a consumer controller confirms a higher sequence number than before, the ProducerController shall store the confirmation in the durable queue.
+  status: reverse-draft
+  sources:
+  - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala:92-145
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:535-560
+- id: EARS-TDQ-005
+  parent: SRS-TDQ-002
+  pattern: ubiquitous
+  text: The ProducerController shall send a message, or each chunk of it, and reply to a MessageWithConfirmation only after the durable queue has stored it.
+  status: reverse-draft
+  sources:
+  - docs/src/main/paradox/typed/reliable-delivery.md:403-405
+  - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala:147-174
+  - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala:176-227
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:562-586
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:714-733
+- id: EARS-TDQ-006
+  parent: SRS-TDQ-003
+  pattern: unwanted
+  text: If the durable queue does not confirm the storage of a message in time, then the ProducerController shall store the message again, beginning with its first chunk.
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:588-643
+- id: EARS-TDQ-007
+  parent: SRS-TDQ-003
+  pattern: unwanted
+  text: If the durable queue leaves the last permitted attempt unanswered, or the first chunk of a message to store again is no longer kept, then the ProducerController shall fail.
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:300-313
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:588-643
+- id: EARS-TDQ-008
+  parent: SRS-TDQ-004
+  pattern: state_driven
+  text: While the durable queue stores a message, the ProducerController shall ask no producer for the next one.
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:463-523
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:686-694
+- id: EARS-TDQ-009
+  parent: SRS-TDQ-004
+  pattern: unwanted
+  text: If a producer sends a message without demand, then the ProducerController shall fail after the durable queue has stored the message and not send it.
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:407-455
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:562-586
+- id: EARS-TDQ-010
+  parent: SRS-TDQ-004
+  pattern: event_driven
+  text: When a new consumer controller registers, the ProducerController shall mark the first message that it sends to this consumer controller as the first one.
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:674-684
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:696-712
+- id: EARS-TDQ-011
+  parent: SRS-TDQ-004
+  pattern: unwanted
+  text: If a replaced consumer controller confirms messages that are held for its successor, then the ProducerController shall keep these messages in the durable queue until the successor confirms them.
+  status: reverse-draft
+  sources:
+  - docs/src/main/paradox/typed/reliable-delivery.md:150-153
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:535-560
