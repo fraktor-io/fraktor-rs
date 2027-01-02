@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_stream_domain::actor_interop::{AckGate, AckGateAdmission, ActorRefMessageClass};
 
-use super::{ActorInteropError, CompletionMatcher, CompletionStrategy, FailureMatcher, SourceElement};
+use super::{ActorInteropError, CompletionMatcher, CompletionStrategy, FailureMatcher, SourceElement, StageMessage};
 use crate::kernel::{error::StreamError, shape::OutletId, stage::StageContext, stage_actor::StageActor};
 
 const OUT: OutletId = OutletId::new(0);
@@ -34,7 +34,7 @@ pub(crate) struct BackpressureSourceCore<T> {
   element: DropOneByOne<Option<(ActorRef, SourceElement<T>)>>,
   completing: bool,
   ack_to: Option<ActorRef>,
-  ack_message: UserValue<Message>,
+  ack_message: StageMessage,
   completion_matcher: CompletionMatcher,
   failure_matcher: FailureMatcher,
 }
@@ -42,7 +42,7 @@ pub(crate) struct BackpressureSourceCore<T> {
 impl<T: Any + Send + Sync + Clone> BackpressureSourceCore<T> {
   pub(crate) fn new(
     ack_to: Option<ActorRef>,
-    ack_message: Message,
+    ack_message: StageMessage,
     completion_matcher: CompletionMatcher,
     failure_matcher: FailureMatcher,
   ) -> Self {
@@ -51,7 +51,7 @@ impl<T: Any + Send + Sync + Clone> BackpressureSourceCore<T> {
       element: DropOneByOne(None),
       completing: false,
       ack_to,
-      ack_message: UserValue::new(ack_message),
+      ack_message,
       completion_matcher,
       failure_matcher,
     }
@@ -111,7 +111,7 @@ impl<T: Any + Send + Sync + Clone> BackpressureSourceCore<T> {
       if let Some((ack_to, element)) = self.element.take() {
         cx.push_any(OUT, element.into_erased()).map_err(StreamError::from_protocol)?;
         let ack_sender = cx.stage_actor().map_or_else(|| ack_to.no_sender(), StageActor::actor_ref);
-        ack_to.tell(self.ack_message.clone(), ack_sender);
+        ack_to.tell(self.ack_message.make(), ack_sender);
       }
     }
     if step.complete {

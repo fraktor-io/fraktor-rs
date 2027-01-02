@@ -1,0 +1,18 @@
+{
+  "issue": 4224,
+  "behavior": "A stream of ActorSink.actorRefWithBackpressure or ActorSource.actorRefWithBackpressure talks to the classic reference of its target itself. It adds no actor to the system, the sink names its stage actor as the sender, the stage watches the target, and a target without a classic reference is refused by the builder (stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:43,72-73, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorRefAdapter.scala:60-68)",
+  "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
+  "module": "stream_typed_actor_source_sink_contract",
+  "run": "actorSinkBackpressureProtocolTest",
+  "replay": "stream-typed-actor-source-sink",
+  "evidence": {
+    "operation": "Each typed builder runs on the real interpreter against a classic actor, which records the sender of every message, or is given a typed reference without a classic actor",
+    "observation": "The sender that the target of a sink sees, the system actors that the stream adds, the deliveries, the terminal messages and the refusal follow the contract after every step",
+    "pending": {
+      "quint": "Locally, quint test passes all 29 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, stream_typed_actor_source_sink_replays_the_cached_traces passes all 17 runs. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, stream_typed_actor_source_sink_rejects_the_cached_mutants names the step, the action and the field of each of the 12 broken runs. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at 64a327c7d4, the replay fails with `step 1 Create.intermediaries: expected 0, got 1`. The URL of a CI job is not available for that state."
+    }
+  }
+}

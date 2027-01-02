@@ -30,7 +30,7 @@ scenarios:
     - sourceBufferWithinBound
     - sourceBackpressureOverflowRejected
     - sourceTerminalStopsActorAndClearsBuf
-    - sourceBridgeTracksBackpressureSource
+    - noIntermediary
     quint_actions:
     - sourceCreateOrReject
     - sourceEnqueueBuffered
@@ -58,19 +58,21 @@ scenarios:
     - actorSinkTargetTerminationTest
     - actorSinkDirectTargetTerminationTest
     - actorSinkAbruptTest
-    - actorSinkFailStopsBridgeTest
-    - actorSinkRejectsTargetWithoutClassicTest
+    - actorSinkFailTest
+    - actorSinkRefusesTargetWithoutClassicTest
+    - actorAckSinkRefusesTargetWithoutClassicTest
+    - actorAckSourceRefusesTargetWithoutClassicTest
     quint_invariants:
     - sinkInitPrecedesElements
     - sinkNoCompleteWithPendingElement
     - sinkBackpressureAckObeyed
     - sinkTerminalMessageAtMostOnce
-    - sinkTargetWithoutClassicRejected
+    - targetWithoutClassicRefused
     - sinkDeadTargetCancelsStream
     - noReentrantDoubleSend
-    - sinkBridgeStopsOnStreamEnd
+    - stageIsSender
     quint_actions:
-    - sinkRejectTargetWithoutClassic
+    - refuseTargetWithoutClassic
     - sinkSendElementNoBackpressure
     - sinkSendInit
     - sinkBufferElementWhileAwaitingAck
@@ -92,11 +94,11 @@ scenarios:
     pekko_sources:
     - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:43-113
 negative_control_runs:
-  bugSinkUnexpectedBridgeTest:
+  bugSinkHidesStageTest:
     ears_ids:
     - EARS-TAS-003
     breaks:
-    - sinkBridgeStopsOnStreamEnd
+    - stageIsSender
     mbt_replays:
     - mbt-replays/stream-typed-actor-source-sink-mutants.json
   bugSinkMissingAbruptTest:
@@ -142,25 +144,39 @@ negative_control_runs:
     - noReentrantDoubleSend
     mbt_replays:
     - mbt-replays/stream-typed-actor-source-sink-mutants.json
-  bugSinkLeakBridgeAfterCompleteTest:
+  bugSinkAddsIntermediaryTest:
     ears_ids:
     - EARS-TAS-003
     breaks:
-    - sinkBridgeStopsOnStreamEnd
+    - noIntermediary
     mbt_replays:
     - mbt-replays/stream-typed-actor-source-sink-mutants.json
-  bugSourceLeakBridgeAfterCancelTest:
+  bugSourceAddsIntermediaryTest:
     ears_ids:
     - EARS-TAS-001
     breaks:
-    - sourceBridgeTracksBackpressureSource
+    - noIntermediary
     mbt_replays:
     - mbt-replays/stream-typed-actor-source-sink-mutants.json
-  bugSinkAcceptTargetWithoutClassicTest:
+  bugSinkAcceptsTargetWithoutClassicTest:
     ears_ids:
     - EARS-TAS-006
     breaks:
-    - sinkTargetWithoutClassicRejected
+    - targetWithoutClassicRefused
+    mbt_replays:
+    - mbt-replays/stream-typed-actor-source-sink-mutants.json
+  bugAckSinkAcceptsTargetWithoutClassicTest:
+    ears_ids:
+    - EARS-TAS-006
+    breaks:
+    - targetWithoutClassicRefused
+    mbt_replays:
+    - mbt-replays/stream-typed-actor-source-sink-mutants.json
+  bugAckSourceAcceptsTargetWithoutClassicTest:
+    ears_ids:
+    - EARS-TAS-006
+    breaks:
+    - targetWithoutClassicRefused
     mbt_replays:
     - mbt-replays/stream-typed-actor-source-sink-mutants.json
 source_cases:

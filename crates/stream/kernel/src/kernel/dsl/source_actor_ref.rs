@@ -23,7 +23,9 @@ use fraktor_stream_domain::graph_ops::PortName;
 
 use super::{source_stage_graph::SourceStageGraph, Source};
 use crate::kernel::{
-  actor_interop::{ActorRefBackpressureSource, ActorRefSource, CompletionMatcher, FailureMatcher, StageTarget},
+  actor_interop::{
+    ActorRefBackpressureSource, ActorRefSource, CompletionMatcher, FailureMatcher, StageMessage, StageTarget,
+  },
   graph_ops::GraphFragment,
   operators::{OverflowStrategy, SourceStage},
 };
@@ -74,11 +76,12 @@ impl<Out: Any + Clone + Send + Sync> Source<Out> {
   #[must_use]
   pub fn actor_ref_with_ack(
     ack_to: Option<StageTarget>,
-    ack_message: Message,
+    ack_message: impl Into<StageMessage>,
     completion_matcher: CompletionMatcher,
     failure_matcher: FailureMatcher,
   ) -> Source<Out, ActorRef> {
-    let stage = ActorRefBackpressureSource::<Out>::acking(ack_to, ack_message, completion_matcher, failure_matcher);
+    let stage =
+      ActorRefBackpressureSource::<Out>::acking(ack_to, ack_message.into(), completion_matcher, failure_matcher);
     Self::of_actor("actorRefWithBackpressureSource", stage)
   }
 

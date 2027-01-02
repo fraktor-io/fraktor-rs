@@ -18,6 +18,12 @@
 
 extern crate fraktor_actor;
 
+mod actor_dsl {
+  mod system_actors;
+
+  pub(super) use system_actors::system_actors;
+}
+
 mod dsl_graph {
   mod connect;
 
@@ -26,8 +32,8 @@ mod dsl_graph {
 
 use std::{
   cell::RefCell,
-  collections::VecDeque,
-  panic::catch_unwind,
+  collections::{BTreeSet, VecDeque},
+  panic::{catch_unwind, AssertUnwindSafe},
   path::Path,
   rc::Rc,
   sync::{
@@ -38,12 +44,18 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef as ClassicActorRef, ClassicActorSystemProvider},
-  timing::timeout::Timeout,
+  actor::{
+    actor_ref::ActorRef as ClassicActorRef, supervision::ActorError, Actor, ActorContext, ClassicActorSystemProvider,
+    Props,
+  },
+  drop_one_by_one::DropOneByOne,
+  message::Message,
 };
-use fraktor_actor_typed_kernel::{actor_ref::ActorRef, adapter::typed::TypedActorRefOps, behavior::Behaviors};
+use fraktor_actor_typed_kernel::{
+  actor_ref::ActorRef,
+  adapter::{classic::ClassicActorRefOps, typed::TypedActorRefOps},
+};
 use fraktor_stream_kernel::kernel::{
   actor_interop::CompletionStrategy,
   dsl::{Sink, Source},
@@ -67,6 +79,7 @@ use quint_connect::{
 };
 use serde::{Deserialize, Serialize};
 
+use actor_dsl::system_actors;
 use dsl_graph::connect;
 
 const SPEC: &str = "specs/interface/stream_typed_actor_source_sink_contract.qnt";
@@ -84,8 +97,10 @@ enum Endpoint {
   Direct,
   DirectWithoutClassic,
   AckSink,
+  AckSinkWithoutClassic,
   Buffered,
   AckSource,
+  AckSourceWithoutClassic,
   InvalidOverflow,
 }
 
@@ -103,6 +118,28 @@ enum Phase {
   Abrupt,
 }
 
+/// Who sent the last message that the target of a sink has received.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "tag")]
+enum Sender {
+  #[default]
+  Unheard,
+  Nobody,
+  StageActor,
+}
+
+impl Sender {
+  /// Tells the sender that `ctx` names from nobody and from `stage`, the actor that the message itself names.
+  fn of(ctx: &ActorContext<'_>, stage: Option<&ClassicActorRef>) -> Self {
+    let sender = ctx.sender();
+    if Some(&sender) == stage {
+      return Self::StageActor;
+    }
+    assert_eq!(sender, ctx.system().dead_letters(), "another actor sends the message");
+    Self::Nobody
+  }
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Snapshot {
@@ -111,13 +148,13 @@ struct Snapshot {
   pending: usize,
   delivered: usize,
   terminal_count: usize,
-  sink_bridge_alive: bool,
   source_actor_alive: bool,
-  source_bridge_alive: bool,
   initialized: bool,
   target_alive: bool,
   credits: usize,
   offered: usize,
+  intermediaries: usize,
+  sender: Sender,
   #[serde(skip)]
   progress: Option<Rc<RefCell<Progress>>>,
 }
@@ -254,25 +291,9 @@ fn run_graph<T: Send + 'static, A: Send + 'static, B: Send + 'static>(
 fn upstream<T: Send + 'static>(log: &UpLog) -> Source<T> {
   Source::from_graph(GraphFragment::from_stage(GraphSourceProbe::new("up", log.clone())))
 }
-fn resolve_bridge(kit: &ActorTestKit, sup: &StreamSupervisor) -> Option<ClassicActorRef> {
-  let t = dilated(Duration::from_secs(3));
-  let selection = kit.system().classic_system().actor_selection_from_string("/system/StreamTypedDelivery-*");
-  let resolved = selection.resolve_one(Timeout::new(t));
-  sup.system().run_until_idle();
-  resolved.try_await_result(t).ok()
-}
-fn await_bridge_stopped(sup: &StreamSupervisor, i: &mut GraphInterpreter, bridge: Option<&ClassicActorRef>) {
-  let Some(bridge) = bridge else {
-    return;
-  };
-  wait_until(|| {
-    pump(sup, i);
-    bridge.is_terminated().then_some(())
-  });
-}
 type EvQueue = Arc<Mutex<VecDeque<SrcEv>>>;
 type UpLog = Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>;
-type SrcRt = (GraphInterpreter, ActorRef<SrcMsg>, EvQueue, Option<TestProbe<String>>, Option<ClassicActorRef>);
+type SrcRt = (GraphInterpreter, ActorRef<SrcMsg>, EvQueue, Option<TestProbe<String>>);
 
 #[derive(Default)]
 struct SinkObs {
@@ -280,7 +301,50 @@ struct SinkObs {
   delivered: usize,
   terminals: usize,
   acknowledgements: usize,
+  sender: Sender,
+  /// The stage, which the messages of an acknowledging sink name.
+  stage: Option<ClassicActorRef>,
 }
+
+/// The target of a sink: a classic actor, which sees the sender of each message.
+struct SinkTarget {
+  auto_ack: Arc<AtomicBool>,
+  obs: Arc<Mutex<SinkObs>>,
+  seen: ActorRef<SnkMsg>,
+}
+
+impl Actor for SinkTarget {
+  fn receive(&mut self, ctx: &mut ActorContext<'_>, msg: Message) -> Result<(), ActorError> {
+    let msg = msg.downcast_ref::<SnkMsg>().cloned().expect("a message of the protocol");
+    if matches!(msg, SnkMsg::Stop) {
+      let me = ctx.self_ref();
+      ctx.stop(&me);
+      return Ok(());
+    }
+    let mut o = self.obs.lock().expect("observations");
+    if let SnkMsg::Init(acks) | SnkMsg::Elem(acks, ()) = &msg {
+      o.stage = Some(acks.to_classic().expect("the stage is a classic actor"));
+    }
+    o.sender = Sender::of(ctx, o.stage.as_ref());
+    match &msg {
+      | SnkMsg::Init(_) => o.initialized = true,
+      | SnkMsg::Elem(acks, ()) => {
+        o.delivered += 1;
+        if self.auto_ack.swap(false, Ordering::AcqRel) {
+          o.acknowledgements += 1;
+          acks.tell("ACK".into());
+        }
+      },
+      | SnkMsg::Plain => o.delivered += 1,
+      // `Stop` has returned above.
+      | SnkMsg::Complete | SnkMsg::Failed | SnkMsg::Abrupt | SnkMsg::Stop => o.terminals += 1,
+    }
+    drop(o);
+    self.seen.tell(msg);
+    Ok(())
+  }
+}
+
 struct SnkRt {
   interp: GraphInterpreter,
   up_log: UpLog,
@@ -288,16 +352,8 @@ struct SnkRt {
   probe: TestProbe<SnkMsg>,
   auto_ack: Arc<AtomicBool>,
   ack_ref: Option<ActorRef<String>>,
-  bridge: Option<ClassicActorRef>,
   failures: Arc<AtomicUsize>,
   obs: Arc<Mutex<SinkObs>>,
-}
-
-/// What a direct sink did to a target without a classic reference when it was materialized.
-struct UnwatchableSink {
-  delivered: usize,
-  terminals: usize,
-  bridge: Option<ClassicActorRef>,
 }
 
 struct Harness {
@@ -310,7 +366,10 @@ struct Harness {
   dropped: Arc<AtomicUsize>,
   src: Option<SrcRt>,
   snk: Option<SnkRt>,
-  unwatchable: Option<UnwatchableSink>,
+  /// What a target without a classic reference has received.
+  refused: usize,
+  /// The system actors right before the stream runs.
+  before: Option<BTreeSet<String>>,
 }
 
 impl Drop for Harness {
@@ -333,7 +392,8 @@ impl Harness {
       dropped: Arc::default(),
       src: None,
       snk: None,
-      unwatchable: None,
+      refused: 0,
+      before: None,
     };
     if endpoint == Endpoint::Direct {
       h.mount_sink(false);
@@ -348,25 +408,10 @@ impl Harness {
     let auto_ack = Arc::new(AtomicBool::new(false));
     let obs = Arc::new(Mutex::new(SinkObs::default()));
     let (auto, seen) = (auto_ack.clone(), obs.clone());
-    let target = self.kit.spawn(Behaviors::receive_message(move |msg: SnkMsg| {
-      let mut o = seen.lock().expect("observations");
-      match &msg {
-        | SnkMsg::Stop => return Behaviors::stopped(),
-        | SnkMsg::Init(_) => o.initialized = true,
-        | SnkMsg::Elem(ack, ()) => {
-          o.delivered += 1;
-          if auto.swap(false, Ordering::AcqRel) {
-            o.acknowledgements += 1;
-            ack.tell("ACK".into());
-          }
-        },
-        | SnkMsg::Plain => o.delivered += 1,
-        | SnkMsg::Complete | SnkMsg::Failed | SnkMsg::Abrupt => o.terminals += 1,
-      }
-      drop(o);
-      p_ref.tell(msg);
-      Behaviors::same()
-    }));
+    let props =
+      Props::new(move || SinkTarget { auto_ack: Arc::clone(&auto), obs: Arc::clone(&seen), seen: p_ref.clone() });
+    let target = self.spawn(props, "sinkTarget").to_typed::<SnkMsg>();
+    self.before = Some(self.system_actors());
     let failures = Arc::new(AtomicUsize::new(0));
     let calls = failures.clone();
     let failed = move |e: StreamError| {
@@ -392,25 +437,51 @@ impl Harness {
     } else {
       run_graph(&self.sup, &upstream(&up_log), &ActorSink::actor_ref(target.clone(), SnkMsg::Complete, failed))
     };
-    let bridge = resolve_bridge(&self.kit, &self.sup);
-    self.snk = Some(SnkRt { interp, up_log, target, probe, auto_ack, ack_ref: None, bridge, failures, obs });
+    self.snk = Some(SnkRt { interp, up_log, target, probe, auto_ack, ack_ref: None, failures, obs });
   }
 
-  /// Materializes a direct sink on a real typed reference that no classic actor is behind.
-  fn materialize_unwatchable_sink(&mut self) {
-    let inbox = TestInbox::<SnkMsg>::new();
-    let sink = ActorSink::actor_ref(inbox.actor_ref().clone(), SnkMsg::Complete, |_| SnkMsg::Failed);
-    self.phase = match connect(&self.sup, &upstream(&UpLog::default()), &sink) {
-      | Ok(_) => Phase::Running,
-      | Err(error) => {
-        assert_eq!(error.to_string(), "ActorSink requires a target with a classic actor address");
+  fn spawn(&self, props: Props, name: &str) -> ClassicActorRef {
+    self.sup.system().system_actor_of(props, name).expect("a target")
+  }
+
+  fn system_actors(&self) -> BTreeSet<String> {
+    system_actors(self.kit.system().classic_system())
+  }
+
+  /// Builds a stream on a real typed reference that no classic actor is behind.
+  fn build_without_classic(&mut self) {
+    let sinks = TestInbox::<SnkMsg>::new();
+    let acks = TestInbox::<String>::new();
+    let failed = |_| SnkMsg::Failed;
+    let built = catch_unwind(AssertUnwindSafe(|| match self.endpoint {
+      | Endpoint::DirectWithoutClassic => {
+        drop(ActorSink::actor_ref(sinks.actor_ref().clone(), SnkMsg::Complete, failed));
+      },
+      | Endpoint::AckSinkWithoutClassic => drop(ActorSink::actor_ref_with_backpressure::<(), SnkMsg, String>(
+        sinks.actor_ref().clone(),
+        SnkMsg::Elem,
+        SnkMsg::Init,
+        Some("ACK".into()),
+        SnkMsg::Complete,
+        failed,
+      )),
+      | Endpoint::AckSourceWithoutClassic => drop(ActorSource::actor_ref_with_backpressure::<SrcMsg, String>(
+        acks.actor_ref().clone(),
+        "ACK".into(),
+        |_| None,
+        |_| None,
+      )),
+      | other => panic!("{other:?} has a classic target"),
+    }));
+    self.phase = built.map_or_else(
+      |payload| {
+        let refusal = StreamError::from_panic_payload(payload).to_string();
+        assert!(refusal.starts_with("Only adapted classic ActorRefs permissible"), "{refusal}");
         Phase::Rejected
       },
-    };
-    let bridge = resolve_bridge(&self.kit, &self.sup);
-    let (elements, terminals): (Vec<_>, Vec<_>) =
-      inbox.receive_all().into_iter().partition(|msg| matches!(msg, SnkMsg::Plain));
-    self.unwatchable = Some(UnwatchableSink { delivered: elements.len(), terminals: terminals.len(), bridge });
+      |()| Phase::Running,
+    );
+    self.refused = sinks.receive_all().len() + acks.receive_all().len();
   }
 
   fn next_snk(&mut self) -> SnkMsg {
@@ -431,8 +502,8 @@ impl Harness {
       target_alive: true,
       credits: 0,
       source_actor_alive: self.src.as_ref().is_some_and(|r| !r.1.to_classic().expect("source").is_terminated()),
-      source_bridge_alive: self.src.as_ref().and_then(|r| r.4.as_ref()).is_some_and(|b| !b.is_terminated()),
-      sink_bridge_alive: false,
+      intermediaries: self.before.as_ref().map_or(0, |before| self.system_actors().difference(before).count()),
+      sender: Sender::Unheard,
       progress: Some(progress),
     };
     if let Some(rt) = &self.snk {
@@ -441,23 +512,19 @@ impl Harness {
       s.delivered = o.delivered;
       s.credits = o.acknowledgements;
       s.pending = self.offered.saturating_sub(o.delivered);
-      s.sink_bridge_alive = rt.bridge.as_ref().is_some_and(|b| !b.is_terminated());
+      s.sender = o.sender;
       s.target_alive = !rt.target.to_classic().expect("target").is_terminated();
       // A dead recipient cannot acknowledge delivery. Observe the failure adapter instead.
       s.terminal_count = if s.target_alive { o.terminals } else { rt.failures.load(Ordering::Acquire) };
     }
-    if let Some(sink) = &self.unwatchable {
-      s.delivered = sink.delivered;
-      s.terminal_count = sink.terminals;
-      s.sink_bridge_alive = sink.bridge.as_ref().is_some_and(|b| !b.is_terminated());
-    }
+    s.delivered += self.refused;
     s
   }
 
   fn drive(&mut self, action: &str) {
     match action {
       | "Create" => self.src_create(),
-      | "MaterializeSink" => self.materialize_unwatchable_sink(),
+      | "Refuse" => self.build_without_classic(),
       | "InitSink" => {
         self.mount_sink(true);
         let SnkMsg::Init(ack) = self.next_snk() else { panic!("Init") };
@@ -513,10 +580,6 @@ impl Harness {
       | None => {},
     }
     assert!(events.is_empty(), "duplicate output");
-    drop(events);
-    if rt.0.is_completed() {
-      await_bridge_stopped(&self.sup, &mut rt.0, rt.4.as_ref());
-    }
   }
 
   fn src_create(&mut self) {
@@ -546,11 +609,11 @@ impl Harness {
       );
       (s, Some(p))
     };
+    self.before = Some(self.system_actors());
     let events = EvQueue::default();
     let sink = Sink::from_graph(GraphFragment::from_stage(Down(events.clone())));
     let (interp, actor, NotUsed) = run_graph(&self.sup, &source, &sink);
-    let bridge = resolve_bridge(&self.kit, &self.sup);
-    self.src = Some((interp, actor, events, ack, bridge));
+    self.src = Some((interp, actor, events, ack));
     self.phase = Phase::Running;
   }
 
@@ -591,7 +654,6 @@ impl Harness {
           pump(&self.sup, &mut rt.interp);
           rt.up_log.lock().expect("log").iter().any(|e| matches!(e, InterpreterTestEvent::Cancel { .. })).then_some(())
         });
-        await_bridge_stopped(&self.sup, &mut rt.interp, rt.bridge.as_ref());
         self.phase = Phase::Cancelled;
       },
       | _ => self.end_sink(action),
@@ -639,8 +701,6 @@ impl Harness {
   }
 
   fn receive_terminal(&mut self) {
-    let rt = self.snk.as_mut().expect("sink");
-    await_bridge_stopped(&self.sup, &mut rt.interp, rt.bridge.as_ref());
     self.phase = match self.next_snk() {
       | SnkMsg::Complete => Phase::Completed,
       | SnkMsg::Failed => Phase::Failed,
@@ -697,10 +757,10 @@ impl State<Replay> for Snapshot {
   }
 }
 
-fn replay(run: &str) -> Result<usize, String> {
+fn replay(mode: ReplayMode, run: &str) -> Result<usize, String> {
   let progress = Rc::new(RefCell::new(Progress::default()));
   let driver = Replay { harness: None, progress: progress.clone() };
-  let result = match ReplayMode::from_env().expect("replay mode") {
+  let result = match mode {
     | ReplayMode::Cache => ItfRunner::replay_entry(
       Path::new(env!("CARGO_MANIFEST_DIR")),
       &format!("stream_typed_actor_source_sink_contract/{run}"),
@@ -728,9 +788,7 @@ fn replay(run: &str) -> Result<usize, String> {
   }
 }
 
-#[test]
-#[ignore = "run with the Quint replay suite"]
-fn stream_typed_actor_source_sink_replays_all_positive_traces() {
+fn replays_all_positive_traces(mode: ReplayMode) {
   let runs = [
     ("actorSourceDrainAndAckTest", 7),
     ("actorSourceBackpressureSendBeforeAckFailsTest", 4),
@@ -743,22 +801,22 @@ fn stream_typed_actor_source_sink_replays_all_positive_traces() {
     ("actorSinkBufferedElementDefersCompletionTest", 6),
     ("actorSinkBackpressureProtocolTest", 7),
     ("actorSinkTargetTerminationTest", 3),
-    ("actorSinkFailStopsBridgeTest", 3),
+    ("actorSinkFailTest", 3),
     ("actorSinkDirectTargetTerminationTest", 2),
     ("actorSinkAbruptTest", 3),
-    ("actorSinkRejectsTargetWithoutClassicTest", 2),
+    ("actorSinkRefusesTargetWithoutClassicTest", 2),
+    ("actorAckSinkRefusesTargetWithoutClassicTest", 2),
+    ("actorAckSourceRefusesTargetWithoutClassicTest", 2),
   ];
   for (run, states) in runs {
-    assert_eq!(replay(run), Ok(states), "{run}");
+    assert_eq!(replay(mode, run), Ok(states), "{run}");
   }
 }
 
-#[test]
-#[ignore = "run with the Quint replay suite"]
-fn stream_typed_actor_source_sink_rejects_each_mutant() {
+fn rejects_each_mutant(mode: ReplayMode) {
   let mutants = [
     ("bugSourceLeakActorAfterCancelTest", "step 3 Cancel.sourceActorAlive: expected true, got false"),
-    ("bugSourceLeakBridgeAfterCancelTest", "step 2 Cancel.sourceBridgeAlive: expected true, got false"),
+    ("bugSourceAddsIntermediaryTest", "step 1 Create.intermediaries: expected 1, got 0"),
     ("bugSinkSendBeforeInitOrAckTest", "step 1 InitSink.delivered: expected 1, got 0"),
     ("bugSinkDoubleTerminalMessageTest", "step 1 Complete.terminalCount: expected 2, got 1"),
     (
@@ -766,15 +824,49 @@ fn stream_typed_actor_source_sink_rejects_each_mutant() {
       r#"step 1 TargetStops.phase: expected {"tag":"Running"}, got {"tag":"Cancelled"}"#,
     ),
     ("bugReentrantDoubleSendTest", "step 3 Reentrant.delivered: expected 2, got 1"),
-    ("bugSinkLeakBridgeAfterCompleteTest", "step 2 Complete.sinkBridgeAlive: expected true, got false"),
+    ("bugSinkAddsIntermediaryTest", "step 1 InitSink.intermediaries: expected 1, got 0"),
     ("bugSinkMissingAbruptTest", "step 1 Shutdown.terminalCount: expected 0, got 1"),
-    ("bugSinkUnexpectedBridgeTest", "step 1 Send.sinkBridgeAlive: expected true, got false"),
+    ("bugSinkHidesStageTest", r#"step 1 InitSink.sender: expected {"tag":"Nobody"}, got {"tag":"StageActor"}"#),
     (
-      "bugSinkAcceptTargetWithoutClassicTest",
-      r#"step 1 MaterializeSink.phase: expected {"tag":"Running"}, got {"tag":"Rejected"}"#,
+      "bugSinkAcceptsTargetWithoutClassicTest",
+      r#"step 1 Refuse.phase: expected {"tag":"Running"}, got {"tag":"Rejected"}"#,
+    ),
+    (
+      "bugAckSinkAcceptsTargetWithoutClassicTest",
+      r#"step 1 Refuse.phase: expected {"tag":"Running"}, got {"tag":"Rejected"}"#,
+    ),
+    (
+      "bugAckSourceAcceptsTargetWithoutClassicTest",
+      r#"step 1 Refuse.phase: expected {"tag":"Running"}, got {"tag":"Rejected"}"#,
     ),
   ];
   for (run, divergence) in mutants {
-    assert_eq!(replay(run), Err(divergence.to_owned()), "{run}");
+    assert_eq!(replay(mode, run), Err(divergence.to_owned()), "{run}");
   }
+}
+
+fn mode() -> ReplayMode {
+  ReplayMode::from_env().expect("replay mode")
+}
+
+#[test]
+#[ignore = "run with the Quint replay suite"]
+fn stream_typed_actor_source_sink_replays_all_positive_traces() {
+  replays_all_positive_traces(mode());
+}
+
+#[test]
+#[ignore = "run with the Quint replay suite"]
+fn stream_typed_actor_source_sink_rejects_each_mutant() {
+  rejects_each_mutant(mode());
+}
+
+#[test]
+fn stream_typed_actor_source_sink_replays_the_cached_traces() {
+  replays_all_positive_traces(ReplayMode::Cache);
+}
+
+#[test]
+fn stream_typed_actor_source_sink_rejects_the_cached_mutants() {
+  rejects_each_mutant(ReplayMode::Cache);
 }

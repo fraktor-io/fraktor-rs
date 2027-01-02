@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Port of `ActorSourceSinkSpec.scala` (6 cases, Pekko v2.0.0, #258), plus delivery actor lifecycle
-//! and `Message`-typed protocol cases (#382).
+//! Port of `ActorSourceSinkSpec.scala` (6 cases, Pekko v2.0.0, #258), plus the direct conversion of a
+//! typed reference to its classic one (`ActorRefAdapter.scala:60-68`, #4224) and `Message`-typed
+//! protocol cases (#382).
 
 extern crate fraktor_actor;
 
@@ -25,7 +26,14 @@ mod dsl_graph {
   pub(super) use connect::connect;
 }
 
+mod actor_dsl {
+  mod system_actors;
+
+  pub(super) use system_actors::system_actors;
+}
+
 use std::{
+  panic::{catch_unwind, AssertUnwindSafe},
   sync::{Arc, Mutex},
   thread,
   time::{Duration, Instant},
@@ -40,7 +48,6 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, ClassicActorSystemProvider, Props,
   },
   message::Message,
-  timing::timeout::Timeout,
 };
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef, adapter::classic::ClassicActorRefOps, behavior::Behaviors,
@@ -53,7 +60,7 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::GraphFragment,
   interpreter::GraphInterpreter,
   operators::OverflowStrategy,
-  shape::{InletId, OutletId},
+  shape::OutletId,
   stage_actor::StreamSupervisor,
   traversal::NotUsed,
 };
@@ -63,6 +70,7 @@ use fraktor_stream_typed_kernel::{actor_sink::ActorSink, actor_source::ActorSour
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, behavior_test_kit::TestInbox};
 
+use actor_dsl::system_actors;
 use dsl_graph::connect;
 
 const LIMIT: usize = 100_000;
@@ -198,22 +206,26 @@ fn verify_message_typed_sink(name: &str, end: impl FnOnce(&mut GraphInterpreter)
     assert_eq!(texts(&await_received(sup, &mut i, &rec, 2)), vec!["Zug zug!".to_owned(), terminal.to_owned()]);
   });
 }
-fn resolve_delivery_actor(kit: &ActorTestKit, sup: &StreamSupervisor, t: Duration) -> Option<ClassicActorRef> {
-  let selection = kit.system().classic_system().actor_selection_from_string("/system/StreamTypedDelivery-*");
-  let resolved = selection.resolve_one(Timeout::new(t));
-  sup.system().run_until_idle();
-  resolved.try_await_result(t).ok()
-}
-fn live_delivery_actor(kit: &ActorTestKit, sup: &StreamSupervisor) -> ClassicActorRef {
-  resolve_delivery_actor(kit, sup, dilated(Duration::from_secs(3))).expect("delivery actor alive while the stream runs")
-}
-fn await_stopped(sup: &StreamSupervisor, i: &mut GraphInterpreter, actor: &ClassicActorRef) {
+/// Runs `i` until `done`.
+fn pump_until(sup: &StreamSupervisor, i: &mut GraphInterpreter, done: impl Fn(&GraphInterpreter) -> bool) {
   let deadline = Instant::now() + dilated(Duration::from_secs(3));
-  while !actor.is_terminated() {
+  loop {
     pump(sup, i);
-    assert!(Instant::now() < deadline, "delivery actor outlived the stream");
+    if done(i) {
+      return;
+    }
+    assert!(Instant::now() < deadline, "timed out");
     thread::sleep(dilated(Duration::from_millis(2)));
   }
+}
+/// Runs `start` and checks that the system guardian has the same children as before.
+fn adds_no_system_actor<R>(kit: &ActorTestKit, start: impl FnOnce() -> R) -> R {
+  let system = kit.system().classic_system();
+  let before = system_actors(system);
+  assert!(!before.is_empty(), "the supervisor is a system actor");
+  let started = start();
+  assert_eq!(system_actors(system), before, "the stream starts an actor of its own");
+  started
 }
 fn verify_direct_sink(name: &str, end: impl FnOnce(&mut GraphInterpreter), terminal: &str) {
   with_kit(name, |kit, sup| {
@@ -225,11 +237,7 @@ fn verify_direct_sink(name: &str, end: impl FnOnce(&mut GraphInterpreter), termi
         format!("FAILED: {e}")
       }
     });
-    let mut i = start_sink(sup, &sink);
-    assert!(
-      resolve_delivery_actor(kit, sup, dilated(Duration::from_millis(100))).is_none(),
-      "unexpected delivery actor"
-    );
+    let mut i = adds_no_system_actor(kit, || start_sink(sup, &sink));
     end(&mut i);
     pump(sup, &mut i);
     assert_eq!(probe.receive_message(), terminal);
@@ -283,22 +291,6 @@ fn verify_stopped_target(before_start: bool) {
     let errors = failures.lock().expect("errors");
     assert_eq!(errors.len(), 1);
     assert!(errors[0].downcast_ref::<AbruptStageTerminationError>().is_some());
-  });
-}
-fn verify_source_delivery_stops(name: &str, end: impl FnOnce(&ActorRef<String>, &mut GraphInterpreter)) {
-  with_kit(name, |kit, sup| {
-    let ack_probe = kit.create_test_probe::<String>();
-    let src = ActorSource::actor_ref_with_backpressure::<String, String>(
-      ack_probe.actor_ref().clone(),
-      "ack".into(),
-      |m| (m == "complete").then_some(CompletionStrategy::Draining),
-      |m| (m == "fail").then(|| StreamError::from_message("boom")),
-    );
-    let (mut i, actor, _seq) = run_graph(sup, &src, &collector());
-    let delivery = live_delivery_actor(kit, sup);
-    end(&actor, &mut i);
-    await_stopped(sup, &mut i, &delivery);
-    assert!(i.stage(0).is_finalized());
   });
 }
 fn verify_protocol(name: &str, ack: Option<String>) {
@@ -402,69 +394,200 @@ fn actor_sink_delivers_directly_without_delivery_actor() {
   verify_stopped_target(true);
   verify_stopped_target(false);
 }
-// `ActorRefAdapter.scala:60-68` — `toClassic` refuses a reference that no classic actor is behind.
+/// What a classic recipient of a stage has got, and from whom.
+type Received = Arc<Mutex<Vec<(AckProto, ClassicActorRef)>>>;
+
+/// A classic recipient that acknowledges to the sender of each message, as a classic actor does.
+struct ClassicRecipient(Received);
+
+impl Actor for ClassicRecipient {
+  fn receive(&mut self, ctx: &mut ActorContext<'_>, msg: Message) -> Result<(), ActorError> {
+    let message = msg.downcast_ref::<AckProto>().cloned().expect("a message of the protocol");
+    let sender = ctx.sender();
+    self.0.lock().expect("received").push((message, sender.clone()));
+    sender.tell(String::from("ACK"), ctx.self_ref());
+    Ok(())
+  }
+}
+fn classic_recipient(sup: &StreamSupervisor) -> (ClassicActorRef, Received) {
+  let received = Received::default();
+  let shared = Arc::clone(&received);
+  let props = Props::new(move || ClassicRecipient(Arc::clone(&shared)));
+  (sup.system().system_actor_of(props, "ClassicRecipient").expect("recipient"), received)
+}
+/// A backpressured sink to `target` whose acknowledgement is `ack`.
+fn ack_sink(target: ActorRef<AckProto>, ack: Option<String>) -> Sink<String, NotUsed> {
+  ActorSink::actor_ref_with_backpressure(target, AckProto::Msg, AckProto::Init, ack, AckProto::Complete, |_| {
+    AckProto::Failed
+  })
+}
+fn ack_source(ack_to: ActorRef<String>) -> Source<String, ActorRef<String>> {
+  ActorSource::actor_ref_with_backpressure(
+    ack_to,
+    "ack".into(),
+    |m: &String| (m == "complete").then_some(CompletionStrategy::Draining),
+    |_| None,
+  )
+}
+// `ActorRefBackpressureSinkStage.scala:43,70-85` — `self` is the implicit sender of every message.
 #[test]
-fn actor_sink_refuses_a_target_without_a_classic_reference() {
-  with_kit("SinkWithoutClassicTarget", |_, sup| {
-    let inbox = TestInbox::<String>::new();
-    let sink = ActorSink::actor_ref(inbox.actor_ref().clone(), "DONE".into(), |e| format!("FAILED: {e}"));
-    let Err(error) = connect(sup, &upstream(), &sink) else {
-      panic!("a target without a classic reference must fail the materialization");
+fn a_classic_recipient_answers_the_stage_of_a_backpressured_sink() {
+  with_kit("SinkSender", |_, sup| {
+    let (recipient, received) = classic_recipient(sup);
+    let mut i = start_sink(sup, &ack_sink(recipient.to_typed(), Some("ACK".into())));
+    let got = |n: usize| {
+      let received = Arc::clone(&received);
+      move |_: &GraphInterpreter| received.lock().expect("received").len() == n
     };
-    assert_eq!(error.to_string(), "ActorSink requires a target with a classic actor address");
-    assert!(!inbox.has_messages());
-  });
-}
-#[test]
-fn actor_sink_with_backpressure_delivery_actor_stops_on_completion() {
-  with_kit("DeliveryStopsBackpressureSink", |kit, sup| {
-    let probe = kit.create_test_probe::<AckProto>();
-    let pilot = acking_pilot(kit, probe.actor_ref().clone());
-    let sink =
-      ActorSink::actor_ref_with_backpressure(pilot, AckProto::Msg, AckProto::Init, None, AckProto::Complete, |_| {
-        AckProto::Failed
-      });
-    let mut i = start_sink(sup, &sink);
-    let t = Duration::from_secs(3);
-    assert!(matches!(probe.receive_message_within(t), AckProto::Init(_)));
-    let delivery = live_delivery_actor(kit, sup);
+    pump_until(sup, &mut i, got(1));
+    i.with_stage_context(0, |cx| cx.push(OutletId::new(0), "one".to_owned()).expect("push"));
+    pump_until(sup, &mut i, got(2));
     i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
-    await_stopped(sup, &mut i, &delivery);
-    assert_eq!(probe.receive_message_within(t), AckProto::Complete);
-  });
-}
-#[test]
-fn actor_source_with_backpressure_delivery_actor_stops_on_completion() {
-  verify_source_delivery_stops("DeliveryStopsSourceComplete", |a, _| a.tell("complete".into()));
-}
-#[test]
-fn actor_source_with_backpressure_delivery_actor_stops_on_failure() {
-  verify_source_delivery_stops("DeliveryStopsSourceFail", |a, _| a.tell("fail".into()));
-}
-#[test]
-fn actor_source_with_backpressure_delivery_actor_stops_on_cancellation() {
-  verify_source_delivery_stops("DeliveryStopsSourceCancel", |_, i| {
-    i.with_stage_context(1, |cx| cx.cancel(InletId::new(0), None));
-  });
-}
-#[test]
-fn actor_source_with_backpressure_delivery_actor_stops_on_failed_materialization() {
-  with_kit("DeliveryStopsSourceMatFail", |kit, sup| {
-    let ack_probe = kit.create_test_probe::<String>();
-    sup.system().stop(sup.actor_ref());
-    sup.system().run_until_idle();
-    let src = ActorSource::actor_ref_with_backpressure::<String, String>(
-      ack_probe.actor_ref().clone(),
-      "ack".into(),
-      |_| None,
-      |_| None,
+    pump_until(sup, &mut i, got(3));
+    let received = received.lock().expect("received");
+    let (AckProto::Init(stage), _) = &received[0] else { panic!("the init message comes first: {received:?}") };
+    let messages: Vec<AckProto> = received.iter().map(|(message, _)| message.clone()).collect();
+    assert_eq!(
+      messages,
+      [AckProto::Init(stage.clone()), AckProto::Msg(stage.clone(), "one".into()), AckProto::Complete]
     );
-    assert!(connect(sup, &src, &collector()).is_err());
-    let deadline = Instant::now() + dilated(Duration::from_secs(3));
-    while resolve_delivery_actor(kit, sup, dilated(Duration::from_millis(200))).is_some() {
-      assert!(Instant::now() < deadline, "delivery actor outlived the failed materialization");
+    let stage = stage.classic_ref().expect("the stage has a classic actor");
+    assert!(received.iter().all(|(_, sender)| *sender == stage), "another actor sent a message: {received:?}");
+  });
+}
+// `ActorSink.scala:74`, `ActorSource.scala:103` — the stage gets `ref.toClassic` itself.
+#[test]
+fn backpressured_stages_start_no_actor_between_them_and_the_target() {
+  with_kit("NoBridge", |kit, sup| {
+    let protocol = kit.create_test_probe::<AckProto>();
+    let pilot = acking_pilot(kit, protocol.actor_ref().clone());
+    let sink = ack_sink(pilot, Some("ACK".into()));
+    let _sink = adds_no_system_actor(kit, || start_sink(sup, &sink));
+    let acks = kit.create_test_probe::<String>();
+    let source = ack_source(acks.actor_ref().clone());
+    let _source = adds_no_system_actor(kit, || run_graph(sup, &source, &collector()));
+  });
+}
+// `ActorRefBackpressureSinkStage.scala:55,72` — the stage watches the target and completes when it stops.
+#[test]
+fn a_stopped_target_ends_a_backpressured_sink() {
+  for before_start in [true, false] {
+    with_kit("AckSinkTargetStops", |kit, sup| {
+      let target = kit.spawn(Behaviors::receive_message(|_: AckProto| Behaviors::same()));
+      let sink = ack_sink(target.clone(), Some("ACK".into()));
+      if before_start {
+        kit.stop(&target);
+      }
+      let mut i = adds_no_system_actor(kit, || start_sink(sup, &sink));
+      if !before_start {
+        assert!(!i.is_completed(), "the target still lives");
+        kit.stop(&target);
+      }
+      pump_until(sup, &mut i, GraphInterpreter::is_completed);
+    });
+  }
+}
+// A typed envelope is read once, so each send has one of its own.
+#[test]
+fn a_typed_target_reads_every_acknowledgement_and_the_end_of_every_run() {
+  with_kit("FreshEnvelopes", |kit, sup| {
+    let output = kit.create_test_probe::<String>();
+    let forward = output.actor_ref().clone();
+    let typed = kit.spawn(Behaviors::receive_message(move |text: String| {
+      forward.tell(text);
+      Behaviors::same()
+    }));
+    let out = run_source(sup, &ack_source(typed), |input, i| {
+      for element in ["one", "two", "three"] {
+        input.tell(element.into());
+        pump(sup, i);
+        assert_eq!(output.receive_message(), "ack", "the acknowledgement of {element}");
+      }
+      input.tell("complete".into());
+    });
+    assert_eq!(out.expect("complete"), ["one", "two", "three"]);
+
+    let protocol = kit.create_test_probe::<AckProto>();
+    let sink = ack_sink(acking_pilot(kit, protocol.actor_ref().clone()), Some("ACK".into()));
+    for run in 1..=2 {
+      let mut i = start_sink(sup, &sink);
+      assert!(matches!(protocol.receive_message(), AckProto::Init(_)), "run {run}");
+      i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
+      pump(sup, &mut i);
+      assert_eq!(protocol.receive_message(), AckProto::Complete, "run {run}");
     }
   });
+}
+/// An acknowledgement that a narrowed reference turns into the message of its actor.
+#[derive(Clone)]
+struct Number(u32);
+impl From<Number> for String {
+  fn from(Number(number): Number) -> Self {
+    format!("number {number}")
+  }
+}
+#[test]
+fn a_narrowed_target_gets_converted_acknowledgements() {
+  with_kit("NarrowedAcks", |kit, sup| {
+    let probe = kit.create_test_probe::<String>();
+    let target = kit.spawn(Behaviors::receive_message({
+      let forward = probe.actor_ref().clone();
+      move |text: String| {
+        forward.tell(text);
+        Behaviors::same()
+      }
+    }));
+    let source = ActorSource::actor_ref_with_backpressure::<String, Number>(
+      target.narrow(),
+      Number(7),
+      |m| (m == "complete").then_some(CompletionStrategy::Draining),
+      |_| None,
+    );
+    let out = run_source(sup, &source, |input, i| {
+      input.tell("one".into());
+      pump(sup, i);
+      assert_eq!(probe.receive_message(), "number 7");
+      input.tell("complete".into());
+    });
+    assert_eq!(out.expect("complete"), ["one"]);
+  });
+}
+#[test]
+fn the_ignoring_reference_takes_every_message_of_a_stage() {
+  with_kit("IgnoringTarget", |_, sup| {
+    for sink in
+      [ack_sink(ActorRef::ignore(), None), ActorSink::actor_ref(ActorRef::ignore(), "DONE".into(), |_| "FAILED".into())]
+    {
+      let mut i = start_sink(sup, &sink);
+      i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
+      pump(sup, &mut i);
+      assert!(i.is_completed());
+    }
+    let out = run_source(sup, &ack_source(ActorRef::ignore()), |input, i| {
+      input.tell("one".into());
+      pump(sup, i);
+      input.tell("complete".into());
+    });
+    assert_eq!(out.expect("complete"), ["one"]);
+  });
+}
+// `ActorRefAdapter.scala:60-68` — `toClassic` refuses a reference that no classic actor is behind, as
+// the builder runs and before anything is materialized.
+#[test]
+fn a_target_without_a_classic_reference_is_refused_by_the_builder() {
+  let inbox = TestInbox::<String>::new();
+  let refuses = |what: &str, build: &dyn Fn()| {
+    let refusal = catch_unwind(AssertUnwindSafe(build)).expect_err(what);
+    let text = StreamError::from_panic_payload(refusal).to_string();
+    assert!(text.starts_with("Only adapted classic ActorRefs permissible (Actor["), "{what}: {text}");
+  };
+  refuses("a plain sink", &|| {
+    drop(ActorSink::actor_ref(inbox.actor_ref().clone(), "DONE".into(), |_| "FAILED".into()))
+  });
+  refuses("an acknowledged source", &|| drop(ack_source(inbox.actor_ref().clone())));
+  let protocol = TestInbox::<AckProto>::new();
+  refuses("a backpressured sink", &|| drop(ack_sink(protocol.actor_ref().clone(), None)));
+  assert!(!inbox.has_messages() && !protocol.has_messages());
 }
 #[test]
 fn actor_sink_delivers_message_typed_protocol_elements_and_completion() {
@@ -508,8 +631,7 @@ fn actor_sink_delivers_directly_under_bounded_default_mailbox() {
   with_kit_setup("DeliveryBoundedDefaultMailbox", bounded_default_mailbox(), |kit, sup| {
     let probe = kit.create_test_probe::<String>();
     let sink = ActorSink::actor_ref(probe.actor_ref().clone(), "DONE".into(), |e| format!("FAILED: {e}"));
-    let mut i = start_sink(sup, &sink);
-    assert!(resolve_delivery_actor(kit, sup, dilated(Duration::from_millis(100))).is_none());
+    let mut i = adds_no_system_actor(kit, || start_sink(sup, &sink));
     i.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
     i.execute(LIMIT);
     pump(sup, &mut i);

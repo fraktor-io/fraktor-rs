@@ -1,6 +1,26 @@
 {
   "schema_version": 1,
   "entries": {
+    "stream_typed_actor_source_sink_contract/actorAckSinkRefusesTargetWithoutClassicTest": {
+      "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
+      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/actorAckSinkRefusesTargetWithoutClassicTest.itf.json",
+      "kind": "test",
+      "test": "actorAckSinkRefusesTargetWithoutClassicTest",
+      "seed": "0x2790",
+      "max_samples": 1,
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "391a4171c16cc272aa9da0dbe83eeb73af5e11430accf29192599ff9406100d0"
+    },
+    "stream_typed_actor_source_sink_contract/actorAckSourceRefusesTargetWithoutClassicTest": {
+      "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
+      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/actorAckSourceRefusesTargetWithoutClassicTest.itf.json",
+      "kind": "test",
+      "test": "actorAckSourceRefusesTargetWithoutClassicTest",
+      "seed": "0x2790",
+      "max_samples": 1,
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "2f4bf80dd4aedd70b1339f4162337ee8681859a5e394899f18c0cdad85b1f6b3"
+    },
     "stream_typed_actor_source_sink_contract/actorSinkAbruptTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
       "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/actorSinkAbruptTest.itf.json",
@@ -8,8 +28,8 @@
       "test": "actorSinkAbruptTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "fed7f062e9cf2942d313c765a30891e8a4ed04a58201e6fd20d03624176cb141"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "53d1ff2476cee4332a9abae11227f283c5a8145ce8425b2057d1b27aa7a2ce31"
     },
     "stream_typed_actor_source_sink_contract/actorSinkBackpressureProtocolTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -18,8 +38,8 @@
       "test": "actorSinkBackpressureProtocolTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "e09e7dc81a0546c3095108125311cdb5ab3fa5dded1c0db266bcc3e3d785793b"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "8e8a0ea13aa09efe3751859f44c460be9d81720b351a394e834727ad753c18bb"
     },
     "stream_typed_actor_source_sink_contract/actorSinkBufferedElementDefersCompletionTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -28,8 +48,8 @@
       "test": "actorSinkBufferedElementDefersCompletionTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "24a00d9a42b64395d29beb7c911cd796d153e10222244c2adf70bd2379ea4c39"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "391de54d9cc9d008adfe919e0ddb768395196e89bb6e62207908a1b089c5205a"
     },
     "stream_typed_actor_source_sink_contract/actorSinkDirectTargetTerminationTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -38,18 +58,18 @@
       "test": "actorSinkDirectTargetTerminationTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "93704992037fb3618f91a2dea2d0a9fab517e2ce236d7a5295633a68c6af8b5d"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "6ad14a043970f3a1203136da716705ceffa6ddf034f3a8e83dc2ba755bdff603"
     },
-    "stream_typed_actor_source_sink_contract/actorSinkFailStopsBridgeTest": {
+    "stream_typed_actor_source_sink_contract/actorSinkFailTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
-      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/actorSinkFailStopsBridgeTest.itf.json",
+      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/actorSinkFailTest.itf.json",
       "kind": "test",
-      "test": "actorSinkFailStopsBridgeTest",
+      "test": "actorSinkFailTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "7eba38e7c93f021de1b16177ea32935cb8e9b70c3aa5f0d259da3910337d758d"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "d28230fffb93a740bc72bfeb9279f6c127d2bbee68e7b26372d39e815045062b"
     },
     "stream_typed_actor_source_sink_contract/actorSinkNoBackpressureAcceptsDirectlyTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -58,18 +78,18 @@
       "test": "actorSinkNoBackpressureAcceptsDirectlyTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "d2929773e2b3af79a120c436aa3f118dcb27928a0dd291cdf5d68f2107259f44"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "f3f7d19a3078011f324bbab767366d58dbb1a37907870bb71bc9b4fd6223cc3d"
     },
-    "stream_typed_actor_source_sink_contract/actorSinkRejectsTargetWithoutClassicTest": {
+    "stream_typed_actor_source_sink_contract/actorSinkRefusesTargetWithoutClassicTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
-      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/actorSinkRejectsTargetWithoutClassicTest.itf.json",
+      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/actorSinkRefusesTargetWithoutClassicTest.itf.json",
       "kind": "test",
-      "test": "actorSinkRejectsTargetWithoutClassicTest",
+      "test": "actorSinkRefusesTargetWithoutClassicTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "11a965a7a67781a6a13171bd11236e5a6fc3cfca1e4abef29068c34d8dd354f2"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "322e9c68eb46ed2bb190e0131649b8938a1339c401479c099d45e48121460f28"
     },
     "stream_typed_actor_source_sink_contract/actorSinkTargetTerminationTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -78,8 +98,8 @@
       "test": "actorSinkTargetTerminationTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "c48648c8dfe0e1ea75c318b58fa780abcb87a98b69765cc85c8706aeb500c0b3"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "62a6c67ac0104dc82b82e4c7f2ee8e8a25353be97dcc02e472af32bcecfc9699"
     },
     "stream_typed_actor_source_sink_contract/actorSourceAckTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -88,8 +108,8 @@
       "test": "actorSourceAckTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "5e4b3fc8b9a463af3c2d451408d89f066229fe2948e4cb1f94f2f9aacb201954"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "ff22a57447c752b5538b8890f71122346df9a4a74a86a54dcddca0b77fe9da93"
     },
     "stream_typed_actor_source_sink_contract/actorSourceBackpressureSendBeforeAckFailsTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -98,8 +118,8 @@
       "test": "actorSourceBackpressureSendBeforeAckFailsTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "07c32afdf2513c507279935b723128d2b31c864d0c81d334f00f8c9db13c7b0b"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "a403eebb5371a5c4661a1c3b4ede31f3d1e29e44c81b12a06d192cd893d680b6"
     },
     "stream_typed_actor_source_sink_contract/actorSourceCancelTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -108,8 +128,8 @@
       "test": "actorSourceCancelTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "36e0a8549d0000ad20f8b8e77d338c610910c2c82139195468d47a0a837ca6a1"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "cd012c02123e51fe8923f30811997e589c7dcd77e9ac6f215715b7f9f635defd"
     },
     "stream_typed_actor_source_sink_contract/actorSourceDrainAndAckTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -118,8 +138,8 @@
       "test": "actorSourceDrainAndAckTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "da7b98b5f59b2dbcc0640230f052b111462db97a784f070119598c06785b1dd1"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "53bd1d45d8bd3ab882318399e278ecd70667c13e3541785fec1eb957f8f10b93"
     },
     "stream_typed_actor_source_sink_contract/actorSourceFailAndCancelDropTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -128,8 +148,8 @@
       "test": "actorSourceFailAndCancelDropTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "0357232284100011d61998d7b133780a0e8e36e85c582b033c33ec09179badaf"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "0b361caa80978dc46e6f599fd1def83be743149d7c3ff1b7dfd051bd553e15e1"
     },
     "stream_typed_actor_source_sink_contract/actorSourceImmediateCompletionAndRejectOverflowTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -138,8 +158,8 @@
       "test": "actorSourceImmediateCompletionAndRejectOverflowTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "f30f2f430fcfb646707db6cd2c8ed3095cb25d2a17de9d905f0fac028f483701"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "157e9d7e2cf9836a8a59a801bb3da3c976340fd3ba158c1dd8e68fef8079b7a4"
     },
     "stream_typed_actor_source_sink_contract/actorSourceRejectBackpressureOverflowTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -148,8 +168,28 @@
       "test": "actorSourceRejectBackpressureOverflowTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "8518614cff17f5dc6428c6b8d432e9ec2c59e6a2d45284ca29db9c7e42e5b46f"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "f5b81bc6f748cb98f51f10ee12899dbc3de5a3dd599dc4704ad8110762cdc67a"
+    },
+    "stream_typed_actor_source_sink_contract/bugAckSinkAcceptsTargetWithoutClassicTest": {
+      "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
+      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/bugAckSinkAcceptsTargetWithoutClassicTest.itf.json",
+      "kind": "test",
+      "test": "bugAckSinkAcceptsTargetWithoutClassicTest",
+      "seed": "0x2790",
+      "max_samples": 1,
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "6d51233ae98a406bf426cb22a9ede8227a842e7bdad633348097232d0d248ccf"
+    },
+    "stream_typed_actor_source_sink_contract/bugAckSourceAcceptsTargetWithoutClassicTest": {
+      "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
+      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/bugAckSourceAcceptsTargetWithoutClassicTest.itf.json",
+      "kind": "test",
+      "test": "bugAckSourceAcceptsTargetWithoutClassicTest",
+      "seed": "0x2790",
+      "max_samples": 1,
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "82eaf1edd123f2f8a943065bcea93fe45d6c5a6bd5dc8742ee942544c1beef48"
     },
     "stream_typed_actor_source_sink_contract/bugReentrantDoubleSendTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -158,18 +198,28 @@
       "test": "bugReentrantDoubleSendTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "4d040d14c97fcbffd7d9044c085589c58fa3a15f6885aea69e2a274cd52b97be"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "e5e353f11270f4d433945409fe55842bdedcb218cd2b85be6779f2415cd9aef3"
     },
-    "stream_typed_actor_source_sink_contract/bugSinkAcceptTargetWithoutClassicTest": {
+    "stream_typed_actor_source_sink_contract/bugSinkAcceptsTargetWithoutClassicTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
-      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/bugSinkAcceptTargetWithoutClassicTest.itf.json",
+      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/bugSinkAcceptsTargetWithoutClassicTest.itf.json",
       "kind": "test",
-      "test": "bugSinkAcceptTargetWithoutClassicTest",
+      "test": "bugSinkAcceptsTargetWithoutClassicTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "ed3f18a1a48ef5fb04a2e106ae66feb3e6223400af08681db2078f5a19d54457"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "0058ac561e07e4923093017fc70e4103382e35d2cb40502671faa80dfbc47e95"
+    },
+    "stream_typed_actor_source_sink_contract/bugSinkAddsIntermediaryTest": {
+      "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
+      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/bugSinkAddsIntermediaryTest.itf.json",
+      "kind": "test",
+      "test": "bugSinkAddsIntermediaryTest",
+      "seed": "0x2790",
+      "max_samples": 1,
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "2673f3fe9c74f02c4d28322a709f2ece2b86c1a4541c5a3dc32963c2c03ff6e2"
     },
     "stream_typed_actor_source_sink_contract/bugSinkDoubleTerminalMessageTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -178,8 +228,18 @@
       "test": "bugSinkDoubleTerminalMessageTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "c013dabf3d4811d1a5e42c36762030f181f49748983093cfb5c5fd74040b61f0"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "e2a4e272a2016910e2679a0351a307265b83157d0ea79ded13d3c49d08c29f49"
+    },
+    "stream_typed_actor_source_sink_contract/bugSinkHidesStageTest": {
+      "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
+      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/bugSinkHidesStageTest.itf.json",
+      "kind": "test",
+      "test": "bugSinkHidesStageTest",
+      "seed": "0x2790",
+      "max_samples": 1,
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "fd4b6342e1c31db38a95b4ddce5c2e7eef43d81b06e729be92c35d41cd652f8a"
     },
     "stream_typed_actor_source_sink_contract/bugSinkIgnoreTargetTerminationTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -188,18 +248,8 @@
       "test": "bugSinkIgnoreTargetTerminationTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "045f1d94ac6d6852548048989e04e75fcfb6bf6968e3f44551037bcb7c28849e"
-    },
-    "stream_typed_actor_source_sink_contract/bugSinkLeakBridgeAfterCompleteTest": {
-      "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
-      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/bugSinkLeakBridgeAfterCompleteTest.itf.json",
-      "kind": "test",
-      "test": "bugSinkLeakBridgeAfterCompleteTest",
-      "seed": "0x2790",
-      "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "f3151b6fe09f0081448680078cfaa7d1cb8581e4bfd2f8ecd55f9a49d2246bef"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "fe95f9eaf769dfd7092a09f6d7bedff8a67b3c36116d80019c68d54f9eede5db"
     },
     "stream_typed_actor_source_sink_contract/bugSinkMissingAbruptTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -208,8 +258,8 @@
       "test": "bugSinkMissingAbruptTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "24c1d9734c391fa0bc29d1356c7482cbc08a7a38193511119872e77dfdd6ff64"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "cb5ed5790b1c1abdc59fe73e7776faef6ef797f8c92cb040ceead3ff3526b56b"
     },
     "stream_typed_actor_source_sink_contract/bugSinkSendBeforeInitOrAckTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -218,18 +268,18 @@
       "test": "bugSinkSendBeforeInitOrAckTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "08abe3347d429c58455cab08b7ea2347ab3fde140915bf296ae2f0c3f37f56ce"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "f3965c970c8a8c3fdc7049d0340957abdca941c8691e23e8452254a486fb16de"
     },
-    "stream_typed_actor_source_sink_contract/bugSinkUnexpectedBridgeTest": {
+    "stream_typed_actor_source_sink_contract/bugSourceAddsIntermediaryTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
-      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/bugSinkUnexpectedBridgeTest.itf.json",
+      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/bugSourceAddsIntermediaryTest.itf.json",
       "kind": "test",
-      "test": "bugSinkUnexpectedBridgeTest",
+      "test": "bugSourceAddsIntermediaryTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "d4015e10093607495b5e7b9e025911fb4b8e3730ec2abc874e5b87359a795481"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "e126f8718e90439cf82ddf22691d5f0305fdd0e04b917a5d6277f94cdb2ac057"
     },
     "stream_typed_actor_source_sink_contract/bugSourceLeakActorAfterCancelTest": {
       "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
@@ -238,18 +288,8 @@
       "test": "bugSourceLeakActorAfterCancelTest",
       "seed": "0x2790",
       "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "f05411b20eabdacf040f667186b47a4918e555309479ca1ff9b0bf37194bfb85"
-    },
-    "stream_typed_actor_source_sink_contract/bugSourceLeakBridgeAfterCancelTest": {
-      "spec": "crates/stream-typed/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt",
-      "trace": "itf-cache/traces/stream_typed_actor_source_sink_contract/bugSourceLeakBridgeAfterCancelTest.itf.json",
-      "kind": "test",
-      "test": "bugSourceLeakBridgeAfterCancelTest",
-      "seed": "0x2790",
-      "max_samples": 1,
-      "qnt_closure_hash": "609e9947e4fa6b0f35fed10d7259dc3ee23e1a6513ccf1a8383a86cd4b2238b4",
-      "itf_json_hash": "142a9b24ed22b8453d6d5243b2bbbbfb613dfdcee2bb1044ff9f137b1d309e48"
+      "qnt_closure_hash": "a50b4b1586f0e8cfc9ef7a0456b0d288b058eda89619c07658de4fc013cd5589",
+      "itf_json_hash": "c54fa726d8cc95972e110fe160ae7d99fc81cabfbba6d905a6f164da837445fd"
     }
   }
 }
