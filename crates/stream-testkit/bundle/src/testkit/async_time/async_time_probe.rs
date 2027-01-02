@@ -18,7 +18,7 @@
 
 use std::{
   collections::VecDeque,
-  fmt, mem,
+  fmt, iter,
   sync::{Arc, Mutex, MutexGuard},
   time::Duration,
 };
@@ -31,10 +31,11 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::GraphDsl,
   interpreter::GraphInterpreter,
   shape::{Inlet, InletId, Outlet, OutletId},
-  stage::{InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  stage::{InHandler, MaterializationEnv, StageContext, StageLogic},
 };
 
-use super::{AsyncTimeChain, AsyncTimeEnd, AsyncTimeSignal};
+use super::{AsyncTimeChain, AsyncTimeEnd, AsyncTimeSignal, AsyncTimeUpstream};
+use crate::testkit::PublisherEvent;
 
 const EVENT_LIMIT: usize = 100_000;
 // Where the probe's clock starts; `elapsed` counts from here.
@@ -44,111 +45,8 @@ const SINGLE_EXPECT_DEFAULT: Duration = Duration::from_secs(3);
 
 type Shared<T> = Arc<Mutex<T>>;
 
-/// What a source still has to send. The test may drop it as it fails.
-type Items<S> = DropOneByOne<VecDeque<Result<S, StreamError>>>;
-
 fn lock<T>(shared: &Shared<T>) -> MutexGuard<'_, T> {
   shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-enum UpstreamEnd {
-  Open,
-  Complete,
-  Fail(StreamError),
-}
-
-struct UpstreamState<S> {
-  // `Source(elements)`: answers each pull from the script.
-  script: Option<Items<S>>,
-  // `Source(elements) ++ TestPublisher.probe`: the script is followed by the manual probe.
-  then_manual: bool,
-  // `TestPublisher.probe` behind an input buffer: elements sent ahead of demand wait here.
-  buffer: DropOneByOne<VecDeque<S>>,
-  buffer_size: usize,
-  pulled: bool,
-  end: UpstreamEnd,
-  requests: u64,
-  cancelled: Option<Option<String>>,
-}
-
-enum UpstreamStep<S> {
-  Push(S, bool),
-  Fail(StreamError),
-  Complete,
-  Wait,
-}
-
-impl<S> UpstreamState<S> {
-  fn on_pull(&mut self) -> UpstreamStep<S> {
-    self.requests += 1;
-    if self.then_manual && self.script.as_ref().is_some_and(|items| items.is_empty()) {
-      self.script = None;
-    }
-    if let Some(script) = self.script.as_mut() {
-      return match script.pop_front() {
-        | Some(Ok(element)) => UpstreamStep::Push(element, script.is_empty() && !self.then_manual),
-        | Some(Err(error)) => UpstreamStep::Fail(error),
-        | None => UpstreamStep::Complete,
-      };
-    }
-    match self.buffer.pop_front() {
-      | Some(element) => {
-        let last = self.buffer.is_empty() && !matches!(self.end, UpstreamEnd::Open);
-        UpstreamStep::Push(element, last)
-      },
-      | None => {
-        self.pulled = true;
-        UpstreamStep::Wait
-      },
-    }
-  }
-
-  fn take_end(&mut self) -> UpstreamStep<S> {
-    match mem::replace(&mut self.end, UpstreamEnd::Complete) {
-      | UpstreamEnd::Fail(error) => UpstreamStep::Fail(error),
-      | UpstreamEnd::Open | UpstreamEnd::Complete => UpstreamStep::Complete,
-    }
-  }
-}
-
-fn apply_upstream<S: Send + 'static>(
-  cx: &mut StageContext<'_>,
-  step: UpstreamStep<S>,
-  state: &Shared<UpstreamState<S>>,
-) -> Result<(), StreamError> {
-  match step {
-    | UpstreamStep::Push(element, last) => {
-      cx.push(OutletId::new(0), element).map_err(|e| StreamError::from_message(format!("{e:?}")))?;
-      if last {
-        let end = lock(state).take_end();
-        apply_upstream(cx, end, state)?;
-      }
-    },
-    | UpstreamStep::Fail(error) => cx.fail(OutletId::new(0), error),
-    | UpstreamStep::Complete => cx.complete(OutletId::new(0)),
-    | UpstreamStep::Wait => {},
-  }
-  Ok(())
-}
-
-struct UpstreamOut<S> {
-  state: Shared<UpstreamState<S>>,
-}
-
-impl<S: Send + 'static> OutHandler for UpstreamOut<S> {
-  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let step = lock(&self.state).on_pull();
-    apply_upstream(cx, step, &self.state)
-  }
-
-  fn on_downstream_finish(
-    &mut self,
-    _cx: &mut StageContext<'_>,
-    cause: Option<StreamError>,
-  ) -> Result<(), StreamError> {
-    lock(&self.state).cancelled = Some(cause.map(|error| error.to_string()));
-    Ok(())
-  }
 }
 
 struct DownstreamIn<T> {
@@ -182,13 +80,6 @@ impl<T: Send + 'static> InHandler for DownstreamIn<T> {
   }
 }
 
-fn upstream_logic<S: Send + 'static>(state: &Shared<UpstreamState<S>>, out_conn: usize) -> StageLogic {
-  let mut logic = StageLogic::new(vec![], vec![out_conn]);
-  logic.set_label("upstream");
-  logic.set_out_handler(0, Box::new(UpstreamOut { state: state.clone() }));
-  logic
-}
-
 fn downstream_logic<T: Send + 'static>(
   signals: &Shared<DropOneByOne<VecDeque<AsyncTimeSignal<T>>>>,
   demand: &Shared<u64>,
@@ -204,27 +95,18 @@ fn downstream_logic<T: Send + 'static>(
 struct Ends<S, T> {
   clock: Arc<ManualClock>,
   registry: StageTimerRegistry,
-  upstream: Shared<UpstreamState<S>>,
+  upstream: AsyncTimeUpstream<S>,
   signals: Shared<DropOneByOne<VecDeque<AsyncTimeSignal<T>>>>,
   demand: Shared<u64>,
 }
 
 impl<S, T> Ends<S, T> {
-  fn new(script: Option<Items<S>>, then_manual: bool, buffer_size: usize) -> Self {
+  fn new(upstream: AsyncTimeUpstream<S>) -> Self {
     let clock = Arc::new(ManualClock::new(START));
     Self {
       registry: StageTimerRegistry::new(SharedClock::new(clock.clone())),
       clock,
-      upstream: Arc::new(Mutex::new(UpstreamState {
-        script,
-        then_manual,
-        buffer: DropOneByOne::default(),
-        buffer_size,
-        pulled: false,
-        end: UpstreamEnd::Open,
-        requests: 0,
-        cancelled: None,
-      })),
+      upstream,
       signals: Shared::default(),
       demand: Arc::new(Mutex::new(0)),
     }
@@ -241,10 +123,12 @@ pub struct AsyncTimeProbe<S, T> {
   interpreter: GraphInterpreter,
   registry: StageTimerRegistry,
   clock: Arc<ManualClock>,
-  upstream: Shared<UpstreamState<S>>,
+  upstream: AsyncTimeUpstream<S>,
   signals: Shared<DropOneByOne<VecDeque<AsyncTimeSignal<T>>>>,
   demand: Shared<u64>,
   downstream_stage: usize,
+  /// `pendingRequests` of the publisher probe (`StreamTestKit.scala:313`).
+  pending_requests: u64,
 }
 
 impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimeProbe<S, T> {
@@ -262,7 +146,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     buffer_size: usize,
     operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain,
   ) -> Self {
-    Self::build(None, false, buffer_size, Duration::ZERO, operators)
+    Self::build(AsyncTimeUpstream::from_publisher(buffer_size), Duration::ZERO, operators)
   }
 
   /// Like [`manual_with_input_buffer`](Self::manual_with_input_buffer), but the stages start
@@ -274,7 +158,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     start_delay: Duration,
     operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain,
   ) -> Self {
-    Self::build(None, false, buffer_size, start_delay, operators)
+    Self::build(AsyncTimeUpstream::from_publisher(buffer_size), start_delay, operators)
   }
 
   /// `Source(elements) ++ TestPublisher.probe` behind an input buffer of `buffer_size`, then
@@ -285,13 +169,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     buffer_size: usize,
     operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain,
   ) -> Self {
-    Self::build(
-      Some(DropOneByOne(elements.into_iter().map(Ok).collect())),
-      true,
-      buffer_size,
-      Duration::ZERO,
-      operators,
-    )
+    Self::build(AsyncTimeUpstream::from_list_then_publisher(elements, buffer_size), Duration::ZERO, operators)
   }
 
   /// `Source(elements) ~> operators ~> TestSink.probe`; an `Err` fails the source there.
@@ -300,7 +178,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     elements: Vec<Result<S, StreamError>>,
     operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain,
   ) -> Self {
-    Self::build(Some(DropOneByOne(elements.into())), false, 0, Duration::ZERO, operators)
+    Self::build(AsyncTimeUpstream::from_list(elements), Duration::ZERO, operators)
   }
 
   /// `TestSource.probe ~> flow ~> TestSink.probe`; elements may run `buffer_size` ahead of demand.
@@ -310,7 +188,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   /// Panics when `flow` is not composed correctly, spans several islands or cannot be materialized.
   #[must_use]
   pub fn manual_via<Mat: Send + 'static>(buffer_size: usize, flow: &Flow<S, T, Mat>) -> Self {
-    Self::build_via(None, buffer_size, flow)
+    Self::build_via(AsyncTimeUpstream::from_publisher(buffer_size), flow)
   }
 
   /// `Source(elements) ~> flow ~> TestSink.probe`; an `Err` fails the source there.
@@ -320,33 +198,28 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   /// Panics when `flow` is not composed correctly, spans several islands or cannot be materialized.
   #[must_use]
   pub fn from_elements_via<Mat: Send + 'static>(elements: Vec<Result<S, StreamError>>, flow: &Flow<S, T, Mat>) -> Self {
-    Self::build_via(Some(DropOneByOne(elements.into())), 0, flow)
+    Self::build_via(AsyncTimeUpstream::from_list(elements), flow)
   }
 
   fn build(
-    script: Option<Items<S>>,
-    then_manual: bool,
-    buffer_size: usize,
+    upstream: AsyncTimeUpstream<S>,
     start_delay: Duration,
     operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain,
   ) -> Self {
-    let ends = Ends::new(script, then_manual, buffer_size);
-    let chain = operators(AsyncTimeChain::new(ends.registry.clone(), upstream_logic(&ends.upstream, 0)));
+    let ends = Ends::new(upstream);
+    let chain = operators(AsyncTimeChain::new(ends.registry.clone(), ends.upstream.stage_logic(0)));
     let (stages, connections, _) =
       chain.finish(|_stage_id, in_conn| downstream_logic(&ends.signals, &ends.demand, in_conn));
     let downstream_stage = stages.len() - 1;
     Self::start(ends, GraphInterpreter::new(stages, connections), downstream_stage, start_delay)
   }
 
-  fn build_via<Mat: Send + 'static>(script: Option<Items<S>>, buffer_size: usize, flow: &Flow<S, T, Mat>) -> Self {
-    let ends = Ends::<S, T>::new(script, false, buffer_size);
+  fn build_via<Mat: Send + 'static>(upstream: AsyncTimeUpstream<S>, flow: &Flow<S, T, Mat>) -> Self {
+    let ends = Ends::<S, T>::new(upstream);
     let mut builder = GraphDsl::new();
     let upstream = ends.upstream.clone();
-    let source = builder.add(AsyncTimeEnd::new(
-      0,
-      |stage| Outlet::<S>::new(stage, 0),
-      move |conn| upstream_logic(&upstream, conn),
-    ));
+    let source =
+      builder.add(AsyncTimeEnd::new(0, |stage| Outlet::<S>::new(stage, 0), move |conn| upstream.stage_logic(conn)));
     let (shape, mat) = flow.graph().add_to(&mut builder).expect("the flow is composed correctly");
     builder.discard(mat).expect("the value belongs to this graph");
     let (signals, demand) = (ends.signals.clone(), ends.demand.clone());
@@ -373,7 +246,9 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     clock.advance(start_delay);
     interpreter.init();
     interpreter.execute(EVENT_LIMIT);
-    let mut probe = Self { interpreter, registry, clock, upstream, signals, demand, downstream_stage };
+    upstream.subscribe();
+    let mut probe =
+      Self { interpreter, registry, clock, upstream, signals, demand, downstream_stage, pending_requests: 0 };
     probe.fire_due();
     probe
   }
@@ -494,119 +369,131 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     self.settle()
   }
 
-  /// Sends `element` from the upstream probe (`sendNext`): it is pushed when the first
-  /// operator has pulled, else it waits in the input buffer, which must have room.
+  /// Sends `element` from the publisher probe (`sendNext`, `StreamTestKit.scala:324-329`).
+  ///
+  /// It takes one of the current pending requests. When there is none, it waits for a request first, as
+  /// [`expect_request`](Self::expect_request) does. A publisher that has ended or is cancelled sends nothing.
   ///
   /// # Panics
   ///
-  /// Panics if upstream has not pulled and the input buffer is full, or if pushing to the
-  /// upstream outlet fails.
+  /// Panics if no demand is pending and no request comes within the default expectation window, if the next
+  /// signal is a cancellation instead, if the upstream end is a list, or if pushing to the upstream outlet fails.
   pub fn send_next(&mut self, element: S) -> &mut Self {
     let element = UserValue::new(element);
-    let push_now = {
-      let mut state = lock(&self.upstream);
-      if state.pulled {
-        state.pulled = false;
-        Some(element.into_inner())
-      } else {
-        assert!(state.buffer.len() < state.buffer_size, "upstream has no demand for the element");
-        state.buffer.push_back(element.into_inner());
-        None
-      }
-    };
-    if let Some(element) = push_now {
-      let outcome = self.interpreter.with_stage_context(0, |cx| cx.push(OutletId::new(0), element));
-      if let Some(Err(error)) = outcome {
-        panic!("upstream push failed: {error:?}");
-      }
-      self.settle();
+    if self.pending_requests == 0 {
+      self.expect_request();
     }
-    self
+    self.pending_requests -= 1;
+    self.upstream.receive_next(element.into_inner());
+    self.advance_upstream()
   }
 
-  /// Completes the upstream probe (`sendComplete`) once its buffered elements are pushed.
+  /// Completes the publisher probe (`sendComplete`). The list before it and its own elements that wait in
+  /// the input buffer are delivered first.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the upstream end is a list.
   pub fn send_complete(&mut self) -> &mut Self {
-    self.end_upstream(UpstreamEnd::Complete)
+    self.upstream.receive_complete();
+    self.advance_upstream()
   }
 
-  /// Fails the upstream probe with `error` (`sendError`) once its buffered elements are pushed.
+  /// Fails the publisher probe with `error` (`sendError`). The failure is delivered at once. The elements
+  /// that wait in the input buffer are dropped, and so is the rest of a list before the publisher.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the upstream end is a list.
   pub fn send_error(&mut self, error: StreamError) -> &mut Self {
-    self.end_upstream(UpstreamEnd::Fail(error))
-  }
-
-  fn end_upstream(&mut self, end: UpstreamEnd) -> &mut Self {
-    let now = {
-      let mut state = lock(&self.upstream);
-      state.end = end;
-      if state.buffer.is_empty() {
-        Some(state.take_end())
-      } else {
-        None
-      }
-    };
-    if let Some(step) = now {
-      let upstream = self.upstream.clone();
-      let outcome = self.interpreter.with_stage_context(0, |cx| apply_upstream(cx, step, &upstream));
-      if let Some(Err(error)) = outcome {
-        panic!("upstream termination failed: {error:?}");
-      }
+    if let Some(dropped) = self.upstream.receive_error() {
+      self.interpreter.with_stage_context(0, |cx| cx.fail(OutletId::new(0), error));
       self.settle();
+      drop(dropped);
     }
     self
   }
 
-  /// Returns the number of times the first operator pulled the upstream probe so far.
-  #[must_use]
-  pub fn upstream_requests(&self) -> u64 {
-    lock(&self.upstream).requests
+  fn advance_upstream(&mut self) -> &mut Self {
+    let upstream = self.upstream.clone();
+    if let Some(Err(error)) = self.interpreter.with_stage_context(0, |cx| upstream.advance(cx)) {
+      panic!("upstream push failed: {error:?}");
+    }
+    self.settle()
   }
 
-  /// Returns whether the upstream probe can take another [`send_next`](Self::send_next).
+  /// Returns the demand that the publisher probe has taken with [`expect_request`](Self::expect_request) and
+  /// has not used yet: its current pending requests (`pending`, `StreamTestKit.scala:319-322`).
+  #[must_use]
+  pub const fn upstream_requests(&self) -> u64 {
+    self.pending_requests
+  }
+
+  /// Returns whether the next [`send_next`](Self::send_next) has demand without a wait.
   #[must_use]
   pub fn upstream_has_room(&self) -> bool {
-    let state = lock(&self.upstream);
-    state.pulled || state.buffer.len() < state.buffer_size
+    self.pending_requests > 0 || self.upstream.is_requested()
   }
 
-  /// Asserts the first operator has pulled the upstream probe (`expectRequest`).
+  /// Takes the next signal of the publisher probe, which has to be a request, and adds its amount to the
+  /// current pending requests, which [`upstream_requests`](Self::upstream_requests) returns
+  /// (`expectRequest`, `StreamTestKit.scala:346-350,1117-1119`).
   ///
   /// # Panics
   ///
-  /// Panics if the upstream probe has not been pulled.
+  /// Panics if no signal arrives within the default expectation window or the next signal is a cancellation,
+  /// which is taken all the same.
   pub fn expect_request(&mut self) -> &mut Self {
-    assert!(lock(&self.upstream).pulled, "expected upstream demand");
+    match self.wait_within(SINGLE_EXPECT_DEFAULT, |probe| probe.upstream.take_event()).into_inner() {
+      | Some(PublisherEvent::RequestMore(n)) => self.pending_requests += n.unsigned_abs(),
+      | Some(other) => panic!("expected: expecting request() signal but got unexpected message {other:?}"),
+      | None => panic!("timeout ({SINGLE_EXPECT_DEFAULT:?}) during expectMsg: expecting request() signal"),
+    }
     self
   }
 
-  /// Returns the cancellation the upstream probe saw: `Some(None)` for a plain cancel,
-  /// `Some(Some(message))` for a cancel with a cause.
+  /// Returns the cancellation the upstream end saw: `Some(None)` for a plain cancel,
+  /// `Some(Some(message))` for a cancel with a cause. A publisher that has completed sees none.
   #[must_use]
   pub fn upstream_cancellation(&self) -> Option<Option<String>> {
-    lock(&self.upstream).cancelled.clone()
+    self.upstream.cancellation()
   }
 
-  /// Asserts the upstream probe was cancelled (`expectCancellation`).
+  /// Takes the signals of the upstream end up to its cancellation (`expectCancellation`,
+  /// `StreamTestKit.scala:352-355,1121-1124`). The demand of a request before it is lost.
   ///
   /// # Panics
   ///
-  /// Panics if the upstream probe has not been cancelled.
+  /// Panics if no cancellation arrives within the default expectation window.
   pub fn expect_cancellation(&mut self) -> &mut Self {
-    assert!(lock(&self.upstream).cancelled.is_some(), "expected upstream cancellation");
+    let cancelled = self.wait_within(SINGLE_EXPECT_DEFAULT, |probe| {
+      iter::from_fn(|| probe.upstream.take_event()).find(|event| *event == PublisherEvent::CancelSubscription)
+    });
+    assert!(
+      cancelled.is_some(),
+      "timeout ({SINGLE_EXPECT_DEFAULT:?}) during fishForSpecificMessage, hint: Expecting cancellation"
+    );
     self
   }
 
   /// Takes the next downstream signal, advancing the clock through due timers for at most
   /// `timeout` while none has arrived (`TestSubscriber.expectEvent(timeout)`).
   pub fn next_signal_within(&mut self, timeout: Duration) -> Option<AsyncTimeSignal<T>> {
+    self.wait_within(timeout, |probe| lock(&probe.signals).pop_front()).into_inner()
+  }
+
+  /// Takes what `take` finds, advancing the clock through due timers for at most `timeout` while it finds
+  /// nothing (`TestKit.receiveOne(timeout)`).
+  fn wait_within<R>(&mut self, timeout: Duration, take: impl Fn(&Self) -> Option<R>) -> DropOneByOne<Option<R>> {
     let mut waited = Duration::ZERO;
     loop {
       self.settle();
-      if let Some(signal) = lock(&self.signals).pop_front() {
-        return Some(signal);
+      if let Some(taken) = take(self) {
+        return DropOneByOne(Some(taken));
       }
-      let remaining = timeout.checked_sub(waited)?;
+      let remaining = timeout.saturating_sub(waited);
       if remaining.is_zero() {
-        return None;
+        return DropOneByOne(None);
       }
       let now = self.registry.clock().now_nanos();
       let wait = match self.registry.next_deadline() {
@@ -619,7 +506,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
       self.advance(wait);
       waited += wait;
       if wait.is_zero() && self.registry.next_deadline().is_none() {
-        return lock(&self.signals).pop_front();
+        return DropOneByOne(take(self));
       }
     }
   }
@@ -708,20 +595,19 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     self
   }
 
-  /// Collects up to `max` elements arriving while the clock advances by at most `duration`
-  /// (`receiveWithin(duration, max)`).
+  /// Takes up to `max` signals arriving while the clock advances by at most `duration`, and returns their
+  /// elements (`receiveWithin(duration, max)`, `StreamTestKit.scala:897-903`).
+  ///
+  /// A completion or an error is taken as well: it counts among the `max` signals, and the call waits on for
+  /// the rest of `duration` (`TestKit.scala:786-815`).
   pub fn receive_within(&mut self, duration: Duration, max: usize) -> Vec<T> {
     let start = self.elapsed();
     let mut elements = DropOneByOne(Vec::new());
-    while elements.len() < max {
-      let spent = self.elapsed() - start;
-      let Some(remaining) = duration.checked_sub(spent) else { break };
+    for _ in 0..max {
+      let remaining = duration.saturating_sub(self.elapsed() - start);
       match self.next_signal_within(remaining) {
         | Some(AsyncTimeSignal::Next(element)) => elements.push(element),
-        | Some(other) => {
-          lock(&self.signals).push_front(other);
-          break;
-        },
+        | Some(AsyncTimeSignal::Complete | AsyncTimeSignal::Error(_)) => {},
         | None => break,
       }
     }

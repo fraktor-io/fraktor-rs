@@ -42,7 +42,7 @@ fn initial_delay(delay: Duration) -> impl FnOnce(AsyncTimeChain) -> AsyncTimeCha
 fn flow_initial_delay_must_work_with_zero_delay() {
   let mut probe = AsyncTimeProbe::<i32, i32>::from_elements((1..=10).map(Ok).collect(), initial_delay(Duration::ZERO));
   probe.request(u64::MAX / 2);
-  assert_eq!(probe.receive_within(Duration::from_secs(1), 100), (1..=10).collect::<Vec<_>>());
+  assert_eq!(probe.receive_within(Duration::from_secs(1), 10), (1..=10).collect::<Vec<_>>());
   probe.expect_complete();
 }
 
@@ -68,7 +68,7 @@ fn flow_initial_delay_must_delay_elements_by_the_specified_time_but_not_more() {
     delayed_then_timeout(Duration::from_secs(1), Duration::from_secs(2)),
   );
   in_time.request(u64::MAX / 2);
-  assert_eq!(in_time.receive_within(Duration::from_secs(2), 100), (1..=10).collect::<Vec<_>>());
+  assert_eq!(in_time.receive_within(Duration::from_secs(2), 10), (1..=10).collect::<Vec<_>>());
   in_time.expect_complete();
 }
 

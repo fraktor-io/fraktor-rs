@@ -19,6 +19,7 @@
 mod actor_graph_interpreter_spec;
 mod aggregate_with_boundary_spec;
 mod async_callback_spec;
+mod async_time_publisher_test;
 mod attributes_spec;
 mod bidi_flow_spec;
 mod bounded_source_queue_spec;

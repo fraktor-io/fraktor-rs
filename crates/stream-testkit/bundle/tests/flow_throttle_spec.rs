@@ -493,8 +493,10 @@ fn throttle_for_various_cost_elements_must_work_for_real_scenario_with_automatic
   // burst over the 500 ms window (+60/s) and one extra element (+2/s). The minima are the
   // original's. The case is not counted as ported (ledger `tests_not_counted`).
   const BURST_ALLOWANCE: f64 = 62.0;
+  // The input buffer stands for the queue of the original, which has room for 100000 elements
+  // (`FlowThrottleSpec.scala:415`). The size of an input buffer is a power of two.
   let mut probe = AsyncTimeProbe::<i32, i32>::manual_with_input_buffer(
-    100_000,
+    1 << 17,
     ops(vec![throttle(300, ms(1000), AUTOMATIC, Shaping)]),
   );
   probe.request(u64::MAX / 2);
