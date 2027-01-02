@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Quint replays of `StreamTestKit::assert_all_stages_stopped` (#3886), `LinearStreamProbe::shutdown` (#4219), and `AsyncTimeProbe` (#1267).
+//! Quint replays of `StreamTestKit::assert_all_stages_stopped` (#3886), `LinearStreamProbe::shutdown` (#4219),
+//! `AsyncTimeProbe` (#1267), and the single steps of `GraphInterpreterSpecKit` (#1267).
 
 extern crate fraktor_actor;
 
@@ -28,6 +29,7 @@ mod async_time {
 }
 
 mod stream_test_kit {
+  mod graph_kit;
   mod linear_stream_probe_shutdown_mbt_test;
   mod mbt_support_test;
   mod replay;

@@ -1,0 +1,9 @@
+{
+  "spec": "crates/stream-testkit/bundle/specs/interface/graph_kit_contract.qnt",
+  "main": "graph_kit_contract",
+  "invariant": "invariant",
+  "max_steps": 1,
+  "timeout_sec": 60,
+  "full_max_steps": 1,
+  "full_timeout_sec": 120
+}

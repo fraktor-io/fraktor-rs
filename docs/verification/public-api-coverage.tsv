@@ -2764,7 +2764,7 @@ pub const fn fraktor_stream_testkit::testkit::Script::some_outs_pending(&self) -
 pub const fn fraktor_stream_testkit::testkit::async_time::AsyncTimeChain::registry(&self) -> &StageTimerRegistry	stream-async-time-probe
 pub const fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::interpreter(&self) -> &GraphInterpreter	stream-async-time-probe
 pub const fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::registry(&self) -> &StageTimerRegistry	stream-async-time-probe
-pub const fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::interpreter(&self) -> &GraphInterpreter	stream-testkit-state-pending
+pub const fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::interpreter(&self) -> &GraphInterpreter	stream-graph-kit-state
 pub const fn fraktor_stream_testkit::testkit::graph::GraphSeqSink::new() -> Self	stream-blueprint-test-harness
 pub const fn fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource::completed(lazy: bool) -> Self	stream-graph-terminal-source
 pub const fn fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource::failed(error: StreamError, lazy: bool) -> Self	stream-graph-terminal-source
@@ -9421,29 +9421,29 @@ pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::upstream_can
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::upstream_has_room(&self) -> bool	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::upstream_requests(&self) -> u64	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::cancel_downstream(&mut self, stage_id: usize, cause: Option<StreamError>, event_limit: usize)	stream-graph-kit-boundary-probes
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::clear_events(&mut self)	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::clear_events(&mut self)	stream-graph-kit-state
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::complete_upstream(&mut self, stage_id: usize, event_limit: usize)	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::downstream_probe<T: fmt::Debug + Send + 'static>(label: impl Into<String>, in_conn: usize, log: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>) -> StageLogic	stream-graph-kit-boundary-probes
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::event_log(&self) -> Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::event_log(&self) -> Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>	stream-graph-kit-state
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::fail_upstream(&mut self, stage_id: usize, error: StreamError, event_limit: usize)	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::from_interpreter(mut interpreter: GraphInterpreter, events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>) -> Self	stream-blueprint-test-harness
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::from_uninitialized_interpreter(interpreter: GraphInterpreter, events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>) -> Self	stream-blueprint-test-harness
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::init(&mut self)	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::interpreter_mut(&mut self) -> &mut GraphInterpreter	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::init(&mut self)	stream-graph-kit-state
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::interpreter_mut(&mut self) -> &mut GraphInterpreter	stream-graph-kit-state
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::last_events(&mut self) -> DropOneByOne<Vec<InterpreterTestEvent>>	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::new(stages: Vec<StageLogic>, connections: Vec<Connection>, events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>) -> Self	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::one_bounded<T: fmt::Debug + Send + 'static>(middle: Vec<StageLogic>) -> Self	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::push_upstream<T: Send + 'static>(&mut self, stage_id: usize, elem: T, event_limit: usize)	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::request_downstream(&mut self, stage_id: usize, event_limit: usize)	stream-graph-kit-boundary-probes
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::step(&mut self) -> usize	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::step(&mut self) -> usize	stream-graph-kit-state
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::step_all(&mut self) -> usize	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::uninitialized(stages: Vec<StageLogic>, connections: Vec<Connection>, events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>) -> Self	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::uninitialized(stages: Vec<StageLogic>, connections: Vec<Connection>, events: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>) -> Self	stream-graph-kit-state
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::upstream_probe(label: impl Into<String>, out_conn: usize, log: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>) -> StageLogic	stream-graph-kit-boundary-probes
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::with_chase_limit(mut self, limit: u32) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::with_fuzzing_seed(mut self, seed: u64) -> Self	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::with_chase_limit(mut self, limit: u32) -> Self	stream-graph-kit-state
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::with_fuzzing_seed(mut self, seed: u64) -> Self	stream-graph-kit-state
 pub fn fraktor_stream_testkit::testkit::graph::GraphSinkProbe::new(label: impl Into<String>, log: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>) -> Self	stream-graph-kit-boundary-probes
-pub fn fraktor_stream_testkit::testkit::graph::GraphSourceProbe::new(label: impl Into<String>, log: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphVecSource::new(elements: impl IntoIterator<Item = T>) -> Self	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::GraphSourceProbe::new(label: impl Into<String>, log: Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>) -> Self	stream-graph-kit-state
+pub fn fraktor_stream_testkit::testkit::graph::GraphVecSource::new(elements: impl IntoIterator<Item = T>) -> Self	stream-graph-kit-state
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult::elements(&self) -> Vec<T>	stream-blueprint-test-harness
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult::terminal(&self) -> Option<Result<(), String>>	stream-blueprint-test-harness
 pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::add_to(self, b: &mut GraphDsl) -> Outlet<i32>	stream-testkit-state-pending
@@ -15559,8 +15559,8 @@ pub struct fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe<S, T>	str
 pub struct fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit	stream-graph-kit-boundary-probes
 pub struct fraktor_stream_testkit::testkit::graph::GraphSeqSink<T>	stream-graph-seq-sink
 pub struct fraktor_stream_testkit::testkit::graph::GraphSinkProbe<T>	stream-graph-kit-boundary-probes
-pub struct fraktor_stream_testkit::testkit::graph::GraphSourceProbe<T>	stream-testkit-state-pending
-pub struct fraktor_stream_testkit::testkit::graph::GraphVecSource<T>	stream-testkit-state-pending
+pub struct fraktor_stream_testkit::testkit::graph::GraphSourceProbe<T>	stream-graph-kit-state
+pub struct fraktor_stream_testkit::testkit::graph::GraphVecSource<T>	stream-graph-kit-state
 pub struct fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult<T>	stream-blueprint-test-harness
 pub struct fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource<T>	stream-graph-terminal-source
 pub struct fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup	stream-testkit-state-pending

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/stream-testkit/bundle/specs/interface/graph_kit_contract.qnt",
+  "source": "crates/stream-testkit/bundle/tests/stream_test_kit/graph_kit.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-testkit",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-stream-testkit",
+  "target": "stream_test_kit_mbt_test",
+  "job": "quint",
+  "step": "Stream testkit MBT",
+  "test": "stream_test_kit::graph_kit::graph_kit_rejects_the_mutants"
+}
