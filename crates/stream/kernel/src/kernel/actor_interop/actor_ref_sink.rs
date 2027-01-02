@@ -26,6 +26,7 @@ use fraktor_actor_kernel::kernel::{
     Terminated,
   },
   message::Message,
+  UserValue,
 };
 
 use super::{PlainSinkCore, PlainSinkSignal, SinkDelivery, StageTarget};
@@ -80,11 +81,13 @@ impl<T: Any + Send + Sync> InHandler for PlainSinkInHandler<T> {
   }
 
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    // A panic of the failure function unwinds through the error, whose drop may panic as well.
+    let error = UserValue::new(error);
     self.core.run(|core| {
       core.signal_failure(error.clone());
       Ok(())
     })?;
-    cx.fail_stage(error);
+    cx.fail_stage(error.into_inner());
     Ok(())
   }
 }
@@ -98,6 +101,9 @@ impl<T: Any + Send + Sync> ActorRefSink<T> {
     on_complete_message: Message,
     on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static,
   ) -> Self {
+    // The last owner drops the captures in one go, so each of them keeps the panic of its drop inside.
+    let on_complete_message = UserValue::new(on_complete_message);
+    let on_failure_message = UserValue::new(on_failure_message);
     let recipient = target.clone();
     Self::from_delivery(StageTarget::from(target), move |signal| {
       let message = match signal {
@@ -125,6 +131,10 @@ impl<T: Any + Send + Sync> ActorRefSink<T> {
   where
     T: Clone,
   {
+    // The last owner drops the captures in one go, so each of them keeps the panic of its drop inside.
+    let tell = UserValue::new(tell);
+    let on_complete_message = UserValue::new(on_complete_message);
+    let on_failure_message = UserValue::new(on_failure_message);
     Self::from_delivery(target.into(), move |signal| {
       tell(match signal {
         | PlainSinkSignal::Element(element) => element,
@@ -169,6 +179,7 @@ impl<T: Any + Send + Sync> ActorRefSink<T> {
       let watched = target.clone();
       let log = cx.supervisor().map(|supervisor| LogPublisher::new(supervisor.event_stream(), LABEL, LogClass::new(0)));
       cx.get_stage_actor(StageActorReceive::new(move |cx, _sender, message| {
+        let message = UserValue::new(message);
         if message.downcast_ref::<Terminated>().is_some_and(|notice| notice.target() == &watched) {
           cx.complete_stage();
         } else if let Some(log) = &log {

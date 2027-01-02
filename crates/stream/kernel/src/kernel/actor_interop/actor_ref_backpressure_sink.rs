@@ -22,22 +22,21 @@ use core::any::Any;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, Terminated},
   message::Message,
+  UserValue,
 };
 use fraktor_stream_domain::actor_interop::BackpressureSinkBuffer;
 
 use super::{
   numeric_ack::{is_same_shared_float, numeric_ack_from_payload},
-  ActorInteropError, BackpressureSinkCore, StageTarget,
+  ActorInteropError, BackpressureSinkCore, BackpressureSinkMessages, StageTarget,
 };
 use crate::kernel::{
   attributes::{Attributes, InputBufferAttribute},
-  buffer::release,
   error::{AbruptStageTerminationError, StreamError},
   operators::{SharedCore, SinkStage},
   shape::InletId,
   stage::{CreateContext, InHandler, StageContext, StageLogic},
   stage_actor::StageActorReceive,
-  sync::Arc,
   traversal::NotUsed,
 };
 
@@ -46,33 +45,17 @@ const LABEL: &str = "ActorRefBackpressureSink";
 /// `inheritedAttributes.get[InputBuffer](InputBuffer(16, 16)).max`.
 const DEFAULT_MAX_BUFFER: u32 = 16;
 
-type MessageAdapterFn<T> = Arc<dyn Fn(&ActorRef, T) -> Message + Send + Sync>;
-type InitMessageFn = Arc<dyn Fn(&ActorRef) -> Message + Send + Sync>;
-type AckMatcherFn = Arc<dyn Fn(&Message) -> bool + Send + Sync>;
-type FailureMessageFn = Arc<dyn Fn(StreamError) -> Message + Send + Sync>;
-
 /// A reusable sink that sends `on_init_message` to `target` and advances on matching
 /// acknowledgements. The stage classifies acknowledgements by their message value, buffers up to
 /// `InputBuffer.max` elements, and completes when `target` terminates.
 pub struct ActorRefBackpressureSink<T> {
   target: StageTarget,
-  message_adapter: MessageAdapterFn<T>,
-  on_init_message: InitMessageFn,
-  is_ack: AckMatcherFn,
-  on_complete_message: Message,
-  on_failure_message: FailureMessageFn,
+  messages: BackpressureSinkMessages<T>,
 }
 
 impl<T> Clone for ActorRefBackpressureSink<T> {
   fn clone(&self) -> Self {
-    Self {
-      target: self.target.clone(),
-      message_adapter: self.message_adapter.clone(),
-      on_init_message: self.on_init_message.clone(),
-      is_ack: self.is_ack.clone(),
-      on_complete_message: self.on_complete_message.clone(),
-      on_failure_message: self.on_failure_message.clone(),
-    }
+    Self { target: self.target.clone(), messages: self.messages.clone() }
   }
 }
 
@@ -122,7 +105,7 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
     on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static,
   ) -> Self {
     Self::with_ack_matcher(
-      target.into(),
+      target,
       message_adapter,
       on_init_message,
       ack,
@@ -200,7 +183,7 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
     B: Any + Send + Sync,
   {
     Self::with_ack_matcher(
-      target.into(),
+      target,
       message_adapter,
       on_init_message,
       ack,
@@ -211,7 +194,7 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
   }
 
   fn with_ack_matcher<A: Any + PartialEq + Send + Sync>(
-    target: StageTarget,
+    target: impl Into<StageTarget>,
     message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static,
     on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static,
     ack: Option<A>,
@@ -219,15 +202,16 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
     on_complete_message: Message,
     on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static,
   ) -> Self {
-    let is_ack: Box<dyn Fn(&Message) -> bool + Send + Sync> = match ack {
+    let match_reply = UserValue::new(match_reply);
+    let is_ack: Box<dyn Fn(&Message) -> bool + Send + Sync> = match ack.map(UserValue::new) {
       | Some(ack) => {
-        let numeric = numeric_ack_from_payload(&ack);
+        let numeric = numeric_ack_from_payload(&*ack);
         Box::new(move |message| {
-          if message.inspect_payload(|payload| is_same_shared_float(&ack, payload)) {
+          if message.inspect_payload(|payload| is_same_shared_float(&*ack, payload)) {
             return true;
           }
           if let Some(received) = message.downcast_ref::<A>() {
-            return ack.eq(received);
+            return (*ack).eq(received);
           }
           if let Some(matches) = match_reply(&ack, message) {
             return matches;
@@ -241,14 +225,10 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
       },
       | None => Box::new(|_| true),
     };
-    let is_ack: AckMatcherFn = Arc::from(is_ack);
-    let message_adapter: MessageAdapterFn<T> =
-      Arc::from(Box::new(message_adapter) as Box<dyn Fn(&ActorRef, T) -> Message + Send + Sync>);
-    let on_init_message: InitMessageFn =
-      Arc::from(Box::new(on_init_message) as Box<dyn Fn(&ActorRef) -> Message + Send + Sync>);
-    let on_failure_message: FailureMessageFn =
-      Arc::from(Box::new(on_failure_message) as Box<dyn Fn(StreamError) -> Message + Send + Sync>);
-    Self { target, message_adapter, on_init_message, is_ack, on_complete_message, on_failure_message }
+    // The conversion of the target may run code of the user, so it finds every value guarded.
+    let messages =
+      BackpressureSinkMessages::new(message_adapter, on_init_message, is_ack, on_complete_message, on_failure_message);
+    Self { target: target.into(), messages }
   }
 }
 
@@ -275,18 +255,7 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
     logic.set_label(LABEL);
     logic.set_attributes(inherited);
     let max = inherited.get::<InputBufferAttribute>().map_or(DEFAULT_MAX_BUFFER, InputBufferAttribute::max);
-    let message_adapter = self.message_adapter.clone();
-    let on_init_message = self.on_init_message.clone();
-    let is_ack = self.is_ack.clone();
-    let on_failure_message = self.on_failure_message.clone();
-    let mut core = BackpressureSinkCore::new(
-      target,
-      Box::new(move |actor, elem| message_adapter(actor, elem)),
-      Box::new(move |actor| on_init_message(actor)),
-      Box::new(move |msg| is_ack(msg)),
-      self.on_complete_message.clone(),
-      Box::new(move |err| on_failure_message(err)),
-    );
+    let mut core = BackpressureSinkCore::new(target, self.messages.clone());
     let limits = BackpressureSinkBuffer::validate(max);
     if let Some(limits) = limits {
       core.set_limits(limits);
@@ -303,13 +272,13 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
       let receive_core = start_core.clone();
       let watched = target.clone();
       let self_ref = cx.get_stage_actor(StageActorReceive::new(move |cx, _sender, message| {
+        // A panic of the comparison unwinds through the reply, whose drop may panic as well.
+        let message = UserValue::new(message);
         if message.downcast_ref::<Terminated>().is_some_and(|notice| notice.target() == &watched) {
           cx.complete_stage();
           return Ok(());
         }
-        let received = receive_core.run(|core| core.on_message(cx, &message));
-        release(message);
-        received
+        receive_core.run(|core| core.on_message(cx, &message))
       }))?;
       if let Some(actor) = cx.stage_actor() {
         actor.watch(&target);

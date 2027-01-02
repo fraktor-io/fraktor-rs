@@ -25,6 +25,7 @@ mod actor_ref_source;
 #[cfg(feature = "blocking-api")]
 mod ask_stage;
 mod backpressure_sink_core;
+mod backpressure_sink_messages;
 mod backpressure_source_core;
 mod completion_matcher;
 mod completion_strategy;
@@ -45,6 +46,7 @@ pub use actor_ref_source::ActorRefSource;
 #[cfg(feature = "blocking-api")]
 pub use ask_stage::AskStage;
 use backpressure_sink_core::BackpressureSinkCore;
+use backpressure_sink_messages::BackpressureSinkMessages;
 use backpressure_source_core::BackpressureSourceCore;
 pub use completion_matcher::CompletionMatcher;
 pub use completion_strategy::CompletionStrategy;
