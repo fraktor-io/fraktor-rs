@@ -35,14 +35,14 @@ pub struct MessageCast {
   type_name: &'static str,
   share: Share,
   own: Own,
-  copy: Copied,
+  copy: Option<Copied>,
 }
 
 impl MessageCast {
   /// An unregistered decoded value can leave its message once the last other handle is gone.
   /// There is no registered conversion back into a shareable message.
   pub(crate) fn erased(type_name: &'static str) -> Self {
-    Self { type_name, share: Err, own: Message::try_into_erased_payload, copy: |_| None }
+    Self { type_name, share: Err, own: Message::try_into_erased_payload, copy: None }
   }
 
   pub(crate) fn of<T: Any + Send + Sync>() -> Self {
@@ -50,14 +50,14 @@ impl MessageCast {
       type_name: type_name::<T>(),
       share: |value| value.downcast::<T>().map(|value| Message::new(*value)),
       own: Self::own_as::<T>,
-      copy: |_| None,
+      copy: None,
     }
   }
 
   /// The cast of a type whose value can also be had while others hold the message.
   pub(crate) fn copying<T: Any + Clone + Send + Sync>() -> Self {
     let copy: Copied = |message| message.downcast_ref::<T>().cloned().map(|value| Box::new(value) as _);
-    Self { copy, ..Self::of::<T>() }
+    Self { copy: Some(copy), ..Self::of::<T>() }
   }
 
   // `Message::new` returns a message it is given, so a `Message` holds no other one.
@@ -91,8 +91,16 @@ impl MessageCast {
     (self.own)(message)
   }
 
-  /// Clones the value in `message`, if the type was registered as one that can be cloned.
+  /// Returns whether the type was registered as one that can be cloned.
+  pub const fn can_copy(&self) -> bool {
+    self.copy.is_some()
+  }
+
+  /// Clones the value in `message`, if the type [can be cloned](Self::can_copy).
+  ///
+  /// This runs the `Clone` of the user, which may panic, and which may read any message again. So the
+  /// caller lends no message meanwhile, and keeps every other value of the user in a guard of its own.
   pub fn copy(&self, message: &Message) -> Option<Box<dyn Any + Send>> {
-    (self.copy)(message)
+    (self.copy?)(message)
   }
 }

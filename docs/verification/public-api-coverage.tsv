@@ -700,6 +700,7 @@ pub const fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Connect:
 pub const fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Send::ack(&self) -> &SendAck	io-udp-value
 pub const fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Send::new(payload: ByteString) -> Self	io-udp-value
 pub const fn fraktor_actor_kernel::kernel::io::udp_connected::protocol::Send::payload(&self) -> &ByteString	io-udp-value
+pub const fn fraktor_actor_kernel::kernel::message::MessageCast::can_copy(&self) -> bool	serialize-messages-verification
 pub const fn fraktor_actor_kernel::kernel::message::MessageCast::type_name(&self) -> &'static str	serialize-messages-verification
 pub const fn fraktor_actor_kernel::kernel::pattern::AskStart::decide(recipient_terminated: bool, timeout_is_zero: bool) -> Self	ask-start
 pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::ack() -> Self	status-reply
