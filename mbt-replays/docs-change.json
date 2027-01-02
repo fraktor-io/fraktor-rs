@@ -1,0 +1,25 @@
+{
+  "spec": "tools/xtask/specs/boundary/docs_change_boundary.qnt",
+  "source": "tools/xtask/tests/docs_change_mbt.rs",
+  "layer": "domain",
+  "target_crate": "xtask-domain",
+  "target_files": [
+    "tools/xtask/xtask-domain/src/docs_change.rs",
+    "tools/xtask/xtask-domain/src/selection.rs"
+  ],
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "docs_change_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "test": "replays_every_rule_and_random_walks",
+  "role": "positive",
+  "negative_controls": [
+    "docs-change-accept-symbolic-link-negative",
+    "docs-change-accept-action-page-negative",
+    "docs-change-accept-quint-model-negative",
+    "docs-change-accept-crate-page-negative",
+    "docs-change-reject-ledger-data-negative",
+    "docs-change-accept-mixed-change-negative"
+  ]
+}

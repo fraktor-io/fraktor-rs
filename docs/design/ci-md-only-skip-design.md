@@ -106,7 +106,7 @@ A successful `docs-check` therefore means that every ledger check passed, and th
 
 **Regular files only.** A change is documentation only if each changed path is a regular file, or absent, both before and after the change. A symbolic link or a submodule gives `docs-only=false`, whatever its name.
 
-**Proof.** The selector of `xtask` decides with `is_docs_change` in `tools/xtask/xtask-domain/src/docs_change.rs`, and `docs_path` with the rule for paths inside it. `tools/lean/tooling/DocsChange/Proofs.lean` proves the answer of `is_docs_change` for every path and for both kinds of file. `scope_select_parity.rs` compares the rule for paths with the Python rule on every tracked path.
+**Proof.** The selector of `xtask` decides with `is_docs_change` in `tools/xtask/xtask-domain/src/docs_change.rs`, and `docs_path` with the rule for paths inside it. `tools/lean/tooling/DocsChange/Proofs.lean` proves the answer of `is_docs_change` for every path and for both kinds of file. `tools/xtask/specs/boundary/docs_change_boundary.qnt` states the same rules, and when a change of several paths is documentation alone. `tools/xtask/tests/docs_change_mbt.rs` replays it on `is_docs_change` and on the selector. `scope_select_parity.rs` compares the rule for paths with the Python rule on every tracked path.
 
 ## 4. 実測
 

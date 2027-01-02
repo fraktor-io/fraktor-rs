@@ -6,7 +6,31 @@ import DocsChange.Spec
 over every path and both kinds of file.
 
 `accepted_iff` and `rejected_iff` say that the function always answers and that its answer is
-`Spec.Accepted`. The other theorems follow from these two for whole families of paths. -/
+`Spec.Accepted`. The other theorems follow from these two for whole families of paths.
+
+`tools/xtask/specs/boundary/docs_change_boundary.qnt` states the same rules on paths whose parts are
+apart. `tools/xtask/tests/docs_change_mbt.rs` replays it on the classifier. Each negative control in
+the last column breaks the invariant of its row.
+
+| Theorem | Quint invariant | Negative control |
+|---|---|---|
+| `accepted_iff`, `rejected_iff` | `contractHolds` with `isAccepted` | every `mutant...Test` |
+| `irregular_is_rejected` | `irregularIsRejected` | `mutantSymbolicLinkTest` |
+| `ledger_file_iff` | `ledgerFile` | `mutantLedgerDataTest` |
+| `crate_file_is_rejected` | `crateFileIsRejected` | `mutantCratePageTest` |
+| `script_is_rejected` | `scriptIsRejected` | |
+| `workflow_file_iff` | `workflowFile` | |
+| `github_code_is_rejected` | `githubCodeIsRejected` | `mutantActionPageTest` |
+| `test_page_is_rejected` | `testPageIsRejected` | |
+| `tool_source_is_rejected` | `toolSourceIsRejected` | |
+| `model_is_rejected` | `modelIsRejected` | `mutantQuintModelTest` |
+| `docs_file_iff` | `docsFile` | |
+| `root_file_iff` | `rootFile` | |
+| `github_document_is_accepted` | `githubDocumentIsAccepted` | |
+| `site_file_iff` | `siteFile` | `mutantQuintModelTest` |
+
+The second half of `contractHolds`, about a change of several paths, has no theorem here. The model
+covers it for a sample of changes, with `mixedChangeTest` and `mutantMixedChangeTest`. -/
 
 namespace DocsChange.Proofs
 open Aeneas Aeneas.Std Result xtask_domain DocsChange.Spec
