@@ -727,12 +727,11 @@ mod step_script;
 mod check_needs;
 
 /// Replays `itf_cache_fetch_policy_boundary.qnt` (#4112). The edits of the model are made in the real
-/// action, `ci.yml`, and `main-pr-ci.yml`, and `xtask check-workflows` judges each of the files that
-/// they leave. In a negative control the command does not see one edit, so that it answers as it would
+/// action and the real workflows, and `xtask check-workflows` judges each of the files that they leave. In a negative control the command does not see one edit, so that it answers as it would
 /// without the rule.
 #[cfg(unix)]
 mod itf_cache_fetch {
-  use std::{cell::RefCell, fs, io, path::Path, rc::Rc, thread};
+  use std::{cell::RefCell, collections::BTreeMap, fs, io, path::Path, rc::Rc, thread};
 
   use quint_connect::{
     runner::{run_test, Config, RunConfig, TestConfig},
@@ -750,8 +749,15 @@ mod itf_cache_fetch {
   const ACTION: &str = ".github/actions/itf-cache-fetch/action.yml";
   const USES: &str = "./.github/actions/itf-cache-fetch";
   const WRITE_KEY: &str = "${{ secrets.ITF_CACHE_S3_RW_ACCESS_KEY_ID }}";
+  /// The expression with which a routed job hands over a secret of the bucket.
+  fn own_runner_reads(secret: &str) -> String {
+    format!("${{{{ runner.environment == 'self-hosted' && secrets.{secret} || '' }}}}")
+  }
+
   /// The run whose rules the negative controls take away.
   const FIRST_BROKEN: &str = "firstBrokenRuleTest";
+  /// The run in which the jobs of #4205 lose their fetch one after another.
+  const LATER_JOBS: &str = "laterJobsTest";
 
   #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
   #[serde(tag = "tag")]
@@ -809,10 +815,29 @@ mod itf_cache_fetch {
     ItfMbt,
     KernelNoStd,
     ItfCacheVerify,
+    CheckLints,
+    CheckTools,
+    Quint,
+    LinuxCoverage,
+    MutantsBaseline,
+    MutantsShards,
+    IgnoredTests,
   }
 
-  const JOBS: [Job; 5] =
-    [Job::CheckTestsWorkspace, Job::MergeGroupTests, Job::ItfMbt, Job::KernelNoStd, Job::ItfCacheVerify];
+  const JOBS: [Job; 12] = [
+    Job::CheckTestsWorkspace,
+    Job::MergeGroupTests,
+    Job::ItfMbt,
+    Job::KernelNoStd,
+    Job::ItfCacheVerify,
+    Job::CheckLints,
+    Job::CheckTools,
+    Job::Quint,
+    Job::LinuxCoverage,
+    Job::MutantsBaseline,
+    Job::MutantsShards,
+    Job::IgnoredTests,
+  ];
 
   impl Job {
     fn real(self) -> TraceJob {
@@ -822,6 +847,13 @@ mod itf_cache_fetch {
         | Self::ItfMbt => TraceJob::ItfMbt,
         | Self::KernelNoStd => TraceJob::KernelNoStd,
         | Self::ItfCacheVerify => TraceJob::ItfCacheVerify,
+        | Self::CheckLints => TraceJob::CheckLints,
+        | Self::CheckTools => TraceJob::CheckTools,
+        | Self::Quint => TraceJob::Quint,
+        | Self::LinuxCoverage => TraceJob::LinuxCoverage,
+        | Self::MutantsBaseline => TraceJob::MutantsBaseline,
+        | Self::MutantsShards => TraceJob::MutantsShards,
+        | Self::IgnoredTests => TraceJob::IgnoredTests,
       }
     }
   }
@@ -849,9 +881,9 @@ mod itf_cache_fetch {
     FetchLast(Job),
     TestFirst(Job),
     ChangeCall(Job),
+    SwapSecrets(Job),
     RenameRead(Job),
     NameWriteKey(Workflow),
-    SecretsInVerify,
     ReadBesideCall,
     RequireSecret(Input),
     WithholdSecret(Input),
@@ -896,7 +928,9 @@ mod itf_cache_fetch {
     /// The first line that `check-workflows` prints when this is the first broken rule.
     fn message(self) -> String {
       let action = |text: &str| format!("{ACTION}: {text} (#4112)");
-      let of_job = |job: Job, text: &str| format!("ci.yml: {}: {text} (#4112)", job.real().id());
+      let of_job = |job: Job, text: &str| {
+        format!("{}: {}: {text} (#4112)", job.real().workflow(), job.real().id())
+      };
       match self {
         | Self::ActionInputs => {
           action("its inputs must be the address and the two read-only keys, each empty by default")
@@ -912,7 +946,7 @@ mod itf_cache_fetch {
         | Self::ActionUnsafe => action("no step may write GITHUB_ENV, continue on an error, or have another key"),
         | Self::FetchChanged(job) => of_job(
           job,
-          "it must call itf-cache-fetch with the three read-only secrets and nothing else, and itf-cache-verify \
+          "it must call itf-cache-fetch with the three read-only secrets and nothing else, and on a runner of GitHub \
              without any",
         ),
         | Self::TestBeforeFetch(job) => of_job(job, "it must call itf-cache-fetch before its first test"),
@@ -920,7 +954,7 @@ mod itf_cache_fetch {
           of_job(job, "its command that reads the traces changed (TraceJob::reading_command)")
         },
         | Self::WriteKeyNamed => {
-          "ci.yml and main-pr-ci.yml may not name a write key of the ITF trace bucket (#4112)".into()
+          "only itf-cache-publish.yml may name a write key of the ITF trace bucket (#4112)".into()
         },
         | Self::BucketUsedElsewhere => {
           "only the call of itf-cache-fetch in a job of TraceJob may use the ITF trace bucket (#4112)".into()
@@ -951,12 +985,15 @@ mod itf_cache_fetch {
     seen: Seen,
   }
 
-  /// The three files that the model is about.
+  const CI: &str = "ci.yml";
+  const CALLER: &str = "main-pr-ci.yml";
+
+  /// The files that the model is about.
   #[derive(Clone)]
   struct Files {
-    action: Value,
-    ci:     Value,
-    caller: Value,
+    action:    Value,
+    /// `ci.yml`, its caller, and every other workflow with a job that reads traces.
+    workflows: BTreeMap<&'static str, Value>,
   }
 
   fn replace(value: &mut Value, from: &str, to: &str) {
@@ -971,17 +1008,23 @@ mod itf_cache_fetch {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(file);
         pr_signal_yaml::parse(&fs::read(path).unwrap()).unwrap()
       };
+      let names = JOBS.iter().map(|job| job.real().workflow()).chain([CI, CALLER]);
       Self {
-        action: read(ACTION),
-        ci:     read(".github/workflows/ci.yml"),
-        caller: read(".github/workflows/main-pr-ci.yml"),
+        action:    read(ACTION),
+        workflows: names.map(|name| (name, read(&format!(".github/workflows/{name}")))).collect(),
       }
     }
 
     fn write(&self, root: &Path) -> io::Result<()> {
       fs::write(root.join(ACTION), self.action.to_string())?;
-      fs::write(root.join(".github/workflows/ci.yml"), self.ci.to_string())?;
-      fs::write(root.join(".github/workflows/main-pr-ci.yml"), self.caller.to_string())
+      for (name, workflow) in &self.workflows {
+        fs::write(root.join(".github/workflows").join(name), workflow.to_string())?;
+      }
+      Ok(())
+    }
+
+    fn workflow(&mut self, name: &str) -> &mut Value {
+      self.workflows.get_mut(name).expect("a workflow of the model")
     }
 
     fn action_steps(&mut self) -> &mut Vec<Value> {
@@ -1006,12 +1049,13 @@ mod itf_cache_fetch {
       &mut self.action_steps()[at]
     }
 
-    fn steps(&mut self, job: &str) -> &mut Vec<Value> {
-      self.ci["jobs"][job]["steps"].as_array_mut().unwrap()
+    fn steps(&mut self, job: Job) -> &mut Vec<Value> {
+      let job = job.real();
+      self.workflow(job.workflow())["jobs"][job.id()]["steps"].as_array_mut().unwrap()
     }
 
     fn call_at(&mut self, job: Job) -> usize {
-      self.steps(job.real().id()).iter().position(|step| step["uses"] == USES).expect("the job calls the action")
+      self.steps(job).iter().position(|step| step["uses"] == USES).expect("the job calls the action")
     }
 
     /// Makes the edit of the model in the YAML.
@@ -1059,51 +1103,55 @@ mod itf_cache_fetch {
         | Edit::IgnoreFailure(command) => self.action_step(command)["continue-on-error"] = json!(true),
         | Edit::DropFetch(job) => {
           let at = self.call_at(job);
-          self.steps(job.real().id()).remove(at);
+          self.steps(job).remove(at);
         },
         | Edit::FetchLast(job) => {
           let at = self.call_at(job);
-          let call = self.steps(job.real().id()).remove(at);
-          self.steps(job.real().id()).push(call);
+          let call = self.steps(job).remove(at);
+          self.steps(job).push(call);
         },
         | Edit::TestFirst(job) => {
           // Where the reviewed job has its call, so behind the setup that other rules look at.
           let at = Self::reviewed().call_at(job);
-          self.steps(job.real().id()).insert(at, json!({ "run": "cargo test --locked -p fraktor-actor-kernel" }));
+          self.steps(job).insert(at, json!({ "run": "cargo test --locked -p fraktor-actor-kernel" }));
         },
         | Edit::ChangeCall(job) => {
           let at = self.call_at(job);
-          self.steps(job.real().id())[at]["if"] = json!("runner.os == 'Linux'");
+          self.steps(job)[at]["if"] = json!("runner.os == 'Linux'");
+        },
+        | Edit::SwapSecrets(job) => {
+          let at = self.call_at(job);
+          let call = self.steps(job)[at].as_object_mut().unwrap();
+          if call.remove("with").is_none() {
+            let inputs = [Input::Address, Input::KeyId, Input::SecretKey];
+            let secrets = inputs.map(|input| (input.input(), own_runner_reads(input.secret())));
+            call.insert("with".into(), json!(BTreeMap::from(secrets)));
+          }
         },
         | Edit::RenameRead(job) => {
           let command = job.real().reading_command();
-          for step in self.steps(job.real().id()) {
+          for step in self.steps(job) {
             if step["run"].as_str().is_some_and(|run| run.contains(command)) {
               replace(&mut step["run"], command, " -- cargo test --other ");
             }
           }
         },
         | Edit::NameWriteKey(Workflow::Called) => {
-          self.steps("fast-gates").push(json!({ "run": "true", "env": { "KEY": WRITE_KEY } }));
+          let steps = self.workflow(CI)["jobs"]["fast-gates"]["steps"].as_array_mut().unwrap();
+          steps.push(json!({ "run": "true", "env": { "KEY": WRITE_KEY } }));
         },
         | Edit::NameWriteKey(Workflow::Caller) => {
-          self.caller["jobs"]["ci"]["secrets"]["KEY"] = json!(WRITE_KEY);
-        },
-        | Edit::SecretsInVerify => {
-          let at = self.call_at(Job::ItfMbt);
-          let call = self.steps("itf-mbt")[at].clone();
-          let at = self.call_at(Job::ItfCacheVerify);
-          self.steps("itf-cache-verify").insert(at, call);
+          self.workflow(CALLER)["jobs"]["ci"]["secrets"]["KEY"] = json!(WRITE_KEY);
         },
         | Edit::ReadBesideCall => {
           let address = "${{ secrets.ITF_CACHE_S3_ENDPOINT }}";
-          self.steps("itf-mbt").push(json!({ "run": "true", "env": { "A": address } }));
+          self.steps(Job::ItfMbt).push(json!({ "run": "true", "env": { "A": address } }));
         },
         | Edit::RequireSecret(input) => {
-          self.ci["on"]["workflow_call"]["secrets"][input.secret()]["required"] = json!(true);
+          self.workflow(CI)["on"]["workflow_call"]["secrets"][input.secret()]["required"] = json!(true);
         },
         | Edit::WithholdSecret(input) => {
-          let secrets = self.caller["jobs"]["ci"]["secrets"].as_object_mut().unwrap();
+          let secrets = self.workflow(CALLER)["jobs"]["ci"]["secrets"].as_object_mut().unwrap();
           secrets.remove(input.secret()).expect("the caller passes the secret");
         },
       }
@@ -1200,10 +1248,10 @@ mod itf_cache_fetch {
 
   /// The step at which the command without the rule departs from the model, with the verdict that the
   /// model has there and the one that the command gives.
-  fn divergence(unseen: Edit) -> (usize, Verdict, Verdict) {
-    let (clean, wanted) = play(FIRST_BROKEN, None);
-    clean.unwrap_or_else(|error| panic!("{FIRST_BROKEN} must pass when every edit is seen: {error:#}"));
-    let (result, log) = play(FIRST_BROKEN, Some(unseen));
+  fn divergence(run: &str, unseen: Edit) -> (usize, Verdict, Verdict) {
+    let (clean, wanted) = play(run, None);
+    clean.unwrap_or_else(|error| panic!("{run} must pass when every edit is seen: {error:#}"));
+    let (result, log) = play(run, Some(unseen));
     let error = result.expect_err("an unseen edit must change the verdict");
     assert!(error.to_string().contains("State invariant failed"), "{unseen:?}: {error:#}");
     let step = log.len() - 1;
@@ -1213,13 +1261,14 @@ mod itf_cache_fetch {
   #[test]
   fn replays_every_edit_and_random_walks() {
     // The run, the number of its states, and the number of its verdicts.
-    const RUNS: [(&str, usize, usize); 7] = [
+    const RUNS: [(&str, usize, usize); 8] = [
       ("reviewedFilesTest", 2, 1),
       ("eachActionEditTest", 130, 43),
-      ("eachJobEditTest", 76, 25),
-      ("eachWiringEditTest", 31, 10),
+      ("eachJobEditTest", 217, 72),
+      ("eachWiringEditTest", 28, 9),
       (FIRST_BROKEN, 14, 6),
       ("returnedKeyTest", 5, 2),
+      (LATER_JOBS, 24, 8),
       ("init", 68, 18),
     ];
     thread::scope(|scope| {
@@ -1239,24 +1288,53 @@ mod itf_cache_fetch {
   fn accept_a_late_mask_diverges() {
     let wanted = Verdict::Refused(Rule::ActionCredentials);
     let seen = Verdict::Refused(Rule::TestBeforeFetch(Job::KernelNoStd));
-    assert_eq!(divergence(Edit::MaskLast), (6, wanted, seen));
+    assert_eq!(divergence(FIRST_BROKEN, Edit::MaskLast), (6, wanted, seen));
   }
 
   #[test]
   fn accept_a_leaked_key_diverges() {
     let write_key = Edit::NameWriteKey(Workflow::Called);
-    assert_eq!(divergence(write_key), (2, Verdict::Refused(Rule::WriteKeyNamed), Verdict::Accepted));
+    assert_eq!(divergence(FIRST_BROKEN, write_key), (2, Verdict::Refused(Rule::WriteKeyNamed), Verdict::Accepted));
     let build_key = Edit::ReadInput { command: Command::Build, input: Input::KeyId };
-    assert_eq!(divergence(build_key), (10, Verdict::Refused(Rule::ActionCredentials), Verdict::Accepted));
+    assert_eq!(divergence(FIRST_BROKEN, build_key), (10, Verdict::Refused(Rule::ActionCredentials), Verdict::Accepted));
     let quint_key = Edit::ReadInput { command: Command::Install, input: Input::SecretKey };
-    assert_eq!(divergence(quint_key), (13, Verdict::Refused(Rule::ActionCredentials), Verdict::Accepted));
+    assert_eq!(divergence(FIRST_BROKEN, quint_key), (13, Verdict::Refused(Rule::ActionCredentials), Verdict::Accepted));
   }
 
   #[test]
   fn accept_a_fetch_after_the_tests_diverges() {
     let wanted = Verdict::Refused(Rule::TestBeforeFetch(Job::KernelNoStd));
     let seen = Verdict::Refused(Rule::WriteKeyNamed);
-    assert_eq!(divergence(Edit::FetchLast(Job::KernelNoStd)), (4, wanted, seen));
+    assert_eq!(divergence(FIRST_BROKEN, Edit::FetchLast(Job::KernelNoStd)), (4, wanted, seen));
+  }
+
+  #[test]
+  fn accept_a_later_job_without_its_fetch_diverges() {
+    let later = [
+      Job::CheckLints,
+      Job::CheckTools,
+      Job::Quint,
+      Job::LinuxCoverage,
+      Job::MutantsBaseline,
+      Job::MutantsShards,
+      Job::IgnoredTests,
+    ];
+    thread::scope(|scope| {
+      for (at, job) in later.into_iter().enumerate() {
+        scope.spawn(move || {
+          let wanted = Verdict::Refused(Rule::TestBeforeFetch(job));
+          let found = divergence(LATER_JOBS, Edit::DropFetch(job));
+          assert_eq!(found, (3 * at + 2, wanted, Verdict::Accepted), "{job:?}");
+        });
+      }
+    });
+  }
+
+  #[test]
+  fn accept_a_secret_on_a_runner_of_github_diverges() {
+    let wanted = Verdict::Refused(Rule::FetchChanged(Job::LinuxCoverage));
+    let found = divergence(LATER_JOBS, Edit::SwapSecrets(Job::LinuxCoverage));
+    assert_eq!(found, (23, wanted, Verdict::Accepted));
   }
 }
 

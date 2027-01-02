@@ -143,6 +143,11 @@ import WorkflowsPolicy
 #print axioms workflows_domain.ItfCacheFetch.job_without_fetch_rejected
 #print axioms workflows_domain.ItfCacheFetch.changed_call_rejected
 #print axioms workflows_domain.ItfCacheFetch.trace_job_can_be_accepted
+#print axioms workflows_domain.ItfCacheFetch.call_spec
+#print axioms workflows_domain.ItfCacheFetch.call_fetches_iff
+#print axioms workflows_domain.ItfCacheFetch.secret_on_github_is_changed
+#print axioms workflows_domain.ItfCacheFetch.job_with_secret_on_github_rejected
+#print axioms workflows_domain.ItfCacheFetch.call_can_be_reviewed
 #print axioms workflows_domain.ItfCacheFetch.wiring_spec
 #print axioms workflows_domain.ItfCacheFetch.wiring_iff
 #print axioms workflows_domain.ItfCacheFetch.wiring_accepted_iff

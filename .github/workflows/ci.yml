@@ -269,14 +269,16 @@ jobs:
         run: makers ci-check-workflows-download
       - name: install-nextest
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- install-nextest "$RUNNER_TEMP/nextest.tar.gz" "$RUNNER_TEMP/nextest-bin"
-      # While the traces are in Git this finds every one of them and sends no request (#4112).
+      # While the traces are in Git this finds every one of them and sends no request (#4112). The
+      # routing table can send this job to a runner of GitHub, which gets no key and asks the public
+      # mirror (#4205).
       - &itf_cache_fetch
         name: Fetch the ITF traces that the checkout lacks
         uses: ./.github/actions/itf-cache-fetch
         with:
-          endpoint: ${{ secrets.ITF_CACHE_S3_ENDPOINT }}
-          access-key-id: ${{ secrets.ITF_CACHE_S3_ACCESS_KEY_ID }}
-          secret-access-key: ${{ secrets.ITF_CACHE_S3_SECRET_ACCESS_KEY }}
+          endpoint: ${{ runner.environment == 'self-hosted' && secrets.ITF_CACHE_S3_ENDPOINT || '' }}
+          access-key-id: ${{ runner.environment == 'self-hosted' && secrets.ITF_CACHE_S3_ACCESS_KEY_ID || '' }}
+          secret-access-key: ${{ runner.environment == 'self-hosted' && secrets.ITF_CACHE_S3_SECRET_ACCESS_KEY || '' }}
       # Builds and runs the part of the test executables that `xtask merge-group-split` gives this
       # shard, and writes the report and the inventory of that part.
       - name: Run workspace nextest shard
@@ -440,6 +442,8 @@ jobs:
           python3 scripts/check_crate_dependencies_test.py
           python3 scripts/check_crate_dependencies.py
           cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- crate-boundary
+      # One test of this tool replays cached traces (#4205).
+      - *itf_cache_fetch
       - name: actor source dependency directions (#930)
         id: Architecture
         run: cargo test --locked --manifest-path tools/actor-architecture/Cargo.toml
@@ -785,6 +789,9 @@ jobs:
       - uses: ./.github/actions/cargo-build-jobs
       - *verify_pr
       - *verify_group
+      # One test of the root package of tools/xtask always replays cached traces (#4205). The call
+      # stands before `npm ci`, because it has the keys of the bucket.
+      - *itf_cache_fetch
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - name: Replay draft decisions
         id: Draft
@@ -1616,6 +1623,15 @@ jobs:
           key: quint-mbt
           save-if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.triggering_actor == 'github-actions[bot]') && github.ref == 'refs/heads/main' }}
           workspaces: tools/kernel-source-tests
+      # Some ignored tests replay cached traces even in live mode (#4205). Before `npm ci`, so that no
+      # code of a package runs before the step that has the keys.
+      - name: Fetch the ITF traces that the checkout lacks
+        if: ${{ matrix.part == 'mbt' }}
+        uses: ./.github/actions/itf-cache-fetch
+        with:
+          endpoint: ${{ runner.environment == 'self-hosted' && secrets.ITF_CACHE_S3_ENDPOINT || '' }}
+          access-key-id: ${{ runner.environment == 'self-hosted' && secrets.ITF_CACHE_S3_ACCESS_KEY_ID || '' }}
+          secret-access-key: ${{ runner.environment == 'self-hosted' && secrets.ITF_CACHE_S3_SECRET_ACCESS_KEY || '' }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"

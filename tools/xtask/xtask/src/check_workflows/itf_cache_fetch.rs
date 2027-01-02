@@ -1,19 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Reads .github/actions/itf-cache-fetch, `ci.yml`, and its caller (#4112) for
+//! Reads .github/actions/itf-cache-fetch and the workflows (#4112) for
 //! `workflows_domain::itf_cache_fetch`, which decides what the action may do with the secrets of
 //! the bucket and which jobs fetch the traces before they read one.
-use std::fs;
+use std::{collections::BTreeMap, error::Error, fs};
 
 use serde_json::{json, Map, Value};
 use workflows_domain::itf_cache_fetch::{
-  fetch_action_fault, fetch_wiring_fault, trace_job_fault, FetchAction, FetchActionFault, FetchCommand, FetchStep,
-  FetchWiring, FetchWiringFault, InputUse, MaskForms, TraceJob, TraceJobFault, TraceStep,
+  fetch_action_fault, fetch_call_step, fetch_wiring_fault, trace_job_fault, CallSecrets, FetchAction,
+  FetchActionFault, FetchCall, FetchCommand, FetchStep, FetchWiring, FetchWiringFault, InputUse, MaskForms, TraceJob,
+  TraceJobFault, TraceRunner, TraceStep,
 };
 
 use super::Check;
 
 const FILE: &str = ".github/actions/itf-cache-fetch/action.yml";
 const ACTION: &str = "./.github/actions/itf-cache-fetch";
+/// Part of every `uses` that names the action, also of one that takes it from another ref.
+const ANY_ACTION: &str = ".github/actions/itf-cache-fetch";
+const SECRET_PREFIX: &str = "ITF_CACHE_S3_";
+/// The workflow that fills the bucket. `itf_cache_publish` judges it.
+const PUBLISHER: &str = "itf-cache-publish.yml";
+const CI: &str = "ci.yml";
+const CALLER: &str = "main-pr-ci.yml";
 const BUILD: &str = "cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask";
 const FETCH: &str = r#"tools/xtask/target/debug/xtask itf-cache fetch --defer-missing "$GITHUB_OUTPUT""#;
 const GENERATE: &str = "tools/xtask/target/debug/xtask itf-cache fetch --offline --generate-missing";
@@ -171,24 +179,18 @@ fn action_steps(steps: &[Value]) -> Vec<FetchStep> {
   found
 }
 
-/// The step with which a job calls the action. `itf-cache-verify` runs on a runner of GitHub and
-/// passes no secret.
-fn reviewed_call(job: TraceJob) -> Map<String, Value> {
-  match job {
-    | TraceJob::ItfCacheVerify => mirror_call(),
-    | _ => bucket_call(),
-  }
-}
-
 /// The call without an input, which asks the public mirror alone.
 pub(super) fn mirror_call() -> Map<String, Value> {
   Map::from_iter([("uses".to_owned(), json!(ACTION))])
 }
 
-/// The call with the address and the read-only keys.
-fn bucket_call() -> Map<String, Value> {
-  let with = INPUTS.iter().map(|(input, secret)| ((*input).to_owned(), json!(format!("${{{{ secrets.{secret} }}}}"))));
-  Map::from_iter([("uses".to_owned(), json!(ACTION)), ("with".to_owned(), Value::Object(with.collect()))])
+/// The address and the read-only keys, each under the name of its input. The routing table sends some
+/// runs to a runner of GitHub, a manual one even with secrets, so each expression asks for the runner
+/// that the job really got and is empty on one of GitHub (#4205).
+fn bucket_inputs() -> Value {
+  let on_own_runner =
+    |secret: &str| json!(format!("${{{{ runner.environment == 'self-hosted' && secrets.{secret} || '' }}}}"));
+  Value::Object(INPUTS.iter().map(|(input, secret)| ((*input).to_owned(), on_own_runner(secret))).collect())
 }
 
 /// A step without its name.
@@ -198,14 +200,37 @@ pub(super) fn unnamed(step: &Value) -> Map<String, Value> {
   step
 }
 
-fn trace_step_of(job: TraceJob, step: &Value) -> TraceStep {
+/// A label of a runner of GitHub names no self-hosted one, and the routed expression does.
+fn runner_of(job: &Value) -> TraceRunner {
+  if job["runs-on"].to_string().contains("self-hosted") {
+    TraceRunner::Routed
+  } else {
+    TraceRunner::GitHub
+  }
+}
+
+fn call_of(job: TraceJob, step: &Value) -> FetchCall {
+  FetchCall {
+    secrets:         match step.get("with") {
+      | None => CallSecrets::Nothing,
+      | Some(with) if *with == bucket_inputs() => CallSecrets::ReadOnly,
+      | Some(_) => CallSecrets::Other,
+    },
+    other_condition: step.get("if") != job.fetch_condition().map(Value::from).as_ref(),
+    unknown_key:     unnamed(step).keys().any(|key| !matches!(key.as_str(), "uses" | "with" | "if")),
+  }
+}
+
+fn names_the_action(step: &Value) -> bool {
+  step["uses"].as_str().is_some_and(|uses| uses.contains(ANY_ACTION))
+}
+
+fn trace_step_of(job: TraceJob, runner: TraceRunner, step: &Value) -> TraceStep {
   if step["uses"] == ACTION {
-    return match job {
-      | _ if unnamed(step) == reviewed_call(job) => TraceStep::Fetch,
-      // `uses_the_bucket` reports it.
-      | TraceJob::ItfCacheVerify if step.to_string().contains("ITF_CACHE_S3_") => TraceStep::Other,
-      | _ => TraceStep::ChangedFetch,
-    };
+    return fetch_call_step(runner, call_of(job, step));
+  }
+  if names_the_action(step) {
+    return TraceStep::ChangedFetch;
   }
   let run = step["run"].as_str().unwrap_or_default();
   if run.contains(job.reading_command()) {
@@ -221,32 +246,50 @@ fn steps_of(value: &Value) -> &[Value] {
   value["steps"].as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
-/// A job that names a secret of the bucket or the action. In a job of [`TraceJob`], only the steps
-/// that call the action may, and in `itf-cache-verify` only the call without a secret.
-fn uses_the_bucket(name: &str, job: &Value) -> bool {
+/// A job that uses the bucket or the action beside the calls that `trace_job_fault` judges.
+fn uses_the_bucket(workflow: &str, name: &str, job: &Value) -> bool {
   let mut rest = job.clone();
-  let known = TraceJob::ALL.into_iter().find(|known| known.id() == name);
-  if let (Some(known), Some(steps)) = (known, rest["steps"].as_array_mut()) {
-    steps.retain(|step| {
-      step["uses"] != ACTION || known == TraceJob::ItfCacheVerify && unnamed(step) != reviewed_call(known)
-    });
+  if TraceJob::ALL.iter().any(|known| known.workflow() == workflow && known.id() == name) {
+    if let Some(steps) = rest["steps"].as_array_mut() {
+      steps.retain(|step| !names_the_action(step));
+    }
   }
   let text = rest.to_string();
-  text.contains("ITF_CACHE_S3_") || text.contains(ACTION)
+  text.contains(SECRET_PREFIX) || text.contains(ANY_ACTION)
 }
 
-fn wiring_of(ci: &Value, jobs: &Map<String, Value>, caller: &Value) -> FetchWiring {
-  let declared = &ci["on"]["workflow_call"]["secrets"];
-  let passed = &caller["jobs"]["ci"]["secrets"];
-  let other_caller = caller["jobs"].as_object().is_some_and(|jobs| {
-    jobs.iter().any(|(name, job)| name != "ci" && uses_the_bucket(name, job))
-  });
+/// Whether a workflow uses the bucket in another place than a reviewed one. The caller passes the
+/// secrets to `ci.yml` in its job `ci`, which `passed_secrets` judges.
+fn has_other_user(workflow: &str, doc: &Value) -> bool {
+  doc["env"].to_string().contains(SECRET_PREFIX)
+    || doc["jobs"].as_object().into_iter().flatten().any(|(name, job)| {
+      (workflow != CALLER || name != "ci") && uses_the_bucket(workflow, name, job)
+    })
+}
+
+fn wiring_of(workflows: &BTreeMap<String, Value>) -> FetchWiring {
+  let declared = &workflows[CI]["on"]["workflow_call"]["secrets"];
+  let passed = &workflows[CALLER]["jobs"]["ci"]["secrets"];
   FetchWiring {
-    names_write_key:  [ci, caller].iter().any(|workflow| workflow.to_string().contains("ITF_CACHE_S3_RW_")),
-    other_user:       other_caller || jobs.iter().any(|(name, job)| uses_the_bucket(name, job)),
+    names_write_key:  workflows.values().any(|workflow| workflow.to_string().contains("ITF_CACHE_S3_RW_")),
+    other_user:       workflows.iter().any(|(name, workflow)| has_other_user(name, workflow)),
     optional_secrets: INPUTS.iter().all(|(_, secret)| declared[*secret]["required"] == false),
     passed_secrets:   INPUTS.iter().all(|(_, secret)| passed[*secret] == format!("${{{{ secrets.{secret} }}}}")),
   }
+}
+
+/// Every workflow but the publishing one.
+fn workflows() -> Result<BTreeMap<String, Value>, Box<dyn Error>> {
+  let mut found = BTreeMap::new();
+  for entry in fs::read_dir(".github/workflows")? {
+    let path = entry?.path();
+    let name = path.file_name().and_then(|name| name.to_str()).ok_or("workflow name")?;
+    if name != PUBLISHER && matches!(path.extension().and_then(|end| end.to_str()), Some("yaml" | "yml")) {
+      let doc = pr_signal_yaml::parse(&fs::read(&path)?).map_err(|err| format!("{name}: {err}"))?;
+      found.insert(name.to_owned(), doc);
+    }
+  }
+  Ok(found)
 }
 
 fn explain_action(fault: FetchActionFault) -> &'static str {
@@ -267,7 +310,8 @@ fn explain_action(fault: FetchActionFault) -> &'static str {
 fn explain_job(fault: TraceJobFault) -> &'static str {
   match fault {
     | TraceJobFault::ChangedFetch => {
-      "it must call itf-cache-fetch with the three read-only secrets and nothing else, and itf-cache-verify without any"
+      "it must call itf-cache-fetch with the three read-only secrets and nothing else, and on a runner of GitHub \
+       without any"
     },
     | TraceJobFault::ReadBeforeFetch => "it must call itf-cache-fetch before its first test",
     | TraceJobFault::NoRead => "its command that reads the traces changed (TraceJob::reading_command)",
@@ -276,7 +320,7 @@ fn explain_job(fault: TraceJobFault) -> &'static str {
 
 fn explain_wiring(fault: FetchWiringFault) -> &'static str {
   match fault {
-    | FetchWiringFault::WriteKey => "ci.yml and main-pr-ci.yml may not name a write key of the ITF trace bucket",
+    | FetchWiringFault::WriteKey => "only itf-cache-publish.yml may name a write key of the ITF trace bucket",
     | FetchWiringFault::OtherUser => "only the call of itf-cache-fetch in a job of TraceJob may use the ITF trace bucket",
     | FetchWiringFault::OptionalSecrets => {
       "ci.yml: workflow_call must declare the three ITF_CACHE_S3_* secrets with required: false"
@@ -285,21 +329,23 @@ fn explain_wiring(fault: FetchWiringFault) -> &'static str {
   }
 }
 
-pub(super) fn check(ci: &Value, caller: &Value) -> Check {
+pub(super) fn check() -> Check {
   let action: Value = pr_signal_yaml::parse(&fs::read(FILE).map_err(|err| format!("{FILE}: {err}"))?)?;
   let steps = action_steps(steps_of(&action["runs"]));
   let facts = FetchAction { reviewed_inputs: reviewed_inputs(&action), steps: &steps };
   if let Some(fault) = fetch_action_fault(facts) {
     return Err(format!("{FILE}: {} (#4112)", explain_action(fault)).into());
   }
-  let jobs = ci["jobs"].as_object().ok_or("missing jobs")?;
+  let workflows = workflows()?;
   for job in TraceJob::ALL {
-    let steps: Vec<_> = steps_of(&ci["jobs"][job.id()]).iter().map(|step| trace_step_of(job, step)).collect();
+    let doc = workflows.get(job.workflow()).ok_or_else(|| format!("missing {}", job.workflow()))?;
+    let doc = &doc["jobs"][job.id()];
+    let steps: Vec<_> = steps_of(doc).iter().map(|step| trace_step_of(job, runner_of(doc), step)).collect();
     if let Some(fault) = trace_job_fault(&steps) {
-      return Err(format!("ci.yml: {}: {} (#4112)", job.id(), explain_job(fault)).into());
+      return Err(format!("{}: {}: {} (#4112)", job.workflow(), job.id(), explain_job(fault)).into());
     }
   }
-  match fetch_wiring_fault(wiring_of(ci, jobs, caller)) {
+  match fetch_wiring_fault(wiring_of(&workflows)) {
     | Some(fault) => Err(format!("{} (#4112)", explain_wiring(fault)).into()),
     | None => Ok(()),
   }

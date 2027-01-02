@@ -475,7 +475,7 @@ fn validate(needs: Option<Value>) -> Check {
   crate::workflow_route::check()?;
   issue_readers(&ci, &caller)?;
   sccache::check(&ci, &caller)?;
-  itf_cache_fetch::check(&ci, &caller)?;
+  itf_cache_fetch::check()?;
   let selector = &ci["jobs"]["pr-ci-jobs"];
   let steps = selector["steps"].as_array().ok_or("missing CI selector steps")?;
   if selector["timeout-minutes"] != SELECTOR_TIMEOUT_MINUTES

@@ -186,11 +186,16 @@ pub(super) fn quint_job_structural(job: &Value) -> bool {
     s["uses"] == "./.github/actions/workspace-rust"
       && s["if"] == "matrix.part == 'mbt' || matrix.part == 'fixtures' || matrix.part == 'specs'"
   });
+  // `itf_cache_fetch::check` judges the form of the call. Here it stands before every step that runs
+  // code of a package, because it has the keys of the bucket (#4205).
+  let fetch_idx = steps.iter().position(|s| s["uses"] == "./.github/actions/itf-cache-fetch");
   let node_idx = steps.iter().position(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/setup-node@")));
   let npm_idx = steps.iter().position(|s| s["name"] == "npm ci" && s["run"] == "npm ci");
   let evaluator_idx = steps.iter().position(|s| s["uses"] == "./.github/actions/quint-evaluator");
-  let setup_ok =
-    matches!((checkout_idx, rust_idx, node_idx, npm_idx, evaluator_idx), (Some(c), Some(r), Some(n), Some(i), Some(e)) if c < r && n < i && i < e);
+  let setup_ok = matches!(
+    (checkout_idx, rust_idx, fetch_idx, node_idx, npm_idx, evaluator_idx),
+    (Some(c), Some(r), Some(f), Some(n), Some(i), Some(e)) if c < r && r < f && f < n && n < i && i < e
+  );
   let specs_ok = steps.iter().any(|s| {
     s["name"] == "quint typecheck, test, and a short run"
       && s["if"] == "${{ matrix.part == 'specs' }}"

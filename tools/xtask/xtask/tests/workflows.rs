@@ -3128,12 +3128,13 @@ fn assert_lint_mutation_rejected(
   fs::write(&ci_path, mutate_lint_step(base_ci, id, mutate).to_string()).unwrap();
   let output = Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root).arg("check-workflows").output().unwrap();
   let stderr = String::from_utf8_lossy(&output.stderr);
-  assert!(
-    !output.status.success()
-      && stderr.contains(&format!("expected reviewed step: {id}"))
-      && stderr.contains("layout=false"),
-    "{id} ({label}): {stderr}"
-  );
+  // Without its command, `Architecture` reads no trace, and the rule about the fetch comes first (#4205).
+  let named = if (id, label) == ("Architecture", "noop run") {
+    stderr.contains("ci.yml: check-lints: its command that reads the traces changed")
+  } else {
+    stderr.contains(&format!("expected reviewed step: {id}")) && stderr.contains("layout=false")
+  };
+  assert!(!output.status.success() && named, "{id} ({label}): {stderr}");
 }
 
 #[derive(Clone, Copy)]
@@ -3242,6 +3243,11 @@ fn check_lints_rejects_missing_commands_and_attributes() {
       ),
     ),
     ("Architecture", "unexpected working-directory", LintMutation::SetWorkdir("/tmp")),
+    (
+      "Architecture",
+      "tests that are only built",
+      LintMutation::ReplaceRun("actor-architecture/Cargo.toml", "actor-architecture/Cargo.toml --no-run"),
+    ),
     (
       "Hosts",
       "dropped hosts script",

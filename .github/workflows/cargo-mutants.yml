@@ -79,6 +79,8 @@ jobs:
         if: ${{ inputs.mbt == true }}
         with:
           token: ${{ github.token }}
+      # A runner of GitHub gets no key, so this asks the public mirror alone (#4205).
+      - uses: ./.github/actions/itf-cache-fetch
       - name: Run the baseline tests
         id: baseline
         run: makers ci-cargo-mutants-baseline
@@ -143,6 +145,8 @@ jobs:
         if: ${{ inputs.mbt == true }}
         with:
           token: ${{ github.token }}
+      # A runner of GitHub gets no key, so this asks the public mirror alone (#4205).
+      - uses: ./.github/actions/itf-cache-fetch
       - name: Run cargo-mutants shard
         run: makers ci-cargo-mutants-shard
         env:

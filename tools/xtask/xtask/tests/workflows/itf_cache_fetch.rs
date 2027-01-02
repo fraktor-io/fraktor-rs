@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Each weakened form of .github/actions/itf-cache-fetch and of its wiring in `ci.yml` and
-//! `main-pr-ci.yml` is rejected for its own reason (#4112).
+//! Each weakened form of .github/actions/itf-cache-fetch and of its wiring in the workflows is
+//! rejected for its own reason (#4112).
 
 use std::{fs, path::Path, process::Command, thread};
 
@@ -11,6 +11,10 @@ use super::{copy_workflow_repo, ROOT};
 const ACTION: &str = ".github/actions/itf-cache-fetch/action.yml";
 const CI: &str = ".github/workflows/ci.yml";
 const CALLER: &str = ".github/workflows/main-pr-ci.yml";
+const COVERAGE: &str = ".github/workflows/linux-coverage.yml";
+const MUTANTS: &str = ".github/workflows/cargo-mutants.yml";
+const IGNORED: &str = ".github/workflows/ignored-tests.yml";
+const CODEQL: &str = ".github/workflows/codeql.yml";
 const USES: &str = "./.github/actions/itf-cache-fetch";
 const WRITE_KEY: &str = "${{ secrets.ITF_CACHE_S3_RW_ACCESS_KEY_ID }}";
 
@@ -51,6 +55,32 @@ fn late_fetch(doc: &mut Value, job: &str) {
   steps(doc, job).swap(at, at + 1);
 }
 
+/// Puts the fetch behind every other step.
+fn last_fetch(doc: &mut Value, job: &str) {
+  let at = fetch_at(doc, job);
+  let call = steps(doc, job).remove(at);
+  steps(doc, job).push(call);
+}
+
+/// Passes the address and the two read-only keys, as a routed job does.
+fn with_secrets(doc: &mut Value, job: &str) {
+  pass(doc, job, "runner.environment == 'self-hosted' && ", " || ''");
+}
+
+/// Passes the three secrets, each between `before` and `after` in its expression.
+fn pass(doc: &mut Value, job: &str, before: &str, after: &str) {
+  let read = |secret: &str| json!(format!("${{{{ {before}secrets.ITF_CACHE_S3_{secret}{after} }}}}"));
+  fetch(doc, job)["with"] = json!({
+    "endpoint": read("ENDPOINT"),
+    "access-key-id": read("ACCESS_KEY_ID"),
+    "secret-access-key": read("SECRET_ACCESS_KEY"),
+  });
+}
+
+fn without_secrets(doc: &mut Value, job: &str) {
+  fetch(doc, job).as_object_mut().unwrap().remove("with").unwrap();
+}
+
 const INPUTS: &str = "its inputs must be";
 const CREDENTIALS: &str = "a step may read only what it needs";
 const MASK: &str = "it must mask the address, its authority, and its host";
@@ -58,7 +88,8 @@ const STEPS: &str = "it must build xtask, mask the address, and run";
 const UNSAFE: &str = "no step may write GITHUB_ENV";
 const CHANGED: &str = "it must call itf-cache-fetch with the three read-only secrets and nothing else";
 const LATE: &str = "it must call itf-cache-fetch before its first test";
-const WRITE: &str = "may not name a write key";
+const WRITE: &str = "only itf-cache-publish.yml may name a write key";
+const READ: &str = "its command that reads the traces changed";
 const OTHER: &str = "only the call of itf-cache-fetch in a job of TraceJob";
 
 const CASES: &[Case] = &[
@@ -175,6 +206,112 @@ const CASES: &[Case] = &[
       let call = fetch(d, "itf-mbt").clone();
       steps(d, "itf-cache-verify").insert(2, call);
     },
+    CHANGED,
+  ),
+  // The jobs that #4205 added.
+  (CI, "check-lints without it", |d| without_fetch(d, "check-lints"), "ci.yml: check-lints: it must call"),
+  (CI, "check-tools without it", |d| without_fetch(d, "check-tools"), "ci.yml: check-tools: it must call"),
+  (CI, "quint without it", |d| without_fetch(d, "quint"), "ci.yml: quint: it must call"),
+  (COVERAGE, "the coverage without it", |d| without_fetch(d, "coverage"), "linux-coverage.yml: coverage: it must call"),
+  (MUTANTS, "the baseline without it", |d| without_fetch(d, "baseline"), "cargo-mutants.yml: baseline: it must call"),
+  (MUTANTS, "the mutant shards without it", |d| without_fetch(d, "shards"), "cargo-mutants.yml: shards: it must call"),
+  (IGNORED, "the ignored tests without it", |d| without_fetch(d, "run"), "ignored-tests.yml: run: it must call"),
+  (CI, "a late fetch in check-lints", |d| late_fetch(d, "check-lints"), LATE),
+  (CI, "a late fetch in check-tools", |d| last_fetch(d, "check-tools"), LATE),
+  (CI, "a late fetch in quint", |d| last_fetch(d, "quint"), LATE),
+  (COVERAGE, "a late fetch in the coverage", |d| late_fetch(d, "coverage"), LATE),
+  (MUTANTS, "a late fetch in the baseline", |d| late_fetch(d, "baseline"), LATE),
+  (MUTANTS, "a late fetch in the mutant shards", |d| late_fetch(d, "shards"), LATE),
+  (IGNORED, "a late fetch in the ignored tests", |d| last_fetch(d, "run"), LATE),
+  (CI, "secrets for itf-cache-verify", |d| with_secrets(d, "itf-cache-verify"), CHANGED),
+  (COVERAGE, "secrets for the coverage", |d| with_secrets(d, "coverage"), CHANGED),
+  (MUTANTS, "secrets for the baseline", |d| with_secrets(d, "baseline"), CHANGED),
+  (MUTANTS, "secrets for the mutant shards", |d| with_secrets(d, "shards"), CHANGED),
+  (IGNORED, "secrets for the ignored tests", |d| with_secrets(d, "run"), CHANGED),
+  // The routing table sends a manual run, which has the secrets, to a runner of GitHub.
+  (CI, "secrets on every runner", |d| pass(d, "itf-mbt", "", ""), CHANGED),
+  (CI, "secrets on every runner of quint", |d| pass(d, "quint", "", ""), CHANGED),
+  (CI, "secrets on every runner of check-tools", |d| pass(d, "check-tools", "", ""), CHANGED),
+  (
+    CI,
+    "secrets on a runner of GitHub alone",
+    |d| pass(d, "check-lints", "runner.environment == 'github-hosted' && ", " || ''"),
+    CHANGED,
+  ),
+  (
+    CI,
+    "one secret on every runner",
+    |d| fetch(d, "itf-mbt")["with"]["endpoint"] = json!("${{ secrets.ITF_CACHE_S3_ENDPOINT }}"),
+    CHANGED,
+  ),
+  (CI, "check-lints without the secrets", |d| without_secrets(d, "check-lints"), CHANGED),
+  (CI, "check-tools without the secrets", |d| without_secrets(d, "check-tools"), CHANGED),
+  (CI, "quint without the secrets", |d| without_secrets(d, "quint"), CHANGED),
+  (
+    COVERAGE,
+    "the coverage on a self-hosted runner without the secrets",
+    |d| d["jobs"]["coverage"]["runs-on"] = json!(["self-hosted", "linux", "fraktor"]),
+    CHANGED,
+  ),
+  (
+    COVERAGE,
+    "the action of another ref",
+    |d| fetch(d, "coverage")["uses"] = json!("fraktor-io/fraktor-rs/.github/actions/itf-cache-fetch@main"),
+    CHANGED,
+  ),
+  (MUTANTS, "an ignored failure", |d| fetch(d, "baseline")["continue-on-error"] = json!(true), CHANGED),
+  (IGNORED, "a fetch for one shard", |d| fetch(d, "run")["if"] = json!("matrix.shard == 'actor'"), CHANGED),
+  (CI, "a fetch for another part of quint", |d| fetch(d, "quint")["if"] = json!("matrix.part == 'specs'"), CHANGED),
+  (
+    CI,
+    "a fetch for every part of quint",
+    |d| drop(fetch(d, "quint").as_object_mut().unwrap().remove("if")),
+    CHANGED,
+  ),
+  (
+    CI,
+    "code of packages before the keys in quint",
+    |d| {
+      let at = fetch_at(d, "quint");
+      let call = steps(d, "quint").remove(at);
+      let npm = steps(d, "quint").iter().position(|step| step["run"] == "npm ci").unwrap();
+      steps(d, "quint").insert(npm + 1, call);
+    },
+    "quint_job_structural",
+  ),
+  (
+    CI,
+    "two jobs without it",
+    |d| {
+      without_fetch(d, "quint");
+      without_fetch(d, "check-lints");
+    },
+    "ci.yml: check-lints: it must call",
+  ),
+  (
+    COVERAGE,
+    "another command of the coverage",
+    |d| {
+      let at = fetch_at(d, "coverage");
+      replace(&mut steps(d, "coverage")[at + 1]["run"], "--bin coverage -- run", "--bin coverage -- all");
+    },
+    READ,
+  ),
+  (COVERAGE, "a write key for the coverage", |d| steps(d, "coverage")[0]["env"] = json!({ "KEY": WRITE_KEY }), WRITE),
+  (
+    COVERAGE,
+    "the address for a whole workflow",
+    |d| d["env"] = json!({ "A": "${{ secrets.ITF_CACHE_S3_ENDPOINT }}" }),
+    OTHER,
+  ),
+  (MUTANTS, "the action in a job without traces", |d| steps(d, "aggregate").push(json!({ "uses": USES })), OTHER),
+  (
+    CODEQL,
+    "the address in a workflow without traces",
+    |d| {
+      let job = d["jobs"].as_object_mut().unwrap().values_mut().next().unwrap();
+      job["env"]["A"] = json!("${{ secrets.ITF_CACHE_S3_ENDPOINT }}");
+    },
     OTHER,
   ),
   (
@@ -200,7 +337,7 @@ const CASES: &[Case] = &[
         }
       }
     },
-    "its command that reads the traces changed",
+    READ,
   ),
 ];
 
@@ -218,7 +355,7 @@ fn judge(file: &str, edit: impl Fn(&mut Value)) -> (bool, String) {
 
 #[test]
 fn each_weakened_fetch_is_rejected() {
-  for file in [ACTION, CI, CALLER] {
+  for file in [ACTION, CI, CALLER, COVERAGE, MUTANTS, IGNORED, CODEQL] {
     let (passed, error) = judge(file, |_| ());
     assert!(passed, "{file}: {error}");
   }

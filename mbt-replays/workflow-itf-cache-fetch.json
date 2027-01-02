@@ -17,6 +17,8 @@
   "negative_controls": [
     "workflow-itf-cache-fetch-accept-late-mask-negative",
     "workflow-itf-cache-fetch-accept-leaked-key-negative",
-    "workflow-itf-cache-fetch-accept-late-fetch-negative"
+    "workflow-itf-cache-fetch-accept-late-fetch-negative",
+    "workflow-itf-cache-fetch-accept-unfetched-later-job-negative",
+    "workflow-itf-cache-fetch-accept-hosted-secret-negative"
   ]
 }
