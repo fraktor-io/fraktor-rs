@@ -5,16 +5,19 @@
 // Members of a cluster as their owner sees them: which changes of the status a member accepts, which
 // of two members is older, which of two views of a member a merge keeps, and how nodes are ordered.
 //
+// The leader counts up from the number of the youngest member, so it can hand out the number of a member that
+// is not up. The two then have the same age, and the address decides.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:83-105, cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:120-121, cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:132-138, cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:205-225, cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:301-311, cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:352-356
+// impl: cluster/src/main/scala/org/apache/pekko/cluster/ClusterDaemon.scala:1486-1502, cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:83-105, cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:120-121, cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:132-138, cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:205-225, cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:301-311, cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:352-356
 // spec: cluster/src/test/scala/org/apache/pekko/cluster/MemberOrderingSpec.scala:64-101, cluster/src/test/scala/org/apache/pekko/cluster/GossipSpec.scala:127-139, cluster/src/multi-jvm/scala/org/apache/pekko/cluster/NodeMembershipSpec.scala:73-78
 // Differences: none.
 module member_status_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:121
   pure val NOT_UP_NUMBER = 2147483647
 
-  // fraktor-added: a negative number, the first one a leader hands out, and the last one below the number of a member that is not up.
-  pure val UP_NUMBERS = Set(-1, 1, 2147483646)
+  // fraktor-added: a negative number, the first one a leader hands out, and the last two, of which the higher one is also the number of a member that is not up.
+  pure val UP_NUMBERS = Set(-1, 1, 2147483646, 2147483647)
 
   // fraktor-added: host and port of a node, as its place in the order of the addresses.
   pure val ADDRESSES = Set(1, 2)
@@ -73,6 +76,7 @@ module member_status_contract {
     | CompareNodes({ side: Side })
     | MutantRemovedRises({ side: Side, status: Status })
     | MutantNotUpIsOldest({ side: Side })
+    | MutantNotUpIsYoungest({ side: Side })
     | MutantUpBeatsDown({ side: Side })
     | MutantJoiningBeatsUp({ side: Side })
     | MutantTieOnUid({ side: Side })
@@ -119,23 +123,15 @@ module member_status_contract {
     | ReadyForShutdown => Set(PreparingForShutdown)
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:86-91
-  pure def olderInOneDataCenter(a: Member, b: Member): bool = match a.rise {
-    | NotUp => match b.rise {
-        | NotUp => a.address < b.address
-        | UpAt(n) => false
-      }
-    | UpAt(mine) => match b.rise {
-        | NotUp => true
-        | UpAt(theirs) => if (mine == theirs) a.address < b.address else mine < theirs
-      }
-  }
-
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:121
   pure def upNumber(m: Member): int = match m.rise {
     | NotUp => NOT_UP_NUMBER
     | UpAt(n) => n
   }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:86-91
+  pure def olderInOneDataCenter(a: Member, b: Member): bool =
+    if (upNumber(a) == upNumber(b)) a.address < b.address else upNumber(a) < upNumber(b)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:211-223
   pure def firstWins(a: Status, b: Status): bool =
@@ -279,9 +275,20 @@ module member_status_contract {
   // fraktor-added: negative control, a member without a number that is older than one with a number.
   action mutantNotUpIsOldest(side: Side): bool = all {
     memberAt(state, side).rise == NotUp,
-    memberAt(state, opposite(side)).rise != NotUp,
+    upNumber(memberAt(state, opposite(side))) < NOT_UP_NUMBER,
     state' = { ...state, answer: IsOlder(true) },
     lastAction' = MutantNotUpIsOldest({ side: side }),
+  }
+
+  // fraktor-added: negative control, a member with the highest number that is older than one without a number, although its address is higher.
+  action mutantNotUpIsYoungest(side: Side): bool = {
+    val a = memberAt(state, side)
+    val b = memberAt(state, opposite(side))
+    all {
+      a.rise == UpAt(NOT_UP_NUMBER) and b.rise == NotUp and a.address > b.address,
+      state' = { ...state, answer: IsOlder(true) },
+      lastAction' = MutantNotUpIsYoungest({ side: side }),
+    }
   }
 
   // fraktor-added: negative control, a merge that forgets that a member is down.
@@ -339,6 +346,7 @@ module member_status_contract {
     | Merge(call) => call.side
     | CompareNodes(call) => call.side
     | MutantNotUpIsOldest(call) => call.side
+    | MutantNotUpIsYoungest(call) => call.side
     | MutantUpBeatsDown(call) => call.side
     | MutantJoiningBeatsUp(call) => call.side
     | MutantTieOnUid(call) => call.side
@@ -446,6 +454,22 @@ module member_status_contract {
     .then(markUp(Right, -1))
     .then(compareAge(Right)).expect(state.answer == IsOlder(true) and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster/src/main/scala/org/apache/pekko/cluster/ClusterDaemon.scala:1486-1502
+  run highestNumberTest = init
+    .then(markUp(Right, 2147483646))
+    .then(compareAge(Right)).expect(state.answer == IsOlder(true) and invariant)
+    .then(join(Right, 2, 0, DefaultDc))
+    .then(markUp(Right, NOT_UP_NUMBER)).expect(state.right.status == Up and state.right.rise == UpAt(NOT_UP_NUMBER) and invariant)
+    .then(compareAge(Right)).expect(state.answer == IsOlder(false) and invariant)
+    .then(compareAge(Left)).expect(state.answer == IsOlder(true) and invariant)
+    .then(markUp(Left, NOT_UP_NUMBER)).then(compareAge(Left)).expect(state.answer == IsOlder(true) and invariant)
+    .then(compareAge(Right)).expect(state.answer == IsOlder(false) and invariant)
+    .then(merge(Right)).expect(state.answer == Kept(Left) and invariant)
+    .then(join(Right, 2, 0, DefaultDc))
+    .then(compareAge(Left)).expect(state.answer == IsOlder(true) and invariant)
+    .then(markUp(Right, 2147483646))
+    .then(compareAge(Left)).expect(state.answer == IsOlder(false) and invariant)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:84-87
   run dataCentersTest = init
     .then(join(Right, 2, 0, OtherDc))
@@ -479,6 +503,10 @@ module member_status_contract {
 
   // fraktor-added: this negative control breaks the contract.
   run mutantNotUpIsOldestTest = init.then(markUp(Right, 1)).then(mutantNotUpIsOldest(Left))
+    .expect(not(olderMeansLowerNumberThenAddress))
+
+  // fraktor-added: this negative control breaks the contract.
+  run mutantNotUpIsYoungestTest = init.then(markUp(Right, NOT_UP_NUMBER)).then(mutantNotUpIsYoungest(Right))
     .expect(not(olderMeansLowerNumberThenAddress))
 
   // fraktor-added: this negative control breaks the contract.
