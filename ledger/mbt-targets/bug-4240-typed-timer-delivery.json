@@ -1,0 +1,18 @@
+{
+  "issue": 4240,
+  "behavior": "A timer that is due hands a clone of its message to the behavior and lets go of the original. The clone arrives although the original panics in its drop, and no Error tells of that drop. A Clone that panics fails the actor, its parent restarts it, and the original that panics as it is dropped during that unwind does not end the process. Pekko hands over the one object that the timer keeps (actor-typed internal/TimerSchedulerImpl.scala:162-187, internal/adapter/ActorAdapter.scala:130-139)",
+  "spec": "crates/actor-typed/kernel/specs/boundary/typed_timers_drop_boundary.qnt",
+  "module": "typed_timers_drop_boundary",
+  "run": "failedCloneRestartsActorTest",
+  "replay": "typed-timers-drop",
+  "evidence": {
+    "operation": "A typed actor on a thread pool keeps two timers whose messages panic in their drop. Both become due, and Clone of a message makes a value of its own, or panics while the delivery holds the last handle of the original",
+    "observation": "The behavior gets both clones and finds no timer active, or the actor restarts, cancels its other timer and handles messages again. Each original is dropped once, no Error tells of a drop, and the other actors go on. The three broken models of a delivery differ at their own action in exactly the named fields",
+    "pending": {
+      "quint": "Locally, quint 0.35.0 test passes all 47 runs; quint verify is left to CI, and no CI run is recorded yet",
+      "reach": "Locally, typed_timers_drop_matches_quint_spec passes on live and on cached walks, which must take deliver and deliverFailingClone; no CI run is recorded yet",
+      "rust": "Locally, typed_timers_drop_rejects_each_mutant names the action and the fields of DeliveryAborts, DropLosesDelivery and DeliveryDropIsAnError; no CI run is recorded yet",
+      "before_fix": "Locally, with UserValue taken out of ErasedTimerPayload, the live replay ends with SIGABRT, and so does the child process of a_clone_that_panics_in_a_delivery_restarts_the_actor. The URL of a CI job is not available for that state"
+    }
+  }
+}
