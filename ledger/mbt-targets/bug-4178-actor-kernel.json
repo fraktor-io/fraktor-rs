@@ -1,0 +1,18 @@
+{
+  "issue": 4178,
+  "behavior": "A reader of an event may read it again, also while the message is cloned for another reading. An event refers to its message, and nobody copies it (ActorRef.scala:564-567)",
+  "spec": "crates/actor-typed/kernel/specs/boundary/kept_message_clone_boundary.qnt",
+  "module": "kept_message_clone_boundary",
+  "run": "readInsideAReadingTest",
+  "replay": "kept-message-clone",
+  "evidence": {
+    "operation": "Let a serializer keep the message of a dead letter. Read the box of the event, or hand its envelope to an actor, and let the Clone of the message read the event, wait for another reader or another actor, outlive the handle of the serializer, or panic beside a captured value whose drop panics",
+    "observation": "Every call returns, one actor gets the message at most, the reader gets the panic of the Clone, and the message stays in its event",
+    "pending": {
+      "quint": "Locally, quint test passes 8 runs, three of them for the broken steps, and quint verify finds no violation in 4 and in 8 steps; no CI run is recorded yet",
+      "reach": "Locally, kept_message_clone_matches_cached_walks passes on 100 cached walks that take each of the 8 actions, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, kept_message_clone_rejects_cached_mutants names the step and the fields of each of the three controls; no CI run is recorded yet",
+      "before_fix": "Locally, with lent_message.rs before the fix, the cached walks stop at the first Clone, because a look at the event hangs there; no CI run is recorded"
+    }
+  }
+}
