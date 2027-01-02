@@ -1,0 +1,18 @@
+{
+  "issue": 4178,
+  "behavior": "TestProbe drops the function that the test gave to within or await_assert by itself when the call fails: a block that never runs because the outer one has too little time left, and an assertion that still fails at the deadline. Values that the function owns, and that panic as they are dropped, do not end the test process, and the test fails with the message of its own call.",
+  "spec": "crates/actor-testkit/bundle/specs/boundary/test_kit_queue_drop_boundary.qnt",
+  "module": "test_kit_queue_drop_boundary",
+  "run": "givenFunctionsGoTest",
+  "replay": "test-kit-queue-drop",
+  "evidence": {
+    "operation": "The replay keeps a real ActorTestKit and its TestProbe in a child process. BlockTooLate runs within inside a block that has less time left than the minimum of the inner one, and AssertGivesUp runs await_assert with a limit of zero on an assertion that panics. Both functions own a value whose drop panics.",
+    "observation": "The value is dropped once, the test shows the message of the call, and another test kit of the process goes on. The broken model GivenFunctionAborts differs at its own action in othersRun.",
+    "pending": {
+      "quint": "Locally, quint test passes all 37 runs. Apalache runs in CI, and the URL of its job is filled in after the merge.",
+      "reach": "Locally, the_test_kits_follow_the_cached_walks passes on the 479 registered walks. The URL of the CI job of the live replay is filled in after the merge.",
+      "rust": "Locally, the_test_kits_reject_each_cached_mutant names the action and the field of GivenFunctionAborts. The URL of the CI job of the live replay is filled in after the merge.",
+      "before_fix": "Locally, on the code before the fix, the same walks end the child process with SIGABRT at BlockTooLate and at AssertGivesUp, and five of the six tests of test_kit_queue_drop::given_function_test do so as well. The sixth fails with the panic of the drop. The URL of a CI job is not available for that state."
+    }
+  }
+}

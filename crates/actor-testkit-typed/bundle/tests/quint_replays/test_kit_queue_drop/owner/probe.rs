@@ -110,6 +110,21 @@ impl Owner for Probe {
           values.next()
         }));
       })),
+      // The functions own the value.
+      | Call::BlockTooLate => {
+        let (min, value) = (too_long() * 2, values.next());
+        failure_of(|| probe.within_max(LIMIT, || probe.within(min, min, move || value.look())))
+          .starts_with("required min time")
+      },
+      | Call::AssertGivesUp => {
+        let value = values.next();
+        failure_of(|| {
+          probe.await_assert(Duration::ZERO, LIMIT, move || {
+            value.look();
+            panic!("{REFUSAL}");
+          });
+        }) == REFUSAL
+      },
       | other => unknown(other),
     }
   }

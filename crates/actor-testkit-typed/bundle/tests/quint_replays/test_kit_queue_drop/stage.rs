@@ -64,6 +64,8 @@ pub(super) enum Call {
   TellOtherType,
   BlockTooQuick,
   BlockTooSlow,
+  BlockTooLate,
+  AssertGivesUp,
   ReceiveOtherType,
   PickFails,
   ExpectAllOf,
