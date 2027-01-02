@@ -132,6 +132,61 @@ fn reads_the_references_in_comments_and_in_nested_values() {
 }
 
 #[test]
+fn reads_the_comments_of_a_node_whatever_its_id_is() {
+  let ids = [
+    ("true", "True"),
+    ("no", "False"),
+    ("null", "None"),
+    ("~", "None"),
+    ("", "None"),
+    ("0x10 # comment", "0x10"),
+    ("1.5", "1.5"),
+    ("2026-12-01", "2026-12-01"),
+    ("[a]", ""),
+    ("{a: b}", ""),
+    ("*name", "name"),
+    (">-\n    folded\n    id", "folded id"),
+    ("'two\n    lines'", "two lines"),
+  ];
+  let missed: Vec<&str> = ids
+    .into_iter()
+    .filter(|(id, shown)| {
+      let nodes = format!("- &name name\n- id: {id}\n  status: green\n  # see #311\n- id: next\n  status: green\n");
+      let (code, stdout, stderr) = Tree::new(&[("311.yaml", &entry(&[]))], &nodes).run();
+      assert_eq!(stderr, "", "{id}");
+      let conflicts: Vec<&str> = stdout.lines().filter(|line| line.starts_with("  - ")).collect();
+      (code, conflicts) != (Some(1), vec![format!("  - issue #311（sender）: {shown}").as_str()])
+    })
+    .map(|(id, _)| id)
+    .collect();
+  assert_eq!(missed, [""; 0]);
+}
+
+#[test]
+fn gives_each_comment_to_the_node_that_it_stands_in() {
+  let node = |id: &str, status: &str, comment: &str| format!("- id: {id}\n  status: {status}\n  # {comment}\n");
+  let cases = [
+    ("the first of two equal ids", node("a", "green", "#311") + &node("a", "green", "none"), 1),
+    ("the second of two equal ids", node("a", "green", "none") + &node("a", "green", "#311"), 1),
+    ("both of two equal ids", node("a", "green", "#311") + &node("a", "green", "#311"), 2),
+    ("an unported node with the same id", node("a", "green", "none") + &node("a", "unported", "#311"), 0),
+    ("two lists as ids", node("[a]", "green", "#311") + &node("[b]", "green", "none"), 1),
+    ("below a nested list of ids", "- id: a\n  status: green\n  parts:\n  - id: b\n  # #311\n".to_owned(), 1),
+    ("an id that is not the first key", "- status: green\n  id: a\n  # #311\n".to_owned(), 1),
+    ("no id", "- status: green\n  # #311\n".to_owned(), 1),
+    ("after the dash", node("a", "unported", "none") + "- # #311\n\n  id: b\n  status: green\n", 1),
+    ("after the dash of an unported node", node("a", "green", "none") + "- # #311\n  id: b\n  status: open\n", 0),
+    ("after a tag and an anchor", "- !!map &n # #311\n  id: a\n  status: green\n".to_owned(), 1),
+    ("before the dash", node("a", "green", "none") + "# #311\n- id: b\n  status: unported\n", 1),
+  ];
+  for (place, nodes, expected) in cases {
+    let (code, stdout, stderr) = Tree::new(&[("311.yaml", &entry(&[]))], &nodes).run();
+    assert_eq!((code, stderr.as_str()), (Some(i32::from(expected > 0)), ""), "{place}: {stdout}");
+    assert_eq!(stdout.matches("  - issue #311").count(), expected, "{place}: {stdout}");
+  }
+}
+
+#[test]
 fn rejects_a_single_file_and_a_missing_directory() {
   let tree = Tree::new(&[("311.yaml", &entry(&[]))], "");
   tree.write("docs/pekko-differences.md", "# legacy\n");

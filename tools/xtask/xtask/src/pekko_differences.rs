@@ -4,7 +4,7 @@
 //! The decisions are `check_domain::pekko_differences`.
 
 use std::{
-  collections::{BTreeMap, BTreeSet},
+  collections::BTreeSet,
   fs,
   path::{Component, Path, PathBuf},
   process::ExitCode,
@@ -27,7 +27,6 @@ const LEDGER: &str = "ledger/nodes.yaml";
 const READMES: [&str; 2] = ["README.md", "README.ja.md"];
 const PORTED_STATUS: &str = "green";
 const API_VISIBLE: &str = "api_visible";
-const NODE_START: &str = "- id:";
 /// The keys of an entry, in the order of the table that `--render` prints.
 const COLUMNS: [(Field, &str, &str); 7] = [
   (Field::Category, "category", "区分"),
@@ -261,54 +260,57 @@ fn render(entries: &[Entry]) -> String {
   table
 }
 
-/// The id after `- id:`, without quotes and a comment.
-fn node_id(raw: &str) -> String {
-  let value = yaml::parse(raw, Keys::Any).ok();
-  value.as_ref().and_then(Node::as_text).unwrap_or_else(|| strip(raw)).to_owned()
+/// A node of the ledger and its raw text. YAML drops a comment, so `reason: see #311` loses its
+/// reference.
+struct LedgerNode<'a> {
+  node: Node,
+  raw:  &'a str,
 }
 
-/// The raw lines of each node. YAML drops a comment, so `reason: see #311` loses its reference.
-fn node_blocks(text: &str) -> BTreeMap<String, String> {
-  let mut blocks: BTreeMap<String, String> = BTreeMap::new();
-  let mut nodes: Vec<(String, String)> = Vec::new();
-  for line in text.split(yaml::is_line_break) {
-    let id = line.trim_start_matches([' ', '\t']).strip_prefix(NODE_START);
-    if let Some(id) = id.filter(|id| id.is_empty() || id.starts_with([' ', '\t'])) {
-      nodes.push((node_id(id.trim_start_matches([' ', '\t'])), String::new()));
-    }
-    if let Some((_, block)) = nodes.last_mut() {
-      block.push_str(line);
-      block.push('\n');
-    }
-  }
-  blocks.extend(nodes);
-  blocks
+/// Where the raw text of an item starts: at its `-` when only comments, a tag and an anchor stand
+/// between. `from` is the start of the item before it.
+fn raw_start(text: &str, from: usize, item: usize) -> usize {
+  let gap = &text[from..item];
+  let is_dash = |at: usize| {
+    let before = gap[..at].rsplit('\n').next().unwrap_or_default();
+    let mut after =
+      gap[at + 1..].lines().map(|line| line.split_whitespace().find(|word| !word.starts_with(['&', '!'])));
+    before.trim().is_empty() && after.all(|word| word.is_none_or(|word| word.starts_with('#')))
+  };
+  gap.rmatch_indices('-').map(|(at, _)| at).find(|at| is_dash(*at)).map_or(item, |at| from + at)
 }
 
-fn load_nodes(path: &Path, text: &str) -> Result<Vec<Node>, String> {
+/// The nodes by their place in the text, because an id may be missing, repeated or of any type.
+fn load_nodes<'a>(path: &Path, text: &'a str) -> Result<Vec<LedgerNode<'a>>, String> {
   let document = yaml::parse(text, Keys::Any).map_err(|err| format!("台帳を読めない: {err}"))?;
-  match document.get("nodes") {
-    | Some(Node::List(nodes)) => Ok(nodes.iter().filter(|node| node.as_map().is_some()).cloned().collect()),
-    | _ => Err(format!("台帳に nodes の一覧が無い: {}", path.display())),
+  let Some(Node::List(items)) = document.get("nodes") else {
+    return Err(format!("台帳に nodes の一覧が無い: {}", path.display()));
+  };
+  let mut nodes = Vec::new();
+  let mut end = text.len();
+  for (index, (item, node)) in items.iter().enumerate().rev() {
+    let from = index.checked_sub(1).map_or(0, |before| items[before].0);
+    let start = raw_start(text, from, *item);
+    if node.as_map().is_some() {
+      nodes.push(LedgerNode { node: node.clone(), raw: &text[start..end] });
+    }
+    end = start;
   }
+  Ok(nodes)
 }
 
-fn is_ported(node: &Node) -> bool {
-  node.get("status").and_then(Node::as_text) == Some(PORTED_STATUS)
+fn is_ported(ledger: &LedgerNode<'_>) -> bool {
+  ledger.node.get("status").and_then(Node::as_text) == Some(PORTED_STATUS)
 }
 
-fn find_conflicts(
-  open: &[Open],
-  nodes: &[Node],
-  blocks: &BTreeMap<String, String>,
-) -> Vec<(IssueNumber, String, String)> {
+fn find_conflicts(open: &[Open], nodes: &[LedgerNode<'_>]) -> Vec<(IssueNumber, String, String)> {
   let mut conflicts = Vec::new();
-  for node in nodes.iter().filter(|node| is_ported(node)) {
-    let id = node.get("id").map(Node::shown).unwrap_or_default();
-    let mut issues: BTreeSet<IssueNumber> = node.texts().into_iter().flat_map(referenced_issues).collect();
-    issues.extend(blocks.get(&id).map(|block| referenced_issues(block)).unwrap_or_default());
+  for ledger in nodes.iter().filter(|ledger| is_ported(ledger)) {
+    let id = ledger.node.get("id").map(Node::shown).unwrap_or_default();
+    let mut issues: BTreeSet<IssueNumber> = ledger.node.texts().into_iter().flat_map(referenced_issues).collect();
+    issues.extend(referenced_issues(ledger.raw));
     for (issue, topic) in open {
-      if is_conflict(is_ported(node), issues.contains(issue)) {
+      if is_conflict(is_ported(ledger), issues.contains(issue)) {
         conflicts.push((issue.clone(), topic.clone(), id.clone()));
       }
     }
@@ -323,7 +325,7 @@ fn compare(differences: &Path, ledger: &Path) -> Result<usize, String> {
   let text = fs::read_to_string(ledger).map_err(|err| format!("台帳を読めない: {err}"))?;
   let nodes = load_nodes(ledger, &text)?;
   let ported = nodes.iter().filter(|node| is_ported(node)).count();
-  let conflicts = find_conflicts(&open, &nodes, &node_blocks(&text));
+  let conflicts = find_conflicts(&open, &nodes);
 
   println!("差の一覧（{}）の一時的なずれ: {} 件", differences.display(), open.len());
   let total = nodes.len();
