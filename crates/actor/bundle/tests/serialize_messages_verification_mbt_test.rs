@@ -20,10 +20,15 @@
 //! event stream, or to a router (#3708).
 //!
 //! Each `start` starts a system of its own with the settings of the model.
+//!
+//! The walks run twice: on a system that the test drives by hand, and on worker threads that only the
+//! dispatchers hand work to, where a mailbox that nobody schedules would leave its message (#3709).
 
 mod support {
   mod replay_trail;
+  mod worker_threads;
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
+  pub(super) use worker_threads::WorkerThreads;
 }
 
 use std::any::Any;
@@ -61,7 +66,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use support::{differences_after, Compared, Differences, Fields, Trail};
+use support::{differences_after, Compared, Differences, Fields, Trail, WorkerThreads};
 
 const SPEC: &str = "../kernel/specs/interface/serialize_messages_verification_contract.qnt";
 const MODEL: &str = "serialize_messages_verification_contract";
@@ -84,6 +89,15 @@ const GET_ROUTEES: &str = "org.apache.pekko.routing.GetRoutees";
 const TEXT_NAME: &str = "replay.Text";
 /// What the reader makes of a management message.
 const TEXT: &str = "read back as text";
+
+/// Who runs the mailboxes of the system.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Drive {
+  /// The test, with `run_until_idle`.
+  ByHand,
+  /// Worker threads, which get their work from the dispatchers alone.
+  OnThreads,
+}
 
 /// A message of its own type for each payload of the model. It knows whether a serializer read it.
 struct Writable(bool);
@@ -281,6 +295,8 @@ type Rules = (bool, bool, bool);
 
 struct World {
   system: ActorSystem,
+  /// The workers of a system that runs [on threads](Drive::OnThreads).
+  workers: Option<WorkerThreads>,
   rules: Rules,
   receivers: [ActorRef; 2],
   received: [Kept; 2],
@@ -301,7 +317,7 @@ struct World {
 }
 
 impl World {
-  fn start(rules: Rules) -> Self {
+  fn start(rules: Rules, drive: Drive) -> Self {
     let (verifies, exempts_pekko, warns_of_java) = rules;
     let written = Arc::<AtomicUsize>::default();
     let counted = Arc::clone(&written);
@@ -335,6 +351,8 @@ impl World {
       .with_setup(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
       .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
       .with_setup(LoggingSettings::defaults().with_stdout_log_level(LogLevel::Off));
+    let workers = (drive == Drive::OnThreads).then(WorkerThreads::new);
+    let setup = workers.iter().fold(setup, |setup, workers| workers.run(setup));
     let mut system = ActorSystem::with_setup("SerializeMessages", Arc::new(ChannelBoundary::new()), setup);
     let [first, second, logged, routed, answers, unhandled, letters] = array::from_fn(|_| Kept::default());
     let mut keeper = |kept: &Kept, router: Option<RouterConfig>| {
@@ -356,11 +374,11 @@ impl World {
     for receiver in &receivers {
       system.event_stream().subscribe(Some(receiver.clone()), EventClass::of::<DeadLetter>());
     }
-    system.run_until_idle();
     let received = [first, second];
     let turned_away = (turning_away, letters);
-    Self {
+    let mut world = Self {
       system,
+      workers,
       rules,
       receivers,
       received,
@@ -374,6 +392,16 @@ impl World {
       turned_away,
       given_back: None,
       written,
+    };
+    world.settle();
+    world
+  }
+
+  /// Returns when no mailbox has anything left. Worker threads get no help with that.
+  fn settle(&mut self) {
+    match &self.workers {
+      | Some(workers) => workers.wait_for_rest(),
+      | None => self.system.run_until_idle(),
     }
   }
 
@@ -415,7 +443,7 @@ impl World {
         self.router.tell(message, self.asker.clone());
       },
     }
-    self.system.run_until_idle();
+    self.settle();
     if way == Way::ManagedTooLate {
       self.hear_the_stopped_router(false);
     }
@@ -520,6 +548,14 @@ impl World {
   }
 }
 
+impl Drop for World {
+  fn drop(&mut self) {
+    if self.workers.is_some() {
+      drop(self.system.terminate().try_await_result(WorkerThreads::limit()));
+    }
+  }
+}
+
 impl Way {
   fn payload(self) -> Option<Payload> {
     match self {
@@ -533,6 +569,7 @@ impl Way {
 type Compares = BTreeSet<(Rules, Way)>;
 
 struct Verification {
+  drive: Drive,
   trail: Rc<RefCell<Trail>>,
   compares: Rc<RefCell<Compares>>,
   world: Option<World>,
@@ -578,7 +615,7 @@ impl ReplayDriver for Verification {
       | "init" => (self.world, self.last) = (None, NOTHING_SENT),
       | "start" => {
         let rules = (picked(step, "verifies")?, picked(step, "exemptsPekko")?, picked(step, "warnsOfJava")?);
-        self.world = Some(World::start(rules));
+        self.world = Some(World::start(rules, self.drive));
       },
       | "rest" => {},
       | "manage" | "mutantManagedReachesARoutee" => self.send(Way::Managed),
@@ -622,11 +659,11 @@ impl Driver for Verification {
 }
 
 /// Replays the walks of `step`. Returns what was compared, and where the system leaves the model.
-fn replay(step: &str, mode: ReplayMode) -> (Compares, Differences) {
+fn replay(step: &str, drive: Drive, mode: ReplayMode) -> (Compares, Differences) {
   let trail = Rc::<RefCell<Trail>>::default();
   let compares = Rc::<RefCell<Compares>>::default();
   let driver =
-    Verification { trail: Rc::clone(&trail), compares: Rc::clone(&compares), world: None, last: NOTHING_SENT };
+    Verification { drive, trail: Rc::clone(&trail), compares: Rc::clone(&compares), world: None, last: NOTHING_SENT };
   let config = Config {
     test_name: format!("{MODEL}::{step}"),
     gen_config: RunConfig {
@@ -644,17 +681,17 @@ fn replay(step: &str, mode: ReplayMode) -> (Compares, Differences) {
   } else {
     run_test(driver, config)
   }
-  .unwrap_or_else(|error| panic!("{step} stopped the replay: {error:#}"));
+  .unwrap_or_else(|error| panic!("{step} stopped the replay {drive:?}: {error:#}"));
   let (steps, differences) = trail.borrow().outcome();
   assert_eq!(steps, WALKS.0 * (WALKS.1 + 1), "{step}: every step of every walk is replayed");
   (compares.take(), differences)
 }
 
-fn assert_matches_the_model(mode: ReplayMode) {
+fn assert_matches_the_model(drive: Drive, mode: ReplayMode) {
   let mut compares = Compares::new();
   for step in MODEL_STEPS {
-    let (compared, differences) = replay(step, mode);
-    assert!(differences.is_empty(), "the system left `{step}`: {differences:#?}");
+    let (compared, differences) = replay(step, drive, mode);
+    assert!(differences.is_empty(), "the system left `{step}` {drive:?}: {differences:#?}");
     compares.extend(compared);
   }
   assert_eq!(compares.len(), CASES, "each message, in each way, under each setting: {compares:?}");
@@ -665,7 +702,7 @@ fn assert_matches_the_model(mode: ReplayMode) {
 type Ways<'a> = &'a [&'a [(&'static str, &'a str, &'a str)]];
 
 /// The system leaves each broken model at the broken action.
-fn assert_rejects_each_broken_model(mode: ReplayMode) {
+fn assert_rejects_each_broken_model(drive: Drive, mode: ReplayMode) {
   let arrived = |copied, in_dead_letter| format!("{:?}", Arrival::Arrived { copied, in_dead_letter });
   let [sent, sent_in_letter] = [false, true].map(|in_letter| arrived(false, in_letter));
   let [copy, copy_in_letter] = [false, true].map(|in_letter| arrived(true, in_letter));
@@ -707,10 +744,10 @@ fn assert_rejects_each_broken_model(mode: ReplayMode) {
     ("AnyIsLost", &[&[back]]),
   ];
   for (mutant, found) in expected {
-    let differences = replay(&format!("mutantStep{mutant}"), mode).1;
+    let differences = replay(&format!("mutantStep{mutant}"), drive, mode).1;
     let action = format!("mutant{mutant}");
     let expected: Differences = found.iter().flat_map(|found| differences_after(&action, found)).collect();
-    assert_eq!(differences, expected, "{mutant}: the action and the fields in which the system differs");
+    assert_eq!(differences, expected, "{mutant} {drive:?}: the action and the fields in which the system differs");
   }
 }
 
@@ -721,21 +758,43 @@ fn mode_of_the_run() -> ReplayMode {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn verified_sends_match_quint_spec() {
-  assert_matches_the_model(mode_of_the_run());
+  assert_matches_the_model(Drive::ByHand, mode_of_the_run());
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn verified_sends_reject_each_mutant() {
-  assert_rejects_each_broken_model(mode_of_the_run());
+  assert_rejects_each_broken_model(Drive::ByHand, mode_of_the_run());
 }
 
 #[test]
 fn verified_sends_match_cached_walks() {
-  assert_matches_the_model(ReplayMode::Cache);
+  assert_matches_the_model(Drive::ByHand, ReplayMode::Cache);
 }
 
 #[test]
 fn verified_sends_reject_each_cached_mutant() {
-  assert_rejects_each_broken_model(ReplayMode::Cache);
+  assert_rejects_each_broken_model(Drive::ByHand, ReplayMode::Cache);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn verified_sends_match_quint_spec_on_threads() {
+  assert_matches_the_model(Drive::OnThreads, mode_of_the_run());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn verified_sends_reject_each_mutant_on_threads() {
+  assert_rejects_each_broken_model(Drive::OnThreads, mode_of_the_run());
+}
+
+#[test]
+fn verified_sends_match_cached_walks_on_threads() {
+  assert_matches_the_model(Drive::OnThreads, ReplayMode::Cache);
+}
+
+#[test]
+fn verified_sends_reject_each_cached_mutant_on_threads() {
+  assert_rejects_each_broken_model(Drive::OnThreads, ReplayMode::Cache);
 }
