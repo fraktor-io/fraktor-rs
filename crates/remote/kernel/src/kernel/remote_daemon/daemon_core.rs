@@ -224,8 +224,10 @@ impl DaemonCore {
           class_name: class_name.to_string(),
           allowed_class_names: self.allow_list.allowed_class_names(),
         };
+        // Pekko logs the `Class` here (`RemoteDaemon.scala:186-189`), not its name as `DaemonMsgCreateSerializer` does.
         let text = format!(
-          "Received command to create remote Actor, but class [{class_name}] is not white-listed! Target path: [{}]",
+          "Received command to create remote Actor, but class [class {class_name}] is not white-listed! Target path: \
+           [{}]",
           create.path()
         );
         if let Some(log) = self.log_adapter() {
