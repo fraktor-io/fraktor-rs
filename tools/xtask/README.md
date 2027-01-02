@@ -89,6 +89,7 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 ## Lean `omega` Limits
 
 - `xtask lean-omega [--root DIR] [--baseline FILE] [PATH...]`: counts the bare `omega` names in the `.lean` files of `PATH...`, or of `tools/lean` without one, outside comments and literals. It skips `.lake` and `.aeneas`. `scripts/lean-omega-baseline.json` caps each file, and a file without an entry has the limit 0. It prints one line for each occurrence over the limit and exits 1. A missing path or a malformed baseline exits 2 (#199, #2164). `scripts/check_fast_gates.sh` runs it in the `hygiene` gate, and `xtask lean-lint` runs it on the files of the target.
+- `check-domain::lean_omega` decides whether a file has more occurrences than its limit, and how many are allowed. `tools/lean/tooling/LeanOmega.lean` proves this for every count and limit. Finding the names in the text, reading the baseline, skipping the allowed occurrences, and the messages are tested, not proven.
 
 ## Merge Group Test Split
 

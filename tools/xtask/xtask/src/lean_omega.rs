@@ -10,6 +10,7 @@ use std::{
   process::ExitCode,
 };
 
+use check_domain::lean_omega::{limit_verdict, LimitVerdict};
 use serde_json::Value;
 
 use crate::public_api_coverage::lean_scan::lines_of_name;
@@ -49,11 +50,16 @@ struct Report {
   violations: Vec<Violation>,
 }
 
-/// Reports every occurrence after the first `allowed` ones.
-fn check_source(path: &str, text: &str, allowed: usize) -> Vec<Violation> {
+/// Reports the occurrences that the verdict on the file does not allow.
+fn check_source(path: &str, text: &str, limit: Option<usize>) -> Vec<Violation> {
   let lines = lines_of_name(text, "omega");
   let count = lines.len();
-  lines.into_iter().skip(allowed).map(|line| Violation { path: path.to_owned(), line, count, allowed }).collect()
+  match limit_verdict(count, limit) {
+    | LimitVerdict::Within => Vec::new(),
+    | LimitVerdict::Exceeded { allowed } => {
+      lines.into_iter().skip(allowed).map(|line| Violation { path: path.to_owned(), line, count, allowed }).collect()
+    },
+  }
 }
 
 fn read_text(path: &Path) -> Result<String, String> {
@@ -136,7 +142,7 @@ fn inspect(root: &Path, baseline: Option<&Path>, paths: &[String]) -> Result<Rep
     let name = relative_name(&root, file)?;
     // A lone `\r` ends a line too, and so a `--` comment.
     let text = read_text(file)?.replace("\r\n", "\n").replace('\r', "\n");
-    violations.extend(check_source(&name, &text, limits.get(&name).copied().unwrap_or(0)));
+    violations.extend(check_source(&name, &text, limits.get(&name).copied()));
   }
   Ok(Report { checked: files.len(), violations })
 }

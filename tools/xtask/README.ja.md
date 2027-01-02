@@ -89,6 +89,7 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 ## Lean の `omega` の上限
 
 - `xtask lean-omega [--root DIR] [--baseline FILE] [PATH...]`: `PATH...`（省略時は `tools/lean`）の `.lean` ファイルで、コメントとリテラルの外にある修飾なしの `omega` を数えます。`.lake` と `.aeneas` は読みません。ファイルごとの上限は `scripts/lean-omega-baseline.json` で決まり、記載のないファイルの上限は 0 です。上限を超えた箇所を 1 行ずつ出力し、終了コード 1 で終わります。パスが存在しない場合や上限のファイルが不正な場合は終了コード 2 です（#199, #2164）。`scripts/check_fast_gates.sh` の `hygiene` ゲートで実行され、`xtask lean-lint` も対象のファイルに対して実行します。
+- ファイルの `omega` が上限を超えるかどうかと、許される個数は、`check-domain::lean_omega` が判定します。この判定は、すべての個数と上限について `tools/lean/tooling/LeanOmega.lean` で証明しています。本文から名前を探す処理、上限のファイルを読む処理、許された個数を飛ばす処理、メッセージは、証明ではなくテストで確かめます。
 
 ## マージグループのテストの分割
 
