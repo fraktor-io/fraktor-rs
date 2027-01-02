@@ -105,7 +105,7 @@ fn pool(random: &mut SplitMix64) -> Vec<String> {
   values
 }
 
-// --- reference definitions, written from the original's sources ------------------
+// Reference definitions written from the upstream sources.
 
 // `scala.util.hashing.MurmurHash3.stringHash`, over the UTF-16 code units by
 // index, as the Scala source loops.
@@ -201,7 +201,7 @@ fn reference_reset_size(capacity: i32, reset_multiplier: f64) -> i32 {
   i64::from(i32::MAX).min((reset_multiplier * f64::from(capacity)) as i64) as i32
 }
 
-// --- the sketch under test -------------------------------------------------------
+// Sketch wrapper exercised by the property tests.
 
 enum Sketch {
   General(FrequencySketch<str>),

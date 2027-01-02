@@ -204,7 +204,7 @@ fn zipfian_accuracy(mut increment: impl FnMut(&str), frequency: impl Fn(&str) ->
   f64::from(correct) / f64::from(comparisons)
 }
 
-// --- "FrequencySketch must" ---
+// FrequencySketch specification cases.
 
 // "increment counters"
 #[test]
@@ -498,7 +498,7 @@ fn frequency_sketch_reject_capacity_that_would_cause_width_to_overflow_int_with_
   );
 }
 
-// --- "FastFrequencySketch must" ---
+// FastFrequencySketch specification cases.
 
 // "increment counters"
 #[test]
