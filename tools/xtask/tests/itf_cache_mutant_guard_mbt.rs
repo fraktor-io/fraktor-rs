@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Live `quint-connect` and hash-verified `FRAKTOR_MBT_MODE=cache` replay of
 //! `tools/xtask/itf-cache-domain/specs/boundary/itf_cache_mutant_guard_boundary.qnt` on the real
-//! `xtask itf-cache generate` and `xtask itf-cache verify` commands (#2957).
+//! `xtask itf-cache generate` and `xtask itf-cache verify` commands (#2957, #4205).
 //!
 //! Each step runs the command in a temporary repository, with a stub for Quint alone. The answer is
-//! read from the exit status and the message, and the cache from the trace files on disk. A negative
+//! read from the exit status and the message, and the cache from the trace files and the manifest
+//! on disk. A negative
 //! control makes the command run without one guard and names the step, the action and the fields at
 //! which the replay stops.
 #![cfg(unix)]
@@ -32,10 +33,31 @@ const SPEC: &str = "itf-cache-domain/specs/boundary/itf_cache_mutant_guard_bound
 const MAIN: &str = "itf_cache_mutant_guard_boundary";
 const SEED: &str = "0x2957";
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 5] =
-  [("refusalTest", 8), ("skipTest", 5), ("stagedTest", 7), ("divergenceTest", 6), ("verifyTest", 10)];
+const RUNS: [(&str, usize); 7] = [
+  ("refusalTest", 8),
+  ("skipTest", 5),
+  ("stagedTest", 7),
+  ("divergenceTest", 6),
+  ("recordedTest", 9),
+  ("bulkTest", 6),
+  ("verifyTest", 10),
+];
+/// Each fault with the run that shows it.
+const CONTROLS: [(&str, Fault); 10] = [
+  ("refusalTest", Fault::UnmarkedMutant),
+  ("skipTest", Fault::SkipDropped),
+  ("refusalTest", Fault::UnchangedSource),
+  ("stagedTest", Fault::WrittenOneByOne),
+  ("stagedTest", Fault::PreservedMutant),
+  ("divergenceTest", Fault::UncomparedBaseline),
+  ("verifyTest", Fault::UncomparedBaseline),
+  ("recordedTest", Fault::UnreadEdits),
+  ("recordedTest", Fault::KeptEdits),
+  ("bulkTest", Fault::CachedSiblings),
+];
 
 const MODEL: &str = "crates/demo/specs/model.qnt";
+const MANIFEST: &str = "itf-cache/manifests/demo.json";
 const FIRST: &str = "demo/first";
 const SECOND: &str = "demo/second";
 const MUTANT: &str = "demo/mutant/bug";
@@ -72,6 +94,12 @@ enum Fault {
   PreservedMutant,
   /// The mutant trace is compared with other states than those of its baselines.
   UncomparedBaseline,
+  /// The recorded edits are not read as a mutant source.
+  UnreadEdits,
+  /// `--mutant-spec` leaves the recorded edits in the entry.
+  KeptEdits,
+  /// A bulk run compares each new trace with the cached siblings and not with the new ones.
+  CachedSiblings,
 }
 
 /// The name of a constructor without arguments.
@@ -86,18 +114,21 @@ fn tag<'de, D: Deserializer<'de>>(from: D) -> std::result::Result<String, D::Err
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 struct Cache {
   #[serde(deserialize_with = "tag")]
-  first: String,
+  first:  String,
   #[serde(deserialize_with = "tag")]
   second: String,
   #[serde(deserialize_with = "tag")]
   mutant: String,
+  /// The edits that the entry of the mutant records.
+  #[serde(deserialize_with = "tag")]
+  edits:  String,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 struct Seen {
   #[serde(deserialize_with = "tag")]
   answer: String,
-  after: Cache,
+  after:  Cache,
 }
 
 /// What a caller can see. The model state also holds the command and the cache before it.
@@ -108,12 +139,13 @@ struct View {
 
 impl View {
   fn fields(&self) -> BTreeMap<&'static str, String> {
-    let Seen { answer, after: Cache { first, second, mutant } } = &self.seen;
+    let Seen { answer, after: Cache { first, second, mutant, edits } } = &self.seen;
     BTreeMap::from([
       ("answer", answer.clone()),
       ("first", first.clone()),
       ("second", second.clone()),
       ("mutant", mutant.clone()),
+      ("edits", edits.clone()),
     ])
   }
 }
@@ -121,7 +153,7 @@ impl View {
 #[derive(Clone, Debug)]
 enum Call {
   Init,
-  Arrange { first: String, second: String, mutant: String },
+  Arrange { first: String, second: String, mutant: String, edits: String },
   Generate { target: String, source: String, skip: bool },
   Verify,
 }
@@ -135,7 +167,12 @@ impl Call {
   ) -> std::result::Result<Self, String> {
     Ok(match action {
       | "Init" => Self::Init,
-      | "ArrangeCache" => Self::Arrange { first: name("first")?, second: name("second")?, mutant: name("mutant")? },
+      | "ArrangeCache" => Self::Arrange {
+        first:  name("first")?,
+        second: name("second")?,
+        mutant: name("mutant")?,
+        edits:  name("edits")?,
+      },
       | "RunGenerate" => Self::Generate { target: name("target")?, source: name("source")?, skip: flag("skip")? },
       | "RunVerify" => Self::Verify,
       | other => return Err(format!("unknown action `{other}`")),
@@ -145,7 +182,7 @@ impl Call {
 
 /// The temporary repository of one walk.
 struct Repo {
-  dir: TempDir,
+  dir:       TempDir,
   mutant_id: &'static str,
 }
 
@@ -156,6 +193,8 @@ impl Repo {
     repo.write("SameSpec.qnt", MODEL_TEXT);
     repo.write("CommentOnly.qnt", &format!("{MODEL_TEXT}// COMMENT_ONLY\n"));
     repo.write("MutatedSpec.qnt", &format!("{MODEL_TEXT}// BUG_ROOT\n"));
+    repo.write("CommentList.json", &edits_named("CommentEdits").to_string());
+    repo.write("BugList.json", &edits_named("BugEdits").to_string());
     repo.write("quint-stub", STUB_QUINT);
     fs::set_permissions(repo.path("quint-stub"), fs::Permissions::from_mode(0o755)).expect("mark the stub executable");
     let closure_hash = compute_closure_hash(repo.dir.path(), MODEL).expect("hash the model");
@@ -173,8 +212,8 @@ impl Repo {
         mutant_id: entry(mutant_id, "secondTest"),
       },
     });
-    repo.write("itf-cache/manifests/demo.json", &manifest.to_string());
-    repo.arrange("FirstStates", "SecondStates", "BugStates");
+    repo.write(MANIFEST, &manifest.to_string());
+    repo.arrange("FirstStates", "SecondStates", "BugStates", "NoEdits");
     repo
   }
 
@@ -192,10 +231,38 @@ impl Repo {
     [FIRST, SECOND, self.mutant_id]
   }
 
-  fn arrange(&self, first: &str, second: &str, mutant: &str) {
+  fn arrange(&self, first: &str, second: &str, mutant: &str, edits: &str) {
     for (id, trace) in self.ids().into_iter().zip([first, second, mutant]) {
       self.place(id, trace);
     }
+    self.record(edits);
+  }
+
+  fn manifest(&self) -> Value {
+    let raw = fs::read_to_string(self.path(MANIFEST)).expect("read the manifest");
+    serde_json::from_str(&raw).expect("parse the manifest")
+  }
+
+  /// Puts the edits with the model's name `edits` into the entry of the mutant.
+  fn record(&self, edits: &str) {
+    let mut manifest = self.manifest();
+    let entry = manifest["entries"][self.mutant_id].as_object_mut().expect("the entry of the mutant");
+    if edits == "NoEdits" {
+      entry.remove("mutant_edits");
+    } else {
+      entry.insert("mutant_edits".to_owned(), edits_named(edits));
+    }
+    self.write(MANIFEST, &manifest.to_string());
+  }
+
+  /// The model's name for the edits in the entry of the mutant.
+  fn recorded(&self) -> String {
+    let manifest = self.manifest();
+    let Some(edits) = manifest["entries"][self.mutant_id].get("mutant_edits") else {
+      return "NoEdits".to_owned();
+    };
+    let known = ["CommentEdits", "BugEdits"].into_iter().find(|name| edits_named(name) == *edits);
+    known.map_or_else(|| edits.to_string(), str::to_owned)
   }
 
   /// Puts a trace file in place and its hash into the manifest. Its bytes differ from entry to
@@ -222,12 +289,11 @@ impl Repo {
       | other => panic!("unknown trace `{other}`"),
     };
     self.write(&trace_of(id), &text);
-    let raw = fs::read_to_string(self.path("itf-cache/manifests/demo.json")).expect("read the manifest");
-    let mut manifest: Value = serde_json::from_str(&raw).expect("parse the manifest");
+    let mut manifest = self.manifest();
     let stale = trace == "Broken" && id == FIRST;
     let hashed = if stale { "the file before an edit" } else { text.as_str() };
     manifest["entries"][id]["itf_json_hash"] = json!(sha256_hex(hashed.as_bytes()));
-    self.write("itf-cache/manifests/demo.json", &manifest.to_string());
+    self.write(MANIFEST, &manifest.to_string());
   }
 
   /// The model's name for the trace file of `id`.
@@ -238,9 +304,7 @@ impl Repo {
     let Ok(trace) = serde_json::from_str::<Value>(&text) else {
       return "Broken".to_owned();
     };
-    let raw = fs::read_to_string(self.path("itf-cache/manifests/demo.json")).expect("read the manifest");
-    let manifest: Value = serde_json::from_str(&raw).expect("parse the manifest");
-    if manifest["entries"][id]["itf_json_hash"] != json!(sha256_hex(text.as_bytes())) {
+    if self.manifest()["entries"][id]["itf_json_hash"] != json!(sha256_hex(text.as_bytes())) {
       return "Broken".to_owned();
     }
     match trace["states"][0]["x"].as_u64() {
@@ -253,7 +317,7 @@ impl Repo {
 
   fn cache(&self) -> Cache {
     let [first, second, mutant] = self.ids().map(|id| self.trace(id));
-    Cache { first, second, mutant }
+    Cache { first, second, mutant, edits: self.recorded() }
   }
 
   fn run(&self, command: &str, args: &[&str]) -> Output {
@@ -268,14 +332,15 @@ impl Repo {
       args.push("--skip-mutants");
     }
     if let Some(source) = source {
-      args.extend(["--mutant-spec", source]);
+      args.extend([if source.ends_with(".json") { "--mutant-edits" } else { "--mutant-spec" }, source]);
     }
     args.push(target);
     answer(&self.run("generate", &args), "Generated")
   }
 }
 
-/// The model's name for the end of a command. An unknown message is its own answer and matches none.
+/// The model's name for the end of a command. An unknown message is its own answer and matches
+/// none.
 fn answer(output: &Output, success: &str) -> String {
   if output.status.success() {
     return success.to_owned();
@@ -297,6 +362,17 @@ fn answer(output: &Output, success: &str) -> String {
   known.map_or_else(|| stderr.into_owned(), |(_, name)| name.to_owned())
 }
 
+/// The list of edits behind a name of the model. Each makes the same file as the whole spec of its
+/// kind, as far as the stub for Quint can tell.
+fn edits_named(name: &str) -> Value {
+  let mark = match name {
+    | "CommentEdits" => "COMMENT_ONLY",
+    | "BugEdits" => "BUG_ROOT",
+    | other => panic!("unknown edits `{other}`"),
+  };
+  json!([{ "find": "  run secondTest", "replace": format!("  // {mark}\n  run secondTest") }])
+}
+
 fn trace_of(id: &str) -> String {
   format!("itf-cache/traces/{id}.itf.json")
 }
@@ -305,9 +381,9 @@ type Log = Rc<RefCell<Vec<(String, View)>>>;
 
 struct Replay {
   fault: Option<Fault>,
-  repo: Repo,
-  view: View,
-  log: Log,
+  repo:  Repo,
+  view:  View,
+  log:   Log,
 }
 
 impl Replay {
@@ -323,8 +399,8 @@ impl Replay {
         self.repo = Repo::new(self.repo.mutant_id);
         "Idle".to_owned()
       },
-      | Call::Arrange { first, second, mutant } => {
-        self.repo.arrange(first, second, mutant);
+      | Call::Arrange { first, second, mutant, edits } => {
+        self.repo.arrange(first, second, mutant, edits);
         "Idle".to_owned()
       },
       | Call::Generate { target, source, skip } => self.generate(target, source, *skip),
@@ -343,7 +419,7 @@ impl Replay {
       | "MutantEntry" => repo.mutant_id,
       | other => panic!("unknown target `{other}`"),
     };
-    let file = format!("{source}.qnt");
+    let file = format!("{source}.{}", if source.ends_with("List") { "json" } else { "qnt" });
     let file = (source != "NoSource").then_some(file.as_str());
     match self.fault {
       | Some(Fault::SkipDropped) => repo.generate(id, file, false),
@@ -357,6 +433,30 @@ impl Replay {
       },
       | Some(Fault::UncomparedBaseline) if id == repo.mutant_id => {
         self.with_other_states(&[FIRST, SECOND], || repo.generate(id, file, skip))
+      },
+      | Some(Fault::UnreadEdits) => {
+        let edits = repo.recorded();
+        repo.record("NoEdits");
+        let end = repo.generate(id, file, skip);
+        repo.record(&edits);
+        end
+      },
+      | Some(Fault::KeptEdits) if id == repo.mutant_id => {
+        let edits = repo.recorded();
+        let end = repo.generate(id, file, skip);
+        repo.record(&edits);
+        end
+      },
+      | Some(Fault::CachedSiblings) if id == MODEL && !skip => {
+        let cached = repo.cache();
+        assert_eq!(repo.generate(MODEL, None, true), "Generated", "the baselines differ from the cached mutant");
+        let renewed = repo.cache();
+        repo.place(FIRST, &cached.first);
+        repo.place(SECOND, &cached.second);
+        assert_eq!(repo.generate(repo.mutant_id, None, false), "Generated", "the mutant differs from cached baselines");
+        repo.place(FIRST, &renewed.first);
+        repo.place(SECOND, &renewed.second);
+        "Generated".to_owned()
       },
       | _ => repo.generate(id, file, skip),
     }
@@ -414,37 +514,42 @@ fn call_json(replay: &mut Replay, action: &str, fields: &Map<String, Value>) -> 
   Ok(replay.call(action, &call))
 }
 
+fn mode() -> ReplayMode {
+  ReplayMode::from_env().expect("a valid FRAKTOR_MBT_MODE")
+}
+
 /// Replays one named run, or random walks for `init`.
-fn replay(name: &str, fault: Option<Fault>) -> (std::result::Result<(), String>, Vec<(String, View)>) {
+fn replay(
+  mode: ReplayMode,
+  name: &str,
+  fault: Option<Fault>,
+) -> (std::result::Result<(), String>, Vec<(String, View)>) {
   let log = Log::default();
   let mut driver = Replay::new(fault, &log);
   let test_name = format!("{MAIN} {name} {fault:?}");
   let (spec, main, seed) = (SPEC.to_owned(), Some(MAIN.to_owned()), SEED.to_owned());
-  let result = match (ReplayMode::from_env().unwrap(), name) {
+  let result = match (mode, name) {
     | (ReplayMode::Cache, _) => {
       let directory = Path::new(env!("CARGO_MANIFEST_DIR"));
       replay_cached_entry(directory, &format!("{MAIN}/{name}"), |action, fields| call_json(&mut driver, action, fields))
     },
-    | (ReplayMode::Live, "init") => run_test(
-      driver,
-      Config {
-        test_name,
-        gen_config: RunConfig {
-          spec,
-          main,
-          init: Some("init".into()),
-          step: Some("step".into()),
-          max_samples: Some(20),
-          max_steps: Some(10),
-          seed,
-        },
+    | (ReplayMode::Live, "init") => run_test(driver, Config {
+      test_name,
+      gen_config: RunConfig {
+        spec,
+        main,
+        init: Some("init".into()),
+        step: Some("step".into()),
+        max_samples: Some(20),
+        max_steps: Some(10),
+        seed,
       },
-    )
+    })
     .map_err(|err| format!("{err:#}")),
-    | (ReplayMode::Live, _) => run_test(
-      driver,
-      Config { test_name, gen_config: TestConfig { spec, main, test: name.into(), max_samples: Some(1), seed } },
-    )
+    | (ReplayMode::Live, _) => run_test(driver, Config {
+      test_name,
+      gen_config: TestConfig { spec, main, test: name.into(), max_samples: Some(1), seed },
+    })
     .map_err(|err| format!("{err:#}")),
   };
   let log = log.borrow().clone();
@@ -454,15 +559,15 @@ fn replay(name: &str, fault: Option<Fault>) -> (std::result::Result<(), String>,
 /// Where a replay stops: the step, the action, and each field as `(name, model, command)`.
 #[derive(Debug, PartialEq, Eq)]
 struct Divergence {
-  step: usize,
+  step:   usize,
   action: String,
   fields: Vec<(&'static str, String, String)>,
 }
 
-fn divergence(run: &str, fault: Fault) -> Divergence {
-  let (clean, wanted) = replay(run, None);
+fn divergence(mode: ReplayMode, run: &str, fault: Fault) -> Divergence {
+  let (clean, wanted) = replay(mode, run, None);
   clean.unwrap_or_else(|err| panic!("{run} must pass without a fault: {err}"));
-  let (result, log) = replay(run, Some(fault));
+  let (result, log) = replay(mode, run, Some(fault));
   let error = result.expect_err("a command without the guard must not match the model");
   assert!(error.to_ascii_lowercase().contains("state invariant failed"), "{fault:?} on {run}: {error}");
   let step = log.len() - 1;
@@ -481,12 +586,53 @@ fn diverges(step: usize, action: &str, fields: &[(&'static str, &str, &str)]) ->
   Divergence { step, action: action.into(), fields }
 }
 
-#[test]
-#[ignore = "quint-connect dual-mode MBT (runs via xtask replay-pool)"]
-fn replays_every_run_and_random_walks() {
+/// Where the replay of `run` stops when the command has `fault`. The fields are in the order of
+/// their names.
+fn expected(run: &str, fault: Fault) -> Divergence {
+  let (step, action, fields): (_, _, &[_]) = match (run, fault) {
+    | ("refusalTest", Fault::UnmarkedMutant) => {
+      (1, "RunGenerate", &[("answer", "RegenerateRefused", "Generated"), ("mutant", "BugStates", "SecondStates")])
+    },
+    | ("skipTest", Fault::SkipDropped) => (2, "RunGenerate", &[
+      ("answer", "Generated", "RegenerateRefused"),
+      ("first", "FirstStates", "Absent"),
+      ("second", "SecondStates", "Broken"),
+    ]),
+    | ("refusalTest", Fault::UnchangedSource) => {
+      (4, "RunGenerate", &[("answer", "SourceUnchanged", "MatchesBaseline")])
+    },
+    | ("stagedTest", Fault::WrittenOneByOne) => (2, "RunGenerate", &[("first", "Absent", "FirstStates")]),
+    | ("stagedTest", Fault::PreservedMutant) => (2, "RunGenerate", &[
+      ("answer", "MatchesBaseline", "Generated"),
+      ("first", "Absent", "FirstStates"),
+      ("second", "Absent", "SecondStates"),
+    ]),
+    | ("divergenceTest", Fault::UncomparedBaseline) => {
+      (2, "RunGenerate", &[("answer", "MatchesBaseline", "Generated"), ("mutant", "Absent", "SecondStates")])
+    },
+    | ("verifyTest", Fault::UncomparedBaseline) => (3, "RunVerify", &[("answer", "MatchesBaseline", "Verified")]),
+    | ("recordedTest", Fault::UnreadEdits) => {
+      (2, "RunGenerate", &[("answer", "Generated", "RegenerateRefused"), ("mutant", "BugStates", "Absent")])
+    },
+    | ("recordedTest", Fault::KeptEdits) => (6, "RunGenerate", &[("edits", "NoEdits", "BugEdits")]),
+    | ("bulkTest", Fault::CachedSiblings) => (2, "RunGenerate", &[
+      ("answer", "MatchesBaseline", "Generated"),
+      ("mutant", "BugStates", "SecondStates"),
+      ("second", "BugStates", "SecondStates"),
+    ]),
+    | _ => panic!("{run} does not show {fault:?}"),
+  };
+  diverges(step, action, fields)
+}
+
+fn assert_diverges(mode: ReplayMode, run: &str, fault: Fault) {
+  assert_eq!(divergence(mode, run, fault), expected(run, fault), "{fault:?} on {run}");
+}
+
+fn assert_replays(mode: ReplayMode) {
   let mut answers = Vec::new();
   for (run, states) in RUNS {
-    let (result, log) = replay(run, None);
+    let (result, log) = replay(mode, run, None);
     result.unwrap_or_else(|err| panic!("{run}: {err}"));
     assert_eq!(log.len(), states, "{run} must replay from its first state to its last");
     answers.extend(log.into_iter().map(|(_, view)| view.seen.answer));
@@ -494,65 +640,88 @@ fn replays_every_run_and_random_walks() {
   answers.sort_unstable();
   answers.dedup();
   assert_eq!(answers.len(), 13, "an answer is never replayed: {answers:?}");
-  let (result, log) = replay("init", None);
+  let (result, log) = replay(mode, "init", None);
   result.unwrap_or_else(|err| panic!("random walks: {err}"));
   assert!(log.len() >= 100, "the walks have {} states", log.len());
+}
+
+/// The cached walks need no Quint, so a plain `cargo test` replays them.
+#[test]
+fn every_cached_walk_replays() {
+  assert_replays(ReplayMode::Cache);
+}
+
+/// The cached walks need no Quint, so a plain `cargo test` also plays every fault.
+#[test]
+fn every_fault_diverges_on_its_cached_walk() {
+  for (run, fault) in CONTROLS {
+    assert_diverges(ReplayMode::Cache, run, fault);
+  }
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT (runs via xtask replay-pool)"]
+fn replays_every_run_and_random_walks() {
+  assert_replays(mode());
 }
 
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn overwrite_unmarked_mutant_diverges() {
   assert!(is_mutant_entry_id(MUTANT) && !is_mutant_entry_id(UNMARKED), "the guard goes by the entry ID");
-  let fields = [("answer", "RegenerateRefused", "Generated"), ("mutant", "BugStates", "SecondStates")];
-  assert_eq!(divergence("refusalTest", Fault::UnmarkedMutant), diverges(1, "RunGenerate", &fields));
+  assert_diverges(mode(), "refusalTest", Fault::UnmarkedMutant);
 }
 
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn drop_skip_mutants_diverges() {
-  let fields = [
-    ("answer", "Generated", "RegenerateRefused"),
-    ("first", "FirstStates", "Absent"),
-    ("second", "SecondStates", "Broken"),
-  ];
-  assert_eq!(divergence("skipTest", Fault::SkipDropped), diverges(2, "RunGenerate", &fields));
+  assert_diverges(mode(), "skipTest", Fault::SkipDropped);
 }
 
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn accept_unchanged_source_diverges() {
-  let fields = [("answer", "SourceUnchanged", "MatchesBaseline")];
-  assert_eq!(divergence("refusalTest", Fault::UnchangedSource), diverges(4, "RunGenerate", &fields));
+  assert_diverges(mode(), "refusalTest", Fault::UnchangedSource);
 }
 
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn write_before_all_checks_diverges() {
-  let fields = [("first", "Absent", "FirstStates")];
-  assert_eq!(divergence("stagedTest", Fault::WrittenOneByOne), diverges(2, "RunGenerate", &fields));
+  assert_diverges(mode(), "stagedTest", Fault::WrittenOneByOne);
 }
 
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn ignore_preserved_mutant_diverges() {
-  let fields = [
-    ("answer", "MatchesBaseline", "Generated"),
-    ("first", "Absent", "FirstStates"),
-    ("second", "Absent", "SecondStates"),
-  ];
-  assert_eq!(divergence("stagedTest", Fault::PreservedMutant), diverges(2, "RunGenerate", &fields));
+  assert_diverges(mode(), "stagedTest", Fault::PreservedMutant);
 }
 
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn write_mutant_like_baseline_diverges() {
-  let fields = [("answer", "MatchesBaseline", "Generated"), ("mutant", "Absent", "SecondStates")];
-  assert_eq!(divergence("divergenceTest", Fault::UncomparedBaseline), diverges(2, "RunGenerate", &fields));
+  assert_diverges(mode(), "divergenceTest", Fault::UncomparedBaseline);
 }
 
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn verify_mutant_like_baseline_diverges() {
-  let fields = [("answer", "MatchesBaseline", "Verified")];
-  assert_eq!(divergence("verifyTest", Fault::UncomparedBaseline), diverges(3, "RunVerify", &fields));
+  assert_diverges(mode(), "verifyTest", Fault::UncomparedBaseline);
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn ignore_recorded_edits_diverges() {
+  assert_diverges(mode(), "recordedTest", Fault::UnreadEdits);
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn keep_edits_after_whole_spec_diverges() {
+  assert_diverges(mode(), "recordedTest", Fault::KeptEdits);
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn compare_with_cached_siblings_diverges() {
+  assert_diverges(mode(), "bulkTest", Fault::CachedSiblings);
 }

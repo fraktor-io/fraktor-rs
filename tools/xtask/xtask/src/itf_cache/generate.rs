@@ -16,9 +16,9 @@ use tempfile::TempDir;
 
 use super::{
   domain::{
-    apply_mutant_edits, check_mutant_baseline_divergence, compute_qnt_closure_hash, compute_sha256_hex,
-    compute_trace_states_fingerprint, is_mutant_entry_id, mutant_match_issue, validate_entry_schema, Manifest,
-    ManifestEntry, MutantEdit, TraceKind, VerificationIssue, BUNDLE_FORMAT_V1,
+    apply_mutant_edits, compute_qnt_closure_hash, compute_sha256_hex, compute_trace_states_fingerprint,
+    is_mutant_entry_id, mutant_match_issue, validate_entry_schema, Manifest, ManifestEntry, MutantEdit, TraceKind,
+    VerificationIssue, BUNDLE_FORMAT_V1,
   },
   manifest_dir::{load_manifests, owning_manifest},
   qnt_closure::collect_qnt_closure,
@@ -57,12 +57,13 @@ struct PlannedGeneration {
   staged_closure:   Option<BTreeMap<String, Vec<u8>>>,
 }
 
-/// A generated trace that passed the divergence checks and waits outside the cache.
+/// A generated trace that waits outside the cache for the divergence checks.
 struct StagedTrace {
-  entry_id:    String,
   entry:       ManifestEntry,
   staged_path: PathBuf,
   trace_count: usize,
+  /// The fingerprint of its states.
+  states:      String,
 }
 
 enum MutantSource {
@@ -221,19 +222,20 @@ pub(crate) fn run_generate(options: &GenerateOptions) -> Result<(), String> {
   let quint_bin = resolve_quint_binary(&options.root, options.quint_bin.as_deref());
   let staged_dir = TempDir::with_prefix("fraktor-itf-staged-")
     .map_err(|err| format!("create staging directory for generated traces: {err}"))?;
-  let mut staged_traces = Vec::with_capacity(planned.len());
-  let mut preserved_mutants = BTreeMap::new();
+  let mut staged = BTreeMap::new();
   for (index, job) in planned.into_iter().enumerate() {
     let staged_path = staged_dir.path().join(format!("{index}.json"));
-    staged_traces.push(stage_trace(options, &quint_bin, &manifest, &mut preserved_mutants, job, staged_path)?);
+    let entry_id = job.entry_id.clone();
+    staged.insert(entry_id, stage_trace(&options.root, &quint_bin, job, staged_path)?);
+  }
+  check_divergence(&options.root, &manifest, &staged)?;
+
+  let generated_count = staged.len();
+  for (entry_id, trace) in &staged {
+    commit_trace(&options.root, &mut manifest, entry_id, trace)?;
   }
 
-  let generated_count = staged_traces.len();
-  for staged in &staged_traces {
-    commit_trace(&options.root, &mut manifest, staged)?;
-  }
-
-  let owning = staged_traces.iter().map(|staged| owning_manifest(&options.manifests_rel, &manifest, &staged.entry_id));
+  let owning = staged.keys().map(|entry_id| owning_manifest(&options.manifests_rel, &manifest, entry_id));
   let updated = owning.collect::<Result<BTreeMap<_, _>, _>>()?;
   for (path, manifest) in &updated {
     let mut text = serde_json::to_string_pretty(manifest).map_err(|err| format!("serialize {path}: {err}"))?;
@@ -245,13 +247,10 @@ pub(crate) fn run_generate(options: &GenerateOptions) -> Result<(), String> {
   Ok(())
 }
 
-/// Generate the trace of `job` into `staged_path` and check mutant divergence against it. Nothing
-/// in the repository changes here, so a refused run leaves every cached trace as it was.
+/// Generate the trace of `job` into `staged_path`. Nothing in the repository changes here.
 fn stage_trace(
-  options: &GenerateOptions,
+  root: &Path,
   quint_bin: &str,
-  manifest: &Manifest,
-  preserved_mutants: &mut BTreeMap<String, Option<String>>,
   job: PlannedGeneration,
   staged_path: PathBuf,
 ) -> Result<StagedTrace, String> {
@@ -260,88 +259,75 @@ fn stage_trace(
       let stage_dir = stage_qnt_closure(&job.entry_id, staged)?;
       generate_trace_payload(stage_dir.path(), quint_bin, &job.entry_id, &job.entry)?
     },
-    | None => generate_trace_payload(&options.root, quint_bin, &job.entry_id, &job.entry)?,
+    | None => generate_trace_payload(root, quint_bin, &job.entry_id, &job.entry)?,
   };
   let mut entry = job.entry;
   entry.qnt_closure_hash = job.qnt_closure_hash;
   entry.itf_json_hash = compute_sha256_hex(&trace_bytes);
-
-  if job.staged_closure.is_some() {
-    // Equal states now give equal bytes, and then the check below compares hashes and reads no
-    // file. A baseline that is missing or stale is still named first.
-    let issue = unverifiable_baseline(&options.root, manifest, &job.entry_id, &entry.spec).or_else(|| {
-      check_mutant_baseline_divergence(&job.entry_id, &entry, &trace_bytes, manifest, |_, sibling| {
-        load_baseline_fingerprint(&options.root, sibling)
-      })
-    });
-    if let Some(issue) = issue {
-      return Err(format!("{issue}\nexisting mutant trace was preserved untouched"));
-    }
-  } else {
-    check_preserved_mutants(&options.root, manifest, preserved_mutants, &job.entry_id, &entry.spec, &trace_bytes)?;
-  }
-
+  let states = compute_trace_states_fingerprint(&trace_bytes)?;
   fs::write(&staged_path, &trace_bytes).map_err(|err| format!("write {}: {err}", staged_path.display()))?;
-  Ok(StagedTrace { entry_id: job.entry_id, entry, staged_path, trace_count })
+  Ok(StagedTrace { entry, staged_path, trace_count, states })
 }
 
-/// The first baseline of `spec` whose trace is missing or is not the one of the manifest.
-fn unverifiable_baseline(root: &Path, manifest: &Manifest, mutant_id: &str, spec: &str) -> Option<VerificationIssue> {
-  let mut baselines = manifest.entries.iter().filter(|(id, entry)| entry.spec == spec && !is_mutant_entry_id(id));
-  baselines.find_map(|(baseline_id, baseline)| {
-    let detail = load_baseline_fingerprint(root, baseline).err()?;
-    let (entry_id, baseline_entry_id) = (mutant_id.to_owned(), baseline_id.clone());
-    Some(VerificationIssue::UnverifiableBaseline { entry_id, baseline_entry_id, detail })
-  })
-}
-
-/// Compare the new trace of baseline `baseline_id` with every cached mutant trace of the same
-/// `spec`. A mutant that the same run renews is compared as it was before; `verify` compares the
-/// new ones.
+/// Compare every mutant with every baseline of its `spec` as the run will leave them: by its new
+/// trace when the run renews the entry, and by the cached one otherwise. A pair without a new trace
+/// is not compared. Nothing is written before all pairs differ, so a refused run leaves every trace
+/// and every manifest as it was.
 ///
-/// A mutant without a trace is skipped: its first generation needs the baselines, and `verify`
-/// reports it as `[MISSING_TRACE]`.
-fn check_preserved_mutants(
-  root: &Path,
-  manifest: &Manifest,
-  preserved_mutants: &mut BTreeMap<String, Option<String>>,
-  baseline_id: &str,
-  spec: &str,
-  baseline_bytes: &[u8],
-) -> Result<(), String> {
-  let mut baseline_fingerprint = None;
-  for (mutant_id, mutant) in &manifest.entries {
-    if mutant.spec != spec || !is_mutant_entry_id(mutant_id) {
-      continue;
-    }
-    if !preserved_mutants.contains_key(mutant_id) {
-      let loaded = load_trace_fingerprint(root, &mutant.trace).map_err(|detail| {
-        let issue =
-          VerificationIssue::InvalidTraceJson { entry_id: mutant_id.clone(), trace: mutant.trace.clone(), detail };
-        format!("{issue}\ncannot compare it with the new trace of `{baseline_id}`; no cached trace was changed")
-      })?;
-      preserved_mutants.insert(mutant_id.clone(), loaded);
-    }
-    let Some(Some(mutant_fingerprint)) = preserved_mutants.get(mutant_id) else {
-      continue;
-    };
-    let baseline = match &baseline_fingerprint {
-      | Some(fingerprint) => fingerprint,
-      | None => baseline_fingerprint.insert(compute_trace_states_fingerprint(baseline_bytes)?),
-    };
-    if let Some(issue) = mutant_match_issue(mutant_id, mutant, baseline_id, mutant_fingerprint == baseline) {
-      return Err(format!("{issue}\nno cached trace was changed; regenerate the mutant before its baseline"));
+/// A mutant that the run keeps and that has no trace is skipped: its first generation needs the
+/// baselines, and `verify` reports it as `[MISSING_TRACE]`.
+fn check_divergence(root: &Path, manifest: &Manifest, staged: &BTreeMap<String, StagedTrace>) -> Result<(), String> {
+  let specs: BTreeSet<&str> = staged.values().map(|trace| trace.entry.spec.as_str()).collect();
+  for spec in specs {
+    let of_spec = manifest.entries.iter().filter(|(_, entry)| entry.spec == spec);
+    let (mutants, baselines): (Vec<_>, Vec<_>) = of_spec.partition(|(id, _)| is_mutant_entry_id(id));
+    let any_new_baseline = baselines.iter().any(|(id, _)| staged.contains_key(*id));
+    let mut cached_baselines = BTreeMap::new();
+    for (mutant_id, mutant) in mutants {
+      let new_mutant = staged.get(mutant_id);
+      let states = match new_mutant {
+        | Some(trace) => trace.states.clone(),
+        | None if !any_new_baseline => continue,
+        | None => match load_trace_fingerprint(root, &mutant.trace).map_err(|detail| {
+          let trace = mutant.trace.clone();
+          refused(&VerificationIssue::InvalidTraceJson { entry_id: mutant_id.clone(), trace, detail })
+        })? {
+          | Some(states) => states,
+          | None => continue,
+        },
+      };
+      for &(baseline_id, baseline) in &baselines {
+        let baseline_states = match staged.get(baseline_id) {
+          | Some(trace) => &trace.states,
+          | None if new_mutant.is_none() => continue,
+          | None => cached_baselines
+            .entry(baseline_id)
+            .or_insert_with(|| load_baseline_fingerprint(root, baseline))
+            .as_ref()
+            .map_err(|detail| {
+              let (entry_id, baseline_entry_id) = (mutant_id.clone(), baseline_id.clone());
+              refused(&VerificationIssue::UnverifiableBaseline { entry_id, baseline_entry_id, detail: detail.clone() })
+            })?,
+        };
+        if let Some(issue) = mutant_match_issue(mutant_id, mutant, baseline_id, states == *baseline_states) {
+          return Err(refused(&issue));
+        }
+      }
     }
   }
   Ok(())
 }
 
+fn refused(issue: &VerificationIssue) -> String {
+  format!("{issue}\nno cached trace and no manifest was changed")
+}
+
 /// Move a checked trace into the cache and record its hashes in `manifest`.
-fn commit_trace(root: &Path, manifest: &mut Manifest, staged: &StagedTrace) -> Result<(), String> {
-  let StagedTrace { entry_id, entry, staged_path, trace_count } = staged;
+fn commit_trace(root: &Path, manifest: &mut Manifest, entry_id: &str, staged: &StagedTrace) -> Result<(), String> {
+  let StagedTrace { entry, staged_path, trace_count, .. } = staged;
   let trace_bytes = fs::read(staged_path).map_err(|err| format!("read {}: {err}", staged_path.display()))?;
   write_atomic(&root.join(&entry.trace), &trace_bytes)?;
-  manifest.entries.insert(entry_id.clone(), entry.clone());
+  manifest.entries.insert(entry_id.to_owned(), entry.clone());
   println!(
     "itf-cache generate: {entry_id} -> {} ({trace_count} trace(s), {} bytes, qnt={}.., itf={}..)",
     entry.trace,

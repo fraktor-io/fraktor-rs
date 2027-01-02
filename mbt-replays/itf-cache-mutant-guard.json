@@ -18,7 +18,10 @@
     "itf-cache-mutant-guard-write-before-all-checks-negative",
     "itf-cache-mutant-guard-ignore-preserved-mutant-negative",
     "itf-cache-mutant-guard-write-mutant-like-baseline-negative",
-    "itf-cache-mutant-guard-verify-mutant-like-baseline-negative"
+    "itf-cache-mutant-guard-verify-mutant-like-baseline-negative",
+    "itf-cache-mutant-guard-ignore-recorded-edits-negative",
+    "itf-cache-mutant-guard-keep-edits-after-whole-spec-negative",
+    "itf-cache-mutant-guard-compare-with-cached-siblings-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "itf_cache_mutant_guard_mbt",
