@@ -175,10 +175,10 @@ pub fn gain_verdict(now: &[NoticeLine], before: &[NoticeLine], origin: Option<Or
 }
 
 /// Decides whether a file with reviewed evidence of being original may lose the notice `before`.
-/// `default_notice` says that it is the one that the tool once gave to every file (#3532).
+/// The default notice, which the tool once gave to every file (#3532), follows the same rule as
+/// one of other years.
 pub fn original_verdict(
   row: Option<ManifestRow>,
-  default_notice: bool,
   before: &[NoticeLine],
   versions: Option<Versions>,
 ) -> OriginalVerdict {
@@ -188,9 +188,6 @@ pub fn original_verdict(
   };
   if reserved {
     return OriginalVerdict::ReservedRow;
-  }
-  if default_notice {
-    return OriginalVerdict::Accepted;
   }
   let notice = summary(before);
   if !notice.lightbend || notice.other {

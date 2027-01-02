@@ -73,25 +73,10 @@ struct SourceFacts {
 #[derive(Deserialize)]
 #[serde(tag = "question", rename_all = "kebab-case", deny_unknown_fields)]
 enum Question {
-  Row {
-    row: RowFact,
-  },
-  Gain {
-    now:    Vec<LineFact>,
-    before: Vec<LineFact>,
-    origin: Option<OriginFact>,
-  },
-  Original {
-    row:            Option<RowFact>,
-    default_notice: bool,
-    before:         Vec<LineFact>,
-    versions:       Option<VersionFacts>,
-  },
-  Swap {
-    before:  Vec<LineFact>,
-    now:     Vec<LineFact>,
-    sources: Option<SourceFacts>,
-  },
+  Row { row: RowFact },
+  Gain { now: Vec<LineFact>, before: Vec<LineFact>, origin: Option<OriginFact> },
+  Original { row: Option<RowFact>, before: Vec<LineFact>, versions: Option<VersionFacts> },
+  Swap { before: Vec<LineFact>, now: Vec<LineFact>, sources: Option<SourceFacts> },
 }
 
 fn lines(facts: &[LineFact]) -> Vec<NoticeLine> {
@@ -139,9 +124,9 @@ fn answer(question: &Question) -> &'static str {
         | GainVerdict::ReadOrigin => "read-origin",
       }
     },
-    | Question::Original { row, default_notice, before, versions } => {
+    | Question::Original { row, before, versions } => {
       let read = versions.map(|read| Versions { base: read.base.map(origin), now: origin(read.now) });
-      match original_verdict(row.map(manifest_row), *default_notice, &lines(before), read) {
+      match original_verdict(row.map(manifest_row), &lines(before), read) {
         | OriginalVerdict::Accepted => "accepted",
         | OriginalVerdict::ReservedRow => "reserved-row",
         | OriginalVerdict::OtherHolder => "other-holder",

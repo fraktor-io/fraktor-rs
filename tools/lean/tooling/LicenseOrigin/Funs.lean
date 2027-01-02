@@ -168,10 +168,10 @@ def license_origin.gain_verdict
   else ok license_origin.GainVerdict.Accepted
 
 /-- [check_domain::license_origin::original_verdict]:
-    Source: 'check-domain/src/license_origin.rs', lines 179:0-213:1
+    Source: 'check-domain/src/license_origin.rs', lines 180:0-210:1
     Visibility: public -/
 def license_origin.original_verdict
-  (row : Option license_origin.ManifestRow) (default_notice : Bool)
+  (row : Option license_origin.ManifestRow)
   (before : Slice license_origin.NoticeLine)
   (versions : Option license_origin.Versions) :
   Result license_origin.OriginalVerdict
@@ -183,33 +183,30 @@ def license_origin.original_verdict
   if reserved
   then ok license_origin.OriginalVerdict.ReservedRow
   else
-    if default_notice
-    then ok license_origin.OriginalVerdict.Accepted
-    else
-      let notice ← license_origin.summary before
-      if notice.lightbend
-      then
-        if notice.other
-        then ok license_origin.OriginalVerdict.OtherHolder
-        else
-          match versions with
-          | none => ok license_origin.OriginalVerdict.ReadOrigin
-          | some versions1 =>
-            let was_tied ←
-              match versions1.base with
-              | none => ok false
-              | some base => license_origin.is_tied base
-            if was_tied
+    let notice ← license_origin.summary before
+    if notice.lightbend
+    then
+      if notice.other
+      then ok license_origin.OriginalVerdict.OtherHolder
+      else
+        match versions with
+        | none => ok license_origin.OriginalVerdict.ReadOrigin
+        | some versions1 =>
+          let was_tied ←
+            match versions1.base with
+            | none => ok false
+            | some base => license_origin.is_tied base
+          if was_tied
+          then ok license_origin.OriginalVerdict.TiedToPekko
+          else
+            let b ← license_origin.is_tied versions1.now
+            if b
             then ok license_origin.OriginalVerdict.TiedToPekko
-            else
-              let b ← license_origin.is_tied versions1.now
-              if b
-              then ok license_origin.OriginalVerdict.TiedToPekko
-              else ok license_origin.OriginalVerdict.Accepted
-      else ok license_origin.OriginalVerdict.OtherHolder
+            else ok license_origin.OriginalVerdict.Accepted
+    else ok license_origin.OriginalVerdict.OtherHolder
 
 /-- [check_domain::license_origin::swap_verdict]:
-    Source: 'check-domain/src/license_origin.rs', lines 216:0-241:1
+    Source: 'check-domain/src/license_origin.rs', lines 213:0-238:1
     Visibility: public -/
 def license_origin.swap_verdict
   (before : Slice license_origin.NoticeLine)

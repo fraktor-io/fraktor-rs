@@ -40,7 +40,7 @@ fn only_a_self_authored_apache_row_reserves_nothing() {
   for (self_authored, apache) in [(false, false), (false, true), (true, false), (true, true)] {
     let row = ManifestRow { self_authored, apache };
     assert_eq!(row_reserves(row), !(self_authored && apache));
-    let verdict = original_verdict(Some(row), true, &[], None);
+    let verdict = original_verdict(Some(row), &[], None);
     assert_eq!(verdict == OriginalVerdict::ReservedRow, row_reserves(row));
   }
 }
@@ -49,7 +49,7 @@ fn only_a_self_authored_apache_row_reserves_nothing() {
 fn a_guess_keeps_the_notice_of_a_reviewed_original() {
   let verdict = |base, own| {
     let now = Origin { own, ..UNTIED };
-    original_verdict(None, false, &[TEXT, LIGHTBEND], Some(Versions { base, now }))
+    original_verdict(None, &[TEXT, LIGHTBEND], Some(Versions { base, now }))
   };
   assert_eq!(verdict(None, Evidence::Nothing), OriginalVerdict::Accepted);
   assert_eq!(verdict(Some(UNTIED), Evidence::Nothing), OriginalVerdict::Accepted);
@@ -60,11 +60,25 @@ fn a_guess_keeps_the_notice_of_a_reviewed_original() {
 }
 
 #[test]
+fn a_self_authored_row_does_not_replace_the_question_for_the_origin() {
+  let row = Some(ManifestRow { self_authored: true, apache: true });
+  let verdict = |versions| original_verdict(row, &[TEXT, LIGHTBEND], versions);
+  assert_eq!(verdict(None), OriginalVerdict::ReadOrigin);
+  assert_eq!(verdict(Some(Versions { base: Some(UNTIED), now: UNTIED })), OriginalVerdict::Accepted);
+  for own in GUESSES.into_iter().chain(PROOFS) {
+    let tied = Origin { own, ..UNTIED };
+    for (base, now) in [(tied, tied), (tied, UNTIED), (UNTIED, tied)] {
+      assert_eq!(verdict(Some(Versions { base: Some(base), now })), OriginalVerdict::TiedToPekko, "{base:?} {now:?}");
+    }
+  }
+}
+
+#[test]
 fn a_notice_of_another_holder_never_becomes_original() {
   for before in [&[LIGHTBEND, NETTY][..], &[SHARED], &[NETTY], &[TEXT], &[]] {
-    assert_eq!(original_verdict(None, false, before, None), OriginalVerdict::OtherHolder, "{before:?}");
+    assert_eq!(original_verdict(None, before, None), OriginalVerdict::OtherHolder, "{before:?}");
   }
-  assert_eq!(original_verdict(None, false, &[LIGHTBEND], None), OriginalVerdict::ReadOrigin);
+  assert_eq!(original_verdict(None, &[LIGHTBEND], None), OriginalVerdict::ReadOrigin);
 }
 
 #[test]

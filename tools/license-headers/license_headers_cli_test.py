@@ -814,6 +814,7 @@ class ProvenanceCliTest(unittest.TestCase):
         cited = f"/// See `{CELL_SCALA}`.\n" + self.OWN
         for body, before in (
             (cited, self.headed(cited, CELL_SCALA)),
+            (cited, core.apply_header(cited, "pekko")),
             (self.OWN, self.headed(self.OWN, CELL_SCALA, third_party=netty)),
             (self.OWN, self.headed(self.OWN, ID_SCALA)),
         ):

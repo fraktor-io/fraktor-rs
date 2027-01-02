@@ -216,11 +216,7 @@ class Provenance:
         """
         *base, now = versions
         first = versions[0]
-        facts = {
-            "row": row_fact(first.tree.manifest.get(first.rel)),
-            "default_notice": before == DEFAULT_PEKKO_NOTICE_LINES,
-            "before": line_facts(before),
-        }
+        facts = {"row": row_fact(first.tree.manifest.get(first.rel)), "before": line_facts(before)}
         verdict = ask("original", **facts, versions=None)
         if verdict == "read-origin":
             read = {"base": self._origin(base[0]) if base else None, "now": self._origin(now)}

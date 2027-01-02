@@ -10,6 +10,7 @@ import LicenseOrigin
 #print axioms check_domain.license_origin.original_accepted_iff
 #print axioms check_domain.license_origin.original_read_iff
 #print axioms check_domain.license_origin.base_evidence_stays
+#print axioms check_domain.license_origin.current_evidence_stays
 #print axioms check_domain.license_origin.swap_accepted_iff
 #print axioms check_domain.license_origin.swap_read_iff
 #print axioms check_domain.license_origin.shared_line_stays

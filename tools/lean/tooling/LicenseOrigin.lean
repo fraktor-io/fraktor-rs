@@ -193,11 +193,10 @@ private theorem row_reserves_eq (row : ManifestRow) [Decidable (FreeRow (some ro
   cases self_authored <;> cases apache <;> simp [free_row_iff, row_reserves]
 
 open Classical in
-private theorem original_eq (row : Option ManifestRow) (default_notice : Bool) (before : Slice NoticeLine)
+private theorem original_eq (row : Option ManifestRow) (before : Slice NoticeLine)
     (versions : Option Versions) :
-    original_verdict row default_notice before versions = ok
+    original_verdict row before versions = ok
       (if ¬ FreeRow row then .ReservedRow
-       else if default_notice = true then .Accepted
        else if ¬ NamesLightbend before ∨ NamesOther before then .OtherHolder
        else match versions with
          | none => .ReadOrigin
@@ -208,7 +207,7 @@ private theorem original_eq (row : Option ManifestRow) (default_notice : Bool) (
   generalize before.val.any lightbendIn = lightbend
   generalize before.val.any otherIn = other
   rcases row with _ | row
-  · cases default_notice <;> cases lightbend <;> cases other <;>
+  · cases lightbend <;> cases other <;>
       rcases versions with _ | ⟨_ | base, now⟩
     all_goals first
       | simp [free_none]; done
@@ -216,7 +215,7 @@ private theorem original_eq (row : Option ManifestRow) (default_notice : Bool) (
       | by_cases here : Untied now <;> by_cases was : Untied base <;>
           simp [free_none, is_tied_eq, UntiedVersions, here, was]
   · by_cases free : FreeRow (some row)
-    · cases default_notice <;> cases lightbend <;> cases other <;>
+    · cases lightbend <;> cases other <;>
         rcases versions with _ | ⟨_ | base, now⟩
       all_goals first
         | simp [free, row_reserves_eq]; done
@@ -226,46 +225,51 @@ private theorem original_eq (row : Option ManifestRow) (default_notice : Bool) (
     · simp [free, row_reserves_eq]
 
 /-- A row of the manifest that is not a self-authored `Apache-2.0` one always refuses. -/
-theorem reserved_iff (row : Option ManifestRow) (default_notice : Bool) (before : Slice NoticeLine)
+theorem reserved_iff (row : Option ManifestRow) (before : Slice NoticeLine)
     (versions : Option Versions) :
-    original_verdict row default_notice before versions = ok .ReservedRow ↔ ¬ FreeRow row := by
+    original_verdict row before versions = ok .ReservedRow ↔ ¬ FreeRow row := by
   rw [original_eq]
   repeat' split
   all_goals simp_all
 
-/-- A reviewed original loses its notice exactly when no row reserves it and the notice is the default
-one, or one of Lightbend alone on a file that nothing ties to Pekko. -/
-theorem original_accepted_iff (row : Option ManifestRow) (default_notice : Bool) (before : Slice NoticeLine)
+/-- A reviewed original loses its notice exactly when no row reserves it, the notice is one of Lightbend
+alone, and nothing ties the file to Pekko, neither in the base commit nor now. -/
+theorem original_accepted_iff (row : Option ManifestRow) (before : Slice NoticeLine)
     (versions : Option Versions) :
-    original_verdict row default_notice before versions = ok .Accepted ↔
-      FreeRow row ∧ (default_notice = true ∨
-        NamesLightbend before ∧ ¬ NamesOther before ∧ ∃ v, versions = some v ∧ UntiedVersions v) := by
+    original_verdict row before versions = ok .Accepted ↔
+      FreeRow row ∧ NamesLightbend before ∧ ¬ NamesOther before ∧
+        ∃ v, versions = some v ∧ UntiedVersions v := by
   rw [original_eq]
   repeat' split
   all_goals first | (simp_all; done) | (simp_all; tauto)
 
 /-- The origin is asked for exactly when it decides. -/
-theorem original_read_iff (row : Option ManifestRow) (default_notice : Bool) (before : Slice NoticeLine)
+theorem original_read_iff (row : Option ManifestRow) (before : Slice NoticeLine)
     (versions : Option Versions) :
-    original_verdict row default_notice before versions = ok .ReadOrigin ↔
-      FreeRow row ∧ default_notice = false ∧ NamesLightbend before ∧ ¬ NamesOther before ∧ versions = none := by
+    original_verdict row before versions = ok .ReadOrigin ↔
+      FreeRow row ∧ NamesLightbend before ∧ ¬ NamesOther before ∧ versions = none := by
   rw [original_eq]
   repeat' split
   all_goals first | (simp_all; done) | (simp_all; tauto)
 
-/-- Evidence of the base commit keeps a notice of other years, whatever the change does to the file. A
-generic word or an equal name is enough for that. -/
+/-- Evidence of the base commit keeps the notice, whatever the change does to the file and whatever the
+manifest row says. A generic word or an equal name is enough for that. -/
 theorem base_evidence_stays (row : Option ManifestRow) (before : Slice NoticeLine) (base current : Origin)
-    (tied : base.own ≠ .Nothing ∨ base.root = .PortMarker) :
-    original_verdict row false before (some { base := some base, now := current }) ≠ ok .Accepted := by
+    (tied : ¬ Untied base) :
+    original_verdict row before (some { base := some base, now := current }) ≠ ok .Accepted := by
   rw [Ne, original_accepted_iff]
-  rintro ⟨_, h | ⟨_, _, v, hv, untied⟩⟩
-  · simp at h
-  · obtain rfl := Option.some.inj hv
-    have := untied.2 base rfl
-    rcases tied with h | h
-    · exact h this.1
-    · exact this.2 h
+  rintro ⟨_, _, _, v, hv, untied⟩
+  obtain rfl := Option.some.inj hv
+  exact tied (untied.2 base rfl)
+
+/-- Evidence in the current file keeps the notice as well. -/
+theorem current_evidence_stays (row : Option ManifestRow) (before : Slice NoticeLine) (base : Option Origin)
+    (current : Origin) (tied : ¬ Untied current) :
+    original_verdict row before (some { base := base, now := current }) ≠ ok .Accepted := by
+  rw [Ne, original_accepted_iff]
+  rintro ⟨_, _, _, v, hv, untied⟩
+  obtain rfl := Option.some.inj hv
+  exact tied untied.1
 
 /-! ### Whose notice may become the one of the ASF alone -/
 

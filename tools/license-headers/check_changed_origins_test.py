@@ -514,6 +514,32 @@ class ProvenanceGate(unittest.TestCase):
         self.register(self.PROJECT + self.OWN)
         self.assert_passes()
 
+    def test_evidence_keeps_the_default_notice_whatever_the_manifest_row_says(self):
+        cited = "//! Retries like `RetrySpec` of Pekko.\n" + self.OWN
+        for rows in ([self.row("自分で書いた", "なし")], []):
+            self.manifest(*rows)
+            for before, after in (
+                (cited, cited),
+                (cited, self.OWN),
+                (self.OWN, cited),
+                (cli.ProvenanceCliTest.GENERIC[0], self.OWN),
+                (self.GUESSED, self.OWN),
+            ):
+                with self.subTest(rows=rows, before=before, after=after):
+                    self.commit_base(**{self.REL: apply_header(before, "pekko")})
+                    self.write(self.REL, self.PROJECT + after)
+                    self.register(self.PROJECT + after)
+                    self.assert_fails("notice-lost")
+
+    def test_a_ported_module_root_keeps_the_default_notice_of_a_self_authored_part(self):
+        part = "crates/a/src/thing/part.rs"
+        self.manifest(self.row("自分で書いた", "なし", rel=part))
+        for root in (self.FROM_LIGHTBEND, self.OWN):
+            self.commit_base(**{self.REL: apply_header(root, "pekko"), part: apply_header(self.OWN, "pekko")})
+            self.write(part, self.PROJECT + self.OWN)
+            self.register(self.PROJECT + self.OWN, part)
+            self.assert_passes() if root == self.OWN else self.assert_fails("notice-lost", part)
+
     def test_rewriting_or_deleting_a_pekko_manifest_row_does_not_help(self):
         for kind in ("Mirrors", "Pekko言及", "原典同名"):
             self.manifest(self.row("Pekko 由来", kind))
