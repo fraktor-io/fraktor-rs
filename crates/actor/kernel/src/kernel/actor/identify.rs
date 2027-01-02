@@ -23,7 +23,8 @@ use core::any::Any;
 ///
 /// Mirrors `org.apache.pekko.actor.Identify(messageId)`. It does not
 /// influence the receive timeout. `Identify(None)` in the original is
-/// written `Identify::new(Option::<()>::None)`.
+/// written `Identify::new(Option::<Message>::None)`, whose type the remote
+/// serializers know.
 #[derive(Clone, Debug)]
 pub struct Identify {
   message_id: Message,

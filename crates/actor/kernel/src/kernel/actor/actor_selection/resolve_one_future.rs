@@ -103,7 +103,7 @@ impl ActorSelection {
   /// [`ResolveOneFuture`] that yields the identified actor or a
   /// [`ResolveOneError`].
   pub fn resolve_one(&self, timeout: Timeout) -> ResolveOneFuture {
-    let ask = self.ask_with_timeout(Identify::new(Option::<()>::None), timeout);
+    let ask = self.ask_with_timeout(Identify::new(Option::<Message>::None), timeout);
     ResolveOneFuture { ask, path: self.path() }
   }
 }
