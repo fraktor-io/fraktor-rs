@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Values of the user whose `Drop` panics while a blueprint of `ActorSource` or `ActorSink`, or its
-//! stage, lets go of them (#4178).
+//! Values of the user whose `Drop` panics while a blueprint of `ActorSource`, `ActorSink` or `ActorFlow`,
+//! or its stage, lets go of them (#4178), also while the conversion of the target panics (#4224).
 //!
 //! Two panics at once end the process, so every regression test runs in a child process.
 //!
@@ -33,6 +33,7 @@ mod actor_ref_drop {
   mod bench;
   mod brittle;
   mod first_difference;
+  mod stand_ins;
 
   pub(super) use bench::{Bench, Builder, Shown, Told, Way};
   pub(super) use brittle::{Bombs, Capture, DROP_PANIC};
@@ -64,16 +65,24 @@ const SEED: &str = "0x4178";
 /// Enough walks for every blueprint to go on every way with every arming.
 const WALKS: (usize, usize) = (90, 12);
 /// Enough walks for a broken model to show itself at every builder on every way.
-const WALKS_OF_MUTANT: (usize, usize) = (120, 1);
+const WALKS_OF_MUTANT: (usize, usize) = (200, 1);
 const IN_CHILD: &str = "FRAKTOR_ACTOR_REF_DROP_CHILD";
 
-const BUILDERS: [Builder; 4] = [Builder::PlainSource, Builder::AckSource, Builder::PlainSink, Builder::AckSink];
-const WAYS: [Way; 5] = [Way::Refused, Way::Discarded, Way::Unwound, Way::Completed, Way::FunctionFails];
+const BUILDERS: [Builder; 5] =
+  [Builder::PlainSource, Builder::AckSource, Builder::PlainSink, Builder::AckSink, Builder::AskFlow];
+const WAYS: [Way; 6] =
+  [Way::Refused, Way::ConversionFails, Way::Discarded, Way::Unwound, Way::Completed, Way::FunctionFails];
 
 /// Every builder with the ways that its blueprints go.
 fn every_way() -> impl Iterator<Item = (Builder, Way)> {
   let all = BUILDERS.into_iter().flat_map(|builder| WAYS.map(|way| (builder, way)));
-  all.filter(|(builder, way)| *way != Way::Refused || *builder == Builder::PlainSource)
+  all.filter(|(builder, way)| match builder {
+    // It has no target to convert.
+    | Builder::PlainSource => *way != Way::ConversionFails,
+    // The model has the blueprint of a flow only.
+    | Builder::AskFlow => !matches!(way, Way::Completed | Way::FunctionFails),
+    | _ => true,
+  })
 }
 
 /// The values that go when a blueprint of `builder` goes on `way`.
@@ -86,6 +95,7 @@ fn captures(builder: Builder, way: Way) -> BTreeSet<Capture> {
 const fn reason(way: Way) -> Told {
   match way {
     | Way::Refused => Told::Refusal,
+    | Way::ConversionFails => Told::ConversionPanic,
     | Way::Discarded | Way::Completed => Told::Nothing,
     | Way::Unwound => Told::OwnerPanic,
     | Way::FunctionFails => Told::FunctionPanic,
@@ -131,6 +141,16 @@ macro_rules! survives {
 
 survives! {
   a_plain_source_refuses_backpressure: PlainSource Refused,
+  an_acknowledging_source_refuses_its_target: AckSource Refused,
+  a_plain_sink_refuses_its_target: PlainSink Refused,
+  an_acknowledging_sink_refuses_its_target: AckSink Refused,
+  an_ask_flow_refuses_its_target: AskFlow Refused,
+  the_target_of_an_acknowledging_source_panics: AckSource ConversionFails,
+  the_target_of_a_plain_sink_panics: PlainSink ConversionFails,
+  the_target_of_an_acknowledging_sink_panics: AckSink ConversionFails,
+  the_target_of_an_ask_flow_panics: AskFlow ConversionFails,
+  an_ask_flow_is_discarded: AskFlow Discarded,
+  an_ask_flow_unwinds: AskFlow Unwound,
   a_plain_source_is_discarded: PlainSource Discarded,
   a_plain_source_unwinds: PlainSource Unwound,
   a_plain_source_completes: PlainSource Completed,
@@ -190,6 +210,20 @@ fn two_values_in_one_closure_end_the_process() {
 /// The blueprints that a replay has let go.
 type Taken = BTreeSet<(Builder, Way, BTreeSet<Capture>)>;
 
+/// A builder and the way that its blueprint goes, as the model picks them.
+#[derive(Clone, Copy, Deserialize)]
+struct Lane {
+  builder: Builder,
+  way: Way,
+}
+
+/// What the model lets go: the drops of the values in `armed` panic.
+#[derive(Deserialize)]
+struct Blueprint {
+  lane: Lane,
+  armed: BTreeSet<Capture>,
+}
+
 struct BlueprintDriver {
   bench: Bench,
   shown: Shown,
@@ -198,7 +232,11 @@ struct BlueprintDriver {
 
 impl BlueprintDriver {
   fn new(taken: &Rc<RefCell<Taken>>) -> Self {
-    Self { bench: Bench::new(), shown: Shown::UNTOLD, taken: Rc::clone(taken) }
+    Self::on(Bench::new(), taken)
+  }
+
+  fn on(bench: Bench, taken: &Rc<RefCell<Taken>>) -> Self {
+    Self { bench, shown: Shown::UNTOLD, taken: Rc::clone(taken) }
   }
 }
 
@@ -221,11 +259,16 @@ impl ReplayDriver for BlueprintDriver {
       self.shown = Shown::UNTOLD;
       return Ok(());
     }
-    let (builder, way) = (picked(step, "builder")?, picked(step, "way")?);
-    let armed = match action {
-      | "step" => picked(step, "armed")?,
-      | "mutantPanicsMeet" | "mutantDropIsHeard" | "mutantReasonIsLost" => captures(builder, way),
-      | "mutantValueStays" => BTreeSet::from([picked(step, "leaked")?]),
+    let (Lane { builder, way }, armed) = match action {
+      | "step" => {
+        let Blueprint { lane, armed } = picked(step, "blueprint")?;
+        (lane, armed)
+      },
+      | "mutantPanicsMeet" | "mutantDropIsHeard" | "mutantReasonIsLost" => {
+        let lane: Lane = picked(step, "lane")?;
+        (lane, captures(lane.builder, lane.way))
+      },
+      | "mutantValueStays" => (picked(step, "lane")?, BTreeSet::from([picked(step, "leaked")?])),
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     };
     self.shown = self.bench.let_go(builder, way, armed.clone());
@@ -355,6 +398,21 @@ fn rejects_each_mutant(mode: ReplayMode) {
   }
 }
 
+/// A stage that swallows the panic of the failure function breaks the contract, and the real observation shows it:
+/// the function has run, and nobody reports anything.
+fn rejects_a_stage_that_swallows_its_failure(mode: ReplayMode) {
+  let taken = Rc::default();
+  let (watched, found) = WatchedDriver::new(BlueprintDriver::on(Bench::swallowing(), &taken));
+  replay(mode, "step", WALKS, watched);
+  let found: Vec<Difference<Shown>> = found();
+  assert!(!found.is_empty(), "no walk lets a failing plain sink go");
+  for first in found {
+    let real = first.rust.clone();
+    assert_eq!((first.model.told, real.told), (Told::FunctionPanic, Told::Nothing), "only the report is lost");
+    assert!(first.is_after("step") && first.is_only(|model| model.told = real.told), "{:?} {real:?}", first.model);
+  }
+}
+
 fn mode() -> ReplayMode {
   ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE")
 }
@@ -379,4 +437,22 @@ fn actor_ref_stage_drop_matches_the_cached_walks() {
 #[test]
 fn actor_ref_stage_drop_rejects_the_cached_mutants() {
   rejects_each_mutant(ReplayMode::Cache);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn actor_ref_stage_drop_rejects_a_swallowed_failure() {
+  rejects_a_stage_that_swallows_its_failure(mode());
+}
+
+#[test]
+fn actor_ref_stage_drop_rejects_a_swallowed_failure_on_the_cached_walks() {
+  rejects_a_stage_that_swallows_its_failure(ReplayMode::Cache);
+}
+
+#[test]
+fn a_swallowed_failure_is_no_report() {
+  let all = captures(Builder::PlainSink, Way::FunctionFails);
+  let shown = Bench::swallowing().let_go(Builder::PlainSink, Way::FunctionFails, BTreeSet::new());
+  assert_eq!(shown, Shown { told: Told::Nothing, dropped: all });
 }

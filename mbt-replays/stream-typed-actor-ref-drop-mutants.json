@@ -4,6 +4,10 @@
   "layer": "runtime",
   "target_crate": "fraktor-stream-typed-kernel",
   "target_files": [
+    "crates/stream-typed/kernel/src/actor_flow/actor_flow_impl.rs",
+    "crates/stream-typed/kernel/src/actor_sink/actor_sink_impl.rs",
+    "crates/stream-typed/kernel/src/actor_source/actor_source_impl.rs",
+    "crates/stream-typed/kernel/src/classic_target.rs",
     "crates/stream/kernel/src/kernel/actor_interop/actor_ref_backpressure_sink.rs",
     "crates/stream/kernel/src/kernel/actor_interop/actor_ref_backpressure_source.rs",
     "crates/stream/kernel/src/kernel/actor_interop/actor_ref_sink.rs",
@@ -14,6 +18,7 @@
     "crates/stream/kernel/src/kernel/actor_interop/failure_matcher.rs",
     "crates/stream/kernel/src/kernel/actor_interop/source_core.rs",
     "crates/stream/kernel/src/kernel/actor_interop/source_element.rs",
+    "crates/stream/kernel/src/kernel/actor_interop/stage_message.rs",
     "crates/stream/kernel/src/kernel/actor_interop/stage_target.rs"
   ],
   "role": "negative",
