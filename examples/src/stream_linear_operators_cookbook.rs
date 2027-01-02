@@ -7,7 +7,11 @@
 //
 // This file is part of the Apache Pekko project, which was derived from Akka.
 //
-// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+// Copyright (C) 2018-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2019-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2020-2022 Lightbend Inc. <https://www.lightbend.com>
 //
 // Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
 // at the repository root.
