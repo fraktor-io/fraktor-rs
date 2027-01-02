@@ -28,7 +28,7 @@ use fraktor_stream_kernel::kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry},
   dsl::Flow,
   error::StreamError,
-  graph_ops::GraphDsl,
+  graph_ops::{ClosedGraph, GraphDsl},
   interpreter::GraphInterpreter,
   shape::{Inlet, InletId, Outlet, OutletId},
   stage::{InHandler, MaterializationEnv, StageContext, StageLogic},
@@ -91,6 +91,12 @@ fn downstream_logic<T: Send + 'static>(
   logic
 }
 
+/// Materializes `graph`. An error may come from a stage of the user, so it is guarded as the call fails.
+fn materialize<M: Send + 'static>(graph: &ClosedGraph<M>, env: &MaterializationEnv) -> GraphInterpreter {
+  let materialized = graph.materialize(env).map_err(UserValue::new);
+  materialized.unwrap_or_else(|error| panic!("the flow runs in one island: {:?}", *error)).0
+}
+
 /// What the test shares with the two ends of the graph, and the clock of its timers.
 struct Ends<S, T> {
   clock: Arc<ManualClock>,
@@ -146,7 +152,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     buffer_size: usize,
     operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain,
   ) -> Self {
-    Self::build(AsyncTimeUpstream::from_publisher(buffer_size), Duration::ZERO, operators)
+    Self::build(|| AsyncTimeUpstream::from_publisher(buffer_size), Duration::ZERO, operators)
   }
 
   /// Like [`manual_with_input_buffer`](Self::manual_with_input_buffer), but the stages start
@@ -158,7 +164,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     start_delay: Duration,
     operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain,
   ) -> Self {
-    Self::build(AsyncTimeUpstream::from_publisher(buffer_size), start_delay, operators)
+    Self::build(|| AsyncTimeUpstream::from_publisher(buffer_size), start_delay, operators)
   }
 
   /// `Source(elements) ++ TestPublisher.probe` behind an input buffer of `buffer_size`, then
@@ -169,7 +175,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     buffer_size: usize,
     operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain,
   ) -> Self {
-    Self::build(AsyncTimeUpstream::from_list_then_publisher(elements, buffer_size), Duration::ZERO, operators)
+    Self::build(|| AsyncTimeUpstream::from_list_then_publisher(elements, buffer_size), Duration::ZERO, operators)
   }
 
   /// `Source(elements) ~> operators ~> TestSink.probe`; an `Err` fails the source there.
@@ -178,7 +184,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     elements: Vec<Result<S, StreamError>>,
     operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain,
   ) -> Self {
-    Self::build(AsyncTimeUpstream::from_list(elements), Duration::ZERO, operators)
+    Self::build(|| AsyncTimeUpstream::from_list(elements), Duration::ZERO, operators)
   }
 
   /// `TestSource.probe ~> flow ~> TestSink.probe`; elements may run `buffer_size` ahead of demand.
@@ -201,13 +207,15 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     Self::build_via(AsyncTimeUpstream::from_list(elements), flow)
   }
 
+  /// `upstream` may refuse its buffer size, so it runs behind the guard of `operators`.
   fn build(
-    upstream: AsyncTimeUpstream<S>,
+    upstream: impl FnOnce() -> AsyncTimeUpstream<S>,
     start_delay: Duration,
     operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain,
   ) -> Self {
-    let ends = Ends::new(upstream);
-    let chain = operators(AsyncTimeChain::new(ends.registry.clone(), ends.upstream.stage_logic(0)));
+    let operators = UserValue::new(operators);
+    let ends = Ends::new(upstream());
+    let chain = operators.into_inner()(AsyncTimeChain::new(ends.registry.clone(), ends.upstream.stage_logic(0)));
     let (stages, connections, _) =
       chain.finish(|_stage_id, in_conn| downstream_logic(&ends.signals, &ends.demand, in_conn));
     let downstream_stage = stages.len() - 1;
@@ -232,8 +240,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     builder.connect(shape.outlet(), sink).expect("the outlet of the flow is open");
     let graph = builder.build_closed().expect("every port is wired");
     let env = MaterializationEnv::empty().with_timers(ends.registry.clone());
-    let (interpreter, _) = graph.materialize(&env).expect("the flow runs in one island");
-    Self::start(ends, interpreter, graph.stage_count() - 1, Duration::ZERO)
+    Self::start(ends, materialize(&graph, &env), graph.stage_count() - 1, Duration::ZERO)
   }
 
   fn start(
@@ -339,7 +346,8 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     stage_id: usize,
     action: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError>,
   ) -> &mut Self {
-    self.interpreter.invoke_stage_callback(stage_id, action);
+    let action = UserValue::new(action);
+    self.interpreter.invoke_stage_callback(stage_id, |cx| action.into_inner()(cx));
     self.settle()
   }
 
@@ -406,8 +414,9 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   ///
   /// Panics if the upstream end is a list.
   pub fn send_error(&mut self, error: StreamError) -> &mut Self {
+    let error = UserValue::new(error);
     if let Some(dropped) = self.upstream.receive_error() {
-      self.interpreter.with_stage_context(0, |cx| cx.fail(OutletId::new(0), error));
+      self.interpreter.with_stage_context(0, |cx| cx.fail(OutletId::new(0), error.into_inner()));
       self.settle();
       drop(dropped);
     }
