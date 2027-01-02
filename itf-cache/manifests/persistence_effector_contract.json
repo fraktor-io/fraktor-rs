@@ -8,7 +8,7 @@
       "test": "fullStashOverflowsTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "a37c30fa054d8643eb553c784ddd241d5b1b243d2ff89d98c2a3de1f7f7b57e3"
     },
     "persistence_effector_contract/illegalEventChangesNothingTest": {
@@ -18,7 +18,7 @@
       "test": "illegalEventChangesNothingTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "9978bb6c0e35566495444a9537e9e0dd3a4fdec85b81ad732e6138221e905b7f"
     },
     "persistence_effector_contract/mutantCompletionDropsStopTest": {
@@ -28,8 +28,18 @@
       "test": "mutantCompletionDropsStopTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "eb5a3faf1b504dac75d0dca0b6b709a2079e1106df17ae4c617f230034b3fe4e"
+    },
+    "persistence_effector_contract/mutantHandledCommandSkipsTheStashTest": {
+      "spec": "crates/persistence/domain/specs/interface/persistence_effector_contract.qnt",
+      "trace": "itf-cache/traces/persistence_effector_contract/mutantHandledCommandSkipsTheStashTest.itf.json",
+      "kind": "test",
+      "test": "mutantHandledCommandSkipsTheStashTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
+      "itf_json_hash": "d39ead6dbf854cb3087b3b98ca466959a5635ecba960563553fb028f9aa88d1a"
     },
     "persistence_effector_contract/mutantOverflowStashesTest": {
       "spec": "crates/persistence/domain/specs/interface/persistence_effector_contract.qnt",
@@ -38,7 +48,7 @@
       "test": "mutantOverflowStashesTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "628d0cb5506bb996a6b17885c5fab88c8acacd23c69cf6ce60b28db1bbca9e87"
     },
     "persistence_effector_contract/mutantPersistWhilePersistingTest": {
@@ -48,7 +58,7 @@
       "test": "mutantPersistWhilePersistingTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "341e5f6f2115ea94fcd5d57a25ee31374069446f4c35d36e713d0ef85ef15b3b"
     },
     "persistence_effector_contract/mutantPersistWhileRecoveringTest": {
@@ -58,7 +68,7 @@
       "test": "mutantPersistWhileRecoveringTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "3651f05c9fc53d711c477d2d075b6d258bbe10fb7681ea05c8e4be728b717904"
     },
     "persistence_effector_contract/mutantPersistWhileStoppingTest": {
@@ -68,7 +78,7 @@
       "test": "mutantPersistWhileStoppingTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "4c7da8f66a442cfb7dffe56b5a8ae81e46765a3998239cc9a7e21d3383e952aa"
     },
     "persistence_effector_contract/mutantStashWhileStoppingTest": {
@@ -78,7 +88,7 @@
       "test": "mutantStashWhileStoppingTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "d279b8a1428656fb4cce950b9672e2e0d1193f9ef1ad0b10527de0d9d07b097e"
     },
     "persistence_effector_contract/mutantStopDropsTheStashTest": {
@@ -88,7 +98,7 @@
       "test": "mutantStopDropsTheStashTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "d0de728a6f1747c9be0639f512febcbf8e468dbb567a147ab81854b300408fcd"
     },
     "persistence_effector_contract/mutantStopSkipsTheStashTest": {
@@ -98,7 +108,7 @@
       "test": "mutantStopSkipsTheStashTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "e0e194a24fdf657c4eaf03acbb5857a62d63c3bb654ec1a61e4dc61b7df9b717"
     },
     "persistence_effector_contract/mutantStoppedTakesEventTest": {
@@ -108,7 +118,7 @@
       "test": "mutantStoppedTakesEventTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "cd8082f79ab1c5087377cf3830cd5875b3a0631c2fe9463662d3668da9fc7826"
     },
     "persistence_effector_contract/persistOutsideReadyIsRefusedTest": {
@@ -118,7 +128,7 @@
       "test": "persistOutsideReadyIsRefusedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "8af3f76e0fbaa22ac39b305e10d6f833e847ccc0291c5e11242b40ef26af9f87"
     },
     "persistence_effector_contract/recoverThenPersistTest": {
@@ -128,7 +138,7 @@
       "test": "recoverThenPersistTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "ce71586f30ba7ca3274d4fe47a9417da1f47d2407cc9eeb69cff9add0256c063"
     },
     "persistence_effector_contract/stopAfterReadOnlyCommandsTest": {
@@ -138,7 +148,7 @@
       "test": "stopAfterReadOnlyCommandsTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "81d776434ea0fe39c5fd21613a6a0b3aa0a223eca88ad6f41d8eba278b8c4eaf"
     },
     "persistence_effector_contract/stopDuringRecoveryTest": {
@@ -148,7 +158,7 @@
       "test": "stopDuringRecoveryTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "876ff644c8cccf90b17bfea58c83fdb25e492afe0a65dfaf964cc21cf3f88dec"
     },
     "persistence_effector_contract/stopDuringWriteTest": {
@@ -158,7 +168,7 @@
       "test": "stopDuringWriteTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "17d54ac6c77dfa273007d87acf4f2ea9684fdc058c3c55a5bd5c992f43be061e"
     },
     "persistence_effector_contract/stopWhileReadyTest": {
@@ -168,7 +178,7 @@
       "test": "stopWhileReadyTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "a26c7d13474cc14785874ab291154977650447a7981f3a76d41948480fa69047",
+      "qnt_closure_hash": "53e3125db2a8c2d001e1c418f8664fa953d7290b9e5d92907195ef96eb5e103b",
       "itf_json_hash": "f6b4d4b4b18166599729f41ede0c31fa612f1edbe2f97620ed5c5cda93ddb59d"
     }
   }
