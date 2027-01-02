@@ -2,7 +2,7 @@
 //! Decisions of `xtask lean-targets`: whether the files in `tools/lean/targets/`, `lakefile.lean`,
 //! the Lean sources and `lean-verify.yml` agree with one another (#2142, #2426, #2164).
 
-use alloc::{collections::BTreeSet, string::String, vec, vec::Vec};
+use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
 
 /// The value that a target file gives one of its lists.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -435,19 +435,30 @@ fn imported_module(text: &str) -> Option<(&str, &str)> {
   identifier(after_word(text.trim_start(), "import")?, |c| c == '.')
 }
 
-/// The directory that holds the modules of a target, from the root of the repository. `.`, `..` and
-/// empty parts of `src_dir` are resolved.
-pub fn source_dir(src_dir: &str) -> String {
-  let mut parts = vec!["tools", "lean"];
-  for part in src_dir.split('/') {
-    match part {
-      | "" | "." => {},
-      | ".." if parts.last().is_some_and(|last| *last != "..") => {
+/// The parts of a path without `.`, `..` and empty ones. An absolute path starts with an empty part,
+/// and a relative one that leads out of its start keeps the `..` there.
+pub(crate) fn path_parts(path: &str) -> Vec<&str> {
+  let mut parts = Vec::new();
+  if path.starts_with('/') {
+    parts.push("");
+  }
+  for part in path.split('/') {
+    match (part, parts.last()) {
+      | ("" | ".", _) | ("..", Some(&"")) => {},
+      | ("..", Some(last)) if *last != ".." => {
         parts.pop();
       },
       | _ => parts.push(part),
     }
   }
+  parts
+}
+
+/// The directory that holds the modules of a target, from the root of the repository. `.`, `..` and
+/// empty parts of `src_dir` are resolved.
+pub fn source_dir(src_dir: &str) -> String {
+  let path = format!("tools/lean/{src_dir}");
+  let parts = path_parts(&path);
   if parts.is_empty() {
     String::from(".")
   } else {

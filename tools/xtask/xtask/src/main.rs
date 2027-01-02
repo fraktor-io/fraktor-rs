@@ -28,6 +28,7 @@ mod goal_complete_gate;
 mod heavy_dispatch;
 mod issue_labeler;
 mod itf_cache;
+mod lean_kernel_targets;
 mod lean_layout;
 mod lean_lint;
 mod lean_lock;
@@ -338,6 +339,9 @@ fn main() -> ExitCode {
   }
   if args.first().is_some_and(|s| s == "lean-targets") {
     return lean_targets::execute(&args[1..]);
+  }
+  if args.first().is_some_and(|s| s == "lean-kernel-targets") {
+    return lean_kernel_targets::execute(&args[1..]);
   }
   if matches!(args.first().map(String::as_str), Some("audit" | "capture" | "verify")) {
     return match evidence_audit::execute(&args) {

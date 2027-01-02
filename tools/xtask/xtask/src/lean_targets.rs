@@ -31,7 +31,7 @@ use crate::{
 mod tests;
 
 const USAGE: &str = "usage: xtask lean-targets [--root DIR]";
-const TARGETS_DIR: &str = "tools/lean/targets";
+pub(crate) const TARGETS_DIR: &str = "tools/lean/targets";
 const LEAN_DIR: &str = "tools/lean";
 const LAKEFILE: &str = "tools/lean/lakefile.lean";
 const RETIRED_MANIFEST: &str = "tools/lean/targets.json";
@@ -45,20 +45,20 @@ const EXTRACT_KEYS: [&str; 7] =
   ["crate_dir", "start_from", "rustc_cap_lints", "cargo_args", "llbc_name", "aeneas_flags", "generated_files"];
 
 #[derive(Debug)]
-struct Target {
-  name:          String,
-  rust_paths:    Vec<String>,
-  lean_paths:    Vec<String>,
-  no_lean_paths: bool,
-  depends_on:    Vec<String>,
-  roots:         Vec<String>,
-  source_dir:    String,
-  axioms_file:   Option<Value>,
-  extract:       Option<Value>,
+pub(crate) struct Target {
+  pub(crate) name:       String,
+  pub(crate) rust_paths: Vec<String>,
+  lean_paths:            Vec<String>,
+  no_lean_paths:         bool,
+  depends_on:            Vec<String>,
+  roots:                 Vec<String>,
+  source_dir:            String,
+  axioms_file:           Option<Value>,
+  pub(crate) extract:    Option<Value>,
 }
 
 /// The file that declares a target.
-fn target_file(name: &str) -> String {
+pub(crate) fn target_file(name: &str) -> String {
   format!("{TARGETS_DIR}/{name}.json")
 }
 
@@ -128,7 +128,7 @@ fn parse_target(path: &str, name: &str, text: &str) -> Result<Target, String> {
   })
 }
 
-fn load_targets(root: &Path) -> Result<Vec<Target>, String> {
+pub(crate) fn load_targets(root: &Path) -> Result<Vec<Target>, String> {
   let directory = root.join(TARGETS_DIR);
   if !directory.is_dir() {
     return Err(format!("missing {}", directory.display()));
@@ -163,7 +163,7 @@ fn check_dependencies(targets: &[Target]) -> Result<(), String> {
   Ok(())
 }
 
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
   format!("'{text}'")
 }
 

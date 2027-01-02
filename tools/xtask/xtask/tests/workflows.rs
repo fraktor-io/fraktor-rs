@@ -218,6 +218,7 @@ fn only_xtask_checkers_run_as_cargo() {
   let goal_complete_gate =
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs";
   let src_hygiene = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- src-hygiene";
+  let lean_kernel_targets = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-kernel-targets";
   let lean_omega = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-omega";
   let install = "cargo install --locked --debug --path tools/xtask/xtask --bin xtask \\";
   let destination = "--root tools/xtask/target/ledger-scala-cases --target-dir tools/xtask/target";
@@ -256,6 +257,7 @@ fn only_xtask_checkers_run_as_cargo() {
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
     goal_complete_gate,
     src_hygiene,
+    lean_kernel_targets,
     lean_omega,
     "cargo --version",
     install,
@@ -3457,6 +3459,7 @@ PY
       printf 'import Seed.Proofs\n#print axioms Seed.Proofs.ok_refines\n' > tools/lean/product/Seed/Axioms.lean
       printf '{"rust_paths":["crates/demo-domain/src/seed.rs"],"lean_paths":["tools/lean/product/Seed.lean","tools/lean/product/Seed/*"],"axioms_file":"product/Seed/Axioms.lean","src_dir":"product","extract":null}\n' > tools/lean/targets/Seed.json
       printf '{"name":"Seed","rust":{"file":"crates/demo-domain/src/seed.rs","type":"demo_domain::Seed"},"constraint":"seed","lean_predicate":{"file":"tools/lean/product/Seed/Spec.lean","symbol":"Seed.Spec.ok"},"correspondence_theorem":{"file":"tools/lean/product/Seed/Proofs.lean","symbol":"Seed.Proofs.ok_refines"}}\n' > ledger/domain-primitives/seed.json
+      printf '{"exceptions":[],"migration_debt":[]}\n' > scripts/lean-kernel-targets-baseline.json
       echo 'jobs: {}' > .github/workflows/ci.yml
       echo 'jobs: {}' > .github/workflows/main-pr-ci.yml
       cp "$REPO/.github/workflows/lean-verify.yml" .github/workflows/

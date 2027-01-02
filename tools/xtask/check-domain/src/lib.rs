@@ -57,6 +57,7 @@ pub fn inventory_parity(cargo: Presence, nextest: Presence) -> InventoryComparis
   }
 }
 
+pub mod lean_kernel_targets;
 pub mod lean_layout;
 pub mod lean_omega;
 pub mod lean_targets;
