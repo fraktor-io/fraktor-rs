@@ -21,7 +21,8 @@ pub(super) enum Node {
   Text(String),
   /// Another scalar, and how the file writes it.
   Scalar(Scalar, String),
-  List(Vec<Node>),
+  /// The items, each with the byte of the text at which it starts.
+  List(Vec<(usize, Node)>),
   Map(Vec<(Node, Node)>),
 }
 
@@ -50,7 +51,7 @@ impl Node {
     match self {
       | Node::Text(text) => vec![text],
       | Node::Scalar(..) => Vec::new(),
-      | Node::List(items) => items.iter().flat_map(Node::texts).collect(),
+      | Node::List(items) => items.iter().flat_map(|(_, item)| item.texts()).collect(),
       | Node::Map(entries) => entries.iter().flat_map(|(_, value)| value.texts()).collect(),
     }
   }
@@ -89,11 +90,6 @@ pub(super) enum Keys {
   UniqueTexts,
   /// Any scalar. The last one of several equal keys counts.
   Any,
-}
-
-/// Where Python splits a text into lines.
-pub(super) fn is_line_break(character: char) -> bool {
-  matches!(character, '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }
 
 fn is_printable(character: char) -> bool {
@@ -225,6 +221,8 @@ struct Reader<'a> {
   text:    &'a str,
   events:  Parser<'a, StrInput<'a>>,
   line:    usize,
+  /// The byte of the text at which the last event starts.
+  start:   usize,
   keys:    Keys,
   anchors: BTreeMap<usize, Node>,
 }
@@ -233,8 +231,8 @@ impl<'a> Reader<'a> {
   fn next(&mut self) -> Result<Event<'a>, String> {
     let (event, span) = self.events.next().ok_or("unexpected end")?.map_err(|err| err.to_string())?;
     self.line = span.start.line();
-    let after_tab = span.byte_range().is_some_and(|range| self.text[..range.start].ends_with('\t'));
-    if after_tab && matches!(event, Event::Scalar { .. }) {
+    self.start = span.byte_range().ok_or("an event without a place")?.start;
+    if self.text[..self.start].ends_with('\t') && matches!(event, Event::Scalar { .. }) {
       return Err(format!("a tab before a scalar at line {}", self.line));
     }
     Ok(event)
@@ -270,7 +268,7 @@ impl<'a> Reader<'a> {
         loop {
           match self.next()? {
             | Event::SequenceEnd { .. } => break,
-            | event => items.push(self.node(event)?),
+            | event => items.push((self.start, self.node(event)?)),
           }
         }
         Ok(self.anchored(anchor_id, Node::List(items)))
@@ -320,7 +318,7 @@ pub(super) fn parse(text: &str, keys: Keys) -> Result<Node, String> {
   }
   let options = granit_parser::options! { block_scalar_eof_without_line_feed: true };
   let events = Parser::new_from_str_with_options(text, options);
-  let mut reader = Reader { text, events, line: 0, keys, anchors: BTreeMap::new() };
+  let mut reader = Reader { text, events, line: 0, start: 0, keys, anchors: BTreeMap::new() };
   let mut document = None;
   loop {
     match reader.next()? {
