@@ -8,14 +8,17 @@
 
 //! Recovery, signals, and the end of an aggregate.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+  sync::{Arc, Mutex},
+  time::Duration,
+};
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 use fraktor_actor_typed_kernel::{
   actor_ref::ActorRef,
   behavior::{poison_pill::PoisonPill, Behaviors},
 };
-use fraktor_persistence_kernel::extension::PersistenceSetup;
+use fraktor_persistence_kernel::{classic::RecoveryTimedOutError, extension::PersistenceSetup};
 use fraktor_persistence_port::durable_state::DurableStateRecord;
 use fraktor_persistence_typed_domain::effector::TypedStashOverflowStrategy;
 use fraktor_persistence_typed_kernel::state::{DurableStateSignal, StateEffectorSignal};
@@ -117,6 +120,31 @@ fn a_recovery_ends_after_the_configured_time() {
   assert_eq!((fixture.has_stopped(&own), fixture.has_stopped(&common)), (true, false));
   fixture.time_passes(Duration::from_secs(6));
   assert!(fixture.has_stopped(&common));
+}
+
+/// `RecoveryTimedOut` is the one of the classic module, and mixes in `NoStackTrace`
+/// (`Recovering.scala:153`, `PersistentActor.scala:116`).
+#[test]
+fn a_recovery_that_takes_too_long_fails_with_the_error_of_the_classic_module() {
+  for seconds in [3, 9] {
+    let fixture = Fixture::new();
+    let timeout = Duration::from_secs(seconds);
+    let failures = Arc::new(Mutex::new(Vec::new()));
+    let seen = failures.clone();
+    let config = fixture.config("a").with_recovery_timeout(timeout).with_signal_handler(move |_, signal| {
+      if let StateEffectorSignal::DurableState(DurableStateSignal::RecoveryFailed(cause)) = signal {
+        seen.lock().unwrap().push(cause.clone());
+      }
+      Ok(true)
+    });
+    fixture.spawn(config);
+    fixture.time_passes(timeout);
+    let failures = failures.lock().unwrap();
+    let [cause] = failures.as_slice() else { panic!("one failure of the recovery: {failures:?}") };
+    assert_eq!(cause.downcast_ref::<RecoveryTimedOutError>(), Some(&RecoveryTimedOutError::State { timeout }));
+    assert_eq!(cause.to_string(), format!("Recovery timed out, didn't get state within {seconds}s"));
+    assert!(FailureCause::from(cause.clone()).leaves_out_stack_trace());
+  }
 }
 
 #[test]

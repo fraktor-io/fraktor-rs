@@ -3695,6 +3695,7 @@
       "persistence-state-sourced-effector-time-out"
     ],
     "pbt": [
+      "crates/persistence-typed/kernel/tests/state_sourced_effector/lifecycle_spec.rs#a_recovery_that_takes_too_long_fails_with_the_error_of_the_classic_module",
       "crates/persistence-typed/kernel/tests/state_sourced_effector/lifecycle_spec.rs#a_waiting_command_survives_several_restarts"
     ],
     "quint": [

@@ -93,6 +93,7 @@ use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::event::EventStream;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::pattern::{StatusAskError, StatusReply};
 use fraktor_actor_kernel::kernel::serialization::verification::SerializationCheckFailed;
 use fraktor_actor_kernel::kernel::serialization::SerializationErrorKind;
 use fraktor_actor_kernel::kernel::serialization::SerializationExtension;
@@ -442,6 +443,26 @@ fn std_out_logger_must_include_the_cause_message_of_a_no_stack_trace_of_pekko_it
   let cause_message = "Some details about the exact cause";
   let cause = ActorError::custom(AskTimeoutError::new(cause_message));
   check_logged_on_one_line(cause, any::type_name::<AskTimeoutError>(), cause_message);
+}
+
+/// A text error of a `StatusReply` is an `ErrorMessage`, which mixes in `NoStackTrace`
+/// (`StatusReply.scala:182-184`). An actor passes it on with `?` in the shared pointer of the
+/// reply, or in the `StatusAskError` of an ask.
+#[test]
+fn std_out_logger_must_include_the_cause_message_of_a_status_reply_that_an_actor_passes_on() {
+  fn passed_on<E: error::Error + Send + Sync + 'static>(error: E) -> ActorError {
+    let pass_on = || -> Result<(), ActorError> { Ok(Err(error)?) };
+    pass_on().expect_err("the error is passed on")
+  }
+
+  let cause_message = "Some details about the exact cause";
+  let failed = || StatusReply::<Message>::error_message(cause_message).into_result().expect_err("a failed reply");
+  check_logged_on_one_line(passed_on(failed()), any::type_name_of_val(&failed()), cause_message);
+  check_logged_on_one_line(
+    passed_on(StatusAskError::Reply(failed())),
+    any::type_name::<StatusAskError>(),
+    cause_message,
+  );
 }
 
 #[test]
