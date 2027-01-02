@@ -34,15 +34,18 @@ use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   boundary::{Publisher, Subscriber},
+  dsl::Flow,
   error::StreamError,
   graph_ops::GraphDsl,
   interpreter::{Connection, GraphInterpreter},
-  operators::sink::ForeachSink,
-  stage::MaterializationEnv,
+  operators::{sink::ForeachSink, FlowStage, TypedFlowStage},
+  shape::InletId,
+  stage::{CreateContext, MaterializationEnv, StageLogic},
   sync::Arc,
+  traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::{
-  async_time::AsyncTimeProbe,
+  async_time::{AsyncTimeChain, AsyncTimeProbe},
   graph::{harness::GraphSeqResult, GraphInterpreterSpecKit, GraphSeqSink, GraphVecSource},
   LinearStreamProbe, Script, ScriptRunner, TestPromise, TestPublisher, TestSubscriber,
 };
@@ -129,6 +132,47 @@ fn failure_of<R>(call: impl FnOnce() -> R) -> String {
   };
   failure.downcast::<String>().map_or_else(|text| (*text.downcast::<&str>().expect("a text")).to_owned(), |text| *text)
 }
+
+/// Operators that hold a value of the user.
+fn operators_with(held: Held) -> impl FnOnce(AsyncTimeChain) -> AsyncTimeChain {
+  move |operators| {
+    drop(held);
+    operators
+  }
+}
+
+/// A stage whose materialization fails with a hostile error.
+struct RefusedStage;
+
+impl FlowStage for RefusedStage {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    _in_conn: usize,
+    _out_conn: usize,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    Err(error(hostile(1)))
+  }
+}
+
+impl TypedFlowStage for RefusedStage {
+  type In = Held;
+  type Out = Held;
+}
+
+/// A hostile error that has no text either.
+#[derive(Debug)]
+struct Mute(Held);
+
+impl Display for Mute {
+  fn fmt(&self, _formatter: &mut Formatter<'_>) -> FmtResult {
+    panic!("the text of {:?} panics (expected)", self.0)
+  }
+}
+
+impl Error for Mute {}
 
 fn in_a_child_process(name: &str, body: fn()) {
   if env::var_os(IN_CHILD).is_some() {
@@ -253,6 +297,23 @@ fn graph_last_events_dropped_with_hostile_errors() {
   });
 }
 
+// The interpreter takes the panic of the text, as of any handler, and fails the upstream end.
+#[test]
+fn timed_cancellation_with_a_mute_cause() {
+  in_a_child_process("panicking_drop_test::timed_cancellation_with_a_mute_cause", || {
+    let mut probe = AsyncTimeProbe::<Held, Held>::manual(|operators| operators);
+    ARMED.store(true, Ordering::SeqCst);
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+      probe.invoke(1, |cx| {
+        cx.cancel(InletId::new(0), Some(StreamError::from_error(Mute(hostile(1)))));
+        Ok(())
+      });
+    }));
+    ARMED.store(false, Ordering::SeqCst);
+    assert!(outcome.is_ok(), "the panic of a drop leaves the probe");
+  });
+}
+
 failing_calls! {
   subscriber_next_expected: subscriber([calm(1)], None), |probe| probe.expect_next(hostile(2))
     => "assertion `left == right` failed: expected OnNext(2), got OnNext(1)\n  left: 1\n right: 2";
@@ -358,6 +419,33 @@ failing_calls! {
   timed_send_without_room: AsyncTimeProbe::<Held, Held>::manual_with_input_buffer(1, |operators| operators),
     |probe| probe.send_next(calm(1)).send_next(hostile(2))
     => "timeout (3s) during expectMsg: expecting request() signal";
+  timed_send_without_publisher: timed([calm(1)], None), |probe| probe.send_next(hostile(2))
+    => "timeout (3s) during expectMsg: expecting request() signal";
+  timed_error_without_publisher: timed([calm(1)], None), |probe| probe.send_error(error(hostile(2)))
+    => "the upstream end is a list and has no publisher probe";
+  timed_error_of_a_flow_without_publisher:
+    AsyncTimeProbe::from_elements_via(vec![Ok(calm(1))], &Flow::from_function(|element: Held| element)),
+    |probe| probe.send_error(error(hostile(2)))
+    => "the upstream end is a list and has no publisher probe";
+  timed_request_next_expected: timed([calm(1)], None), |probe| probe.request_next(hostile(2))
+    => "assertion `left == right` failed: unexpected element\n  left: 1\n right: 2";
+  timed_operators_behind_a_refused_buffer: (),
+    |_state| AsyncTimeProbe::<Held, Held>::manual_with_input_buffer(3, operators_with(hostile(1)))
+    => "the input buffer size must be a power of two, got 3";
+  timed_operators_behind_a_refused_buffer_with_a_delay: (),
+    |_state| AsyncTimeProbe::<Held, Held>::manual_with_start_delay(3, Duration::ZERO, operators_with(hostile(1)))
+    => "the input buffer size must be a power of two, got 3";
+  timed_elements_and_operators_behind_a_refused_buffer: (), |_state| {
+      let elements = vec![hostile(1), hostile(2)];
+      AsyncTimeProbe::<Held, Held>::from_elements_then_manual(elements, 3, operators_with(hostile(3)))
+    } => "the input buffer size must be a power of two, got 3";
+  timed_action_of_an_unknown_stage: timed([calm(1)], None), |probe| {
+      let held = hostile(2);
+      probe.invoke(9, move |_cx| Err(error(held)))
+    } => "index out of bounds: the len is 2 but the index is 9";
+  timed_flow_that_is_not_materialized: (),
+    |_state| AsyncTimeProbe::manual_via(1, &Flow::from_function(|element: Held| element).via_stage(RefusedStage))
+    => "the flow runs in one island: StreamError(1)";
 
   graph_push_after_the_end: {
       let mut kit = GraphInterpreterSpecKit::one_bounded::<Held>(Vec::new());

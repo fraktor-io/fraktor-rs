@@ -264,6 +264,9 @@ impl<S: Send + 'static> AsyncTimeUpstream<S> {
   /// `cancel` of the boundary (`ActorGraphInterpreter.scala:231-239`). A publisher that has completed gets
   /// no signal.
   fn cancel(&self, cause: Option<StreamError>) -> Result<(), StreamError> {
+    let cause = DropOneByOne(cause);
+    // The text comes from the user, so it is made in front of the lock.
+    let text = cause.as_ref().map(ToString::to_string);
     let mut supply = lock(&self.supply);
     let open = supply.publisher.as_ref().is_none_or(|publisher| !publisher.boundary.budget().upstream_completed);
     let rest = supply.clear();
@@ -271,7 +274,7 @@ impl<S: Send + 'static> AsyncTimeUpstream<S> {
       publisher.boundary.cancel();
     }
     if open {
-      supply.cancelled = Some(cause.as_ref().map(ToString::to_string));
+      supply.cancelled = Some(text);
       self.events.cancel()?;
     }
     drop(supply);
