@@ -38,11 +38,11 @@ Delete the YAML file in the PR that resolves the difference. Git retains the his
 Check the file format and consistency with the porting ledger.
 
 ```sh
-uv run --with pyyaml python3 scripts/check_pekko_differences.py
+cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- pekko-differences
 ```
 
 Print a Markdown table sorted by issue number and filename.
 
 ```sh
-uv run --with pyyaml python3 scripts/check_pekko_differences.py --render
+cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- pekko-differences --render
 ```

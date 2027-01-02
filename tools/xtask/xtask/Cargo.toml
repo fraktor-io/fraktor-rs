@@ -17,6 +17,7 @@ trace-read-domain = { path = "../trace-read-domain" }
 crate-boundary-domain = { path = "../crate-boundary-domain" }
 domain-primitives-domain = { path = "../domain-primitives-domain" }
 forward-trace-domain = { path = "../forward-trace-domain" }
+granit-parser = { version = "3.1.0", default-features = false, features = ["error_messages", "std"] }
 issue-labeler-domain = { path = "../issue-labeler-domain" }
 itf-cache-domain = { path = "../itf-cache-domain" }
 lean-layer1 = { path = "../lean-layer1" }

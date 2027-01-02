@@ -31,18 +31,18 @@ status: open
 - 一時的なずれの `category` は `Temporary` で始める（古いエントリは `一時的`）。そのエントリは、`status` を `open`、`issue` を `#N` 形式にする。
 - 任意のキーが1つある。公開 API を通しては誰にも観測できない現行の差に、`api_visible: false` を付ける。このキーの無い現行の差は、見えるものとして数える。迷うときは付けない。ほかの値は取れず、一時的なずれには付けられない。
 - エントリの "production code" は、`crates/` のコードのうち試験と例を除いたものを指す。
-- 一時的なずれを解消した PR では `status: closed` を残さず、該当 YAML ファイルを削除する（解消履歴は Git に任せる）。`status: closed` で始まるファイルが残っている場合は `scripts/check_pekko_differences.py` がエラーで落とす。
+- 一時的なずれを解消した PR では `status: closed` を残さず、該当 YAML ファイルを削除する（解消履歴は Git に任せる）。`status: closed` で始まるファイルが残っている場合は `xtask pekko-differences` がエラーで落とす。
 
 ## 検証と一覧の表示
 
 台帳との整合・形式検査:
 
 ```sh
-uv run --with pyyaml python3 scripts/check_pekko_differences.py
+cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- pekko-differences
 ```
 
 全件を Markdown の表として標準出力へ描画（順序は issue 番号とファイル名で決定的）:
 
 ```sh
-uv run --with pyyaml python3 scripts/check_pekko_differences.py --render
+cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- pekko-differences --render
 ```
