@@ -845,6 +845,11 @@ path = "tests/leftover_drop_mbt_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "unsent_message_drop_test"
+path = "tests/unsent_message_drop_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "leftover_drop_test"
 path = "tests/leftover_drop_test.rs"
 required-features = ["std"]
