@@ -32147,13 +32147,16 @@ nodes:
     excluded:
     - name: "fail to materialize with zero sized input buffer"
       reason: "v2.0.0 ActorRefBackpressureSinkSpec.scala:207-216。環境の違いによる条件付き除外（案 A・オーナー承認。原典は inputBuffer(0, 0) の Sink 実体化時に IllegalArgumentException が送出されることを検証するが、fraktor は Attributes::input_buffer(0, 0) の生成時点で Err を返す前段型安全検証を維持するため Sink 実体化段に到達せず同一箇所では観測できない。代替として属性生成時の Err 拒否を補助試験 fail_to_materialize_with_zero_sized_input_buffer で検証する（#1898）。"
-      alternative: "crates/stream/kernel/tests/actor_ref_backpressure_sink_spec.rs:296（fail_to_materialize_with_zero_sized_input_buffer：Attributes::input_buffer(0, 0).is_err() の補助試験）"
+      alternative: "crates/stream/kernel/tests/actor_ref_backpressure_sink_spec.rs:299（fail_to_materialize_with_zero_sized_input_buffer：Attributes::input_buffer(0, 0).is_err() の補助試験）"
       approved_by: "j5ik2o（オーナー。オーナー承認・案 A）"
       approved_at: '2026-12-11'
   rust:
     crate: fraktor-stream-kernel
     test_file: crates/stream/kernel/tests/actor_ref_backpressure_sink_spec.rs
     tests_not_counted:
+    - test: an_init_factory_panic_sends_the_failure_message_from_the_stage
+      kind: auxiliary
+      reason: "#4240 regression test verifying that the stage actor sends the failure notification after the init function has panicked (ActorRefBackpressureSinkStage.scala:43,70-75,107-111)."
     - test: fail_to_materialize_with_zero_sized_input_buffer
       kind: auxiliary
       reason: "原典 ActorRefBackpressureSinkSpec.scala:207-216 は inputBuffer(0, 0) の Sink の実体化が IllegalArgumentException で落ちることを見る。fraktor の Attributes::input_buffer(0, 0) は属性を作る時点で拒むので、Sink を作れず原典と同じ場所を観測できない。条件付き除外（オーナー承認・案 A）の代替として属性生成時の Err 拒否を確かめる補助試験として置き、移植済みに数えない（#1898）。"
@@ -32224,6 +32227,9 @@ nodes:
     crate: fraktor-stream-kernel
     test_file: crates/stream/kernel/tests/actor_ref_backpressure_source_spec.rs
     tests_not_counted:
+    - test: ack_a_given_target_from_no_sender
+      kind: auxiliary
+      reason: "#4240 regression test verifying that the source acknowledges to a given target from no sender (ActorRefBackpressureSource.scala:77-79,86-97)."
     - test: a_matching_failure_skips_the_completion_matcher
       kind: auxiliary
       reason: "#1898 の補助試験。failure 一致後は completion を呼ばないことを確かめる。"
@@ -41956,6 +41962,12 @@ nodes:
     crate: fraktor-stream-typed-kernel
     test_file: crates/stream-typed/kernel/tests/actor_flow_spec.rs
     tests_not_counted:
+    - test: a_narrowed_target_gets_converted_questions
+      kind: auxiliary
+      reason: "Verify ActorFlow converts the question to a narrowed reference, as Pekko asks ref.toClassic, which is the same object (ActorFlow.scala:39-44, #4240)."
+    - test: a_terminated_target_gets_converted_questions_from_no_sender
+      kind: auxiliary
+      reason: "Verify a terminated target gets the converted question from no sender, and the failure names the type of the question (AskSupport.scala:403-406, #4240)."
     - test: resume_after_make_message_panic
       kind: auxiliary
       reason: "Verify make_message panics route through ActorFlow supervision (#719)."
