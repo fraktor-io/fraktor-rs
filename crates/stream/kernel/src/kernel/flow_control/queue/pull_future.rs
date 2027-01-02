@@ -23,6 +23,8 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use crate::kernel::{
   buffer::release,
   error::StreamError,
@@ -30,7 +32,7 @@ use crate::kernel::{
 };
 
 enum PullSlot<T> {
-  Pending(Option<Waker>),
+  Pending(DropOneByOne<Option<Waker>>),
   Ready(CloneSlot<Result<Option<T>, StreamError>>),
   Taken,
 }
@@ -42,7 +44,7 @@ pub(super) struct PullPromise<T> {
 
 impl<T> PullPromise<T> {
   pub(super) fn pair() -> (Self, PullFuture<T>) {
-    let slot = Arc::new(LockCell::new(PullSlot::Pending(None)));
+    let slot = Arc::new(LockCell::new(PullSlot::Pending(DropOneByOne(None))));
     (Self { slot: slot.clone() }, PullFuture { slot })
   }
 
@@ -93,15 +95,16 @@ impl<T> Future for PullFuture<T> {
   fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
     let mut fresh = Some(cx.waker().clone());
     let (ready, previous) = self.slot.with(|slot| match slot {
-      | PullSlot::Pending(waker) => (None, mem::replace(waker, fresh.take())),
+      | PullSlot::Pending(waker) => (None, mem::replace(&mut **waker, fresh.take())),
       | PullSlot::Ready(_) => match mem::replace(slot, PullSlot::Taken) {
         | PullSlot::Ready(result) => (Some(result), None),
         | PullSlot::Pending(_) | PullSlot::Taken => (None, None),
       },
       | PullSlot::Taken => (None, None),
     });
-    drop(previous);
-    drop(fresh);
+    // A waker runs code of its executor when it drops, which must not unwind through the outcome or lose it.
+    release(previous);
+    release(fresh);
     ready.map(CloneSlot::take).map_or(Poll::Pending, Poll::Ready)
   }
 }

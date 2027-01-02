@@ -27,6 +27,7 @@ use core::{
 use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 
 use crate::kernel::{
+  buffer::release,
   error::{AbruptStageTerminationError, StreamError},
   sync::{Arc, CloneSlot, LockCell},
 };
@@ -151,7 +152,8 @@ impl<T: Clone> Future for SinkValue<T> {
         Poll::Pending
       },
     });
-    drop(fresh);
+    // The drop of a waker must not unwind through the outcome, which this poll may be the last one to have.
+    release(fresh);
     ready.map(|shared| shared.map_or_else(|| Err(StreamError::from_message(VALUE_TAKEN)), |cell| cell.read()))
   }
 }
