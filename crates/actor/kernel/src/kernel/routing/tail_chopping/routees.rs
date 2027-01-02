@@ -26,10 +26,11 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::scheduler::{ScheduleError, TaskExecutor};
 use crate::kernel::actor::Status;
 use crate::kernel::draw_count::{draw, DrawCount};
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::execution_context::{submit, SubmitFailure};
 use crate::kernel::execution_host::resume_panic;
 use crate::kernel::executor::SharedTables;
-use crate::kernel::message::Message;
+use crate::kernel::message::{Message, UntakenMessage};
 use crate::kernel::routing::{AskTimeoutError, CustomRoutee, Routee, RouterDeliveryError};
 use crate::kernel::sync::{Arc, Weak};
 
@@ -95,7 +96,12 @@ impl TailChoppingRoutees {
     system.map_or(Ok(()), |system| system.check_router_delay(self.interval))
   }
 
+  /// Asks the first routee, and each of the others an interval after the one before. When the delivery
+  /// ends before that, the message goes here, also while the failure of `sender` unwinds, and the system
+  /// of `dead_letters` logs a panic of its drop (#4178).
   fn deliver(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
+    let owner = || dead_letters.system_tables();
+    let message = UntakenMessage::new(message, &owner);
     let system = dead_letters.dead_letters_owner().and_then(Weak::upgrade);
     if let Err(cause) = self.check_interval(system.as_ref()) {
       sender.tell(Status::failure(cause), dead_letters.clone());
@@ -142,17 +148,18 @@ impl TailChoppingRoutees {
       },
     };
     request.set_within_key(within_key);
-    let interval = self.interval;
-    let rounds = Rounds {
-      system: Arc::downgrade(&system),
-      request,
-      routees: Arc::clone(&self.routees),
-      order,
-      message,
-      interval,
-      context,
-    };
-    rounds.start();
+    message.give_to(|message| {
+      let rounds = Rounds {
+        system: Arc::downgrade(&system),
+        request,
+        routees: Arc::clone(&self.routees),
+        order,
+        message: DropOneByOne(Some(message)),
+        interval: self.interval,
+        context,
+      };
+      rounds.start();
+    });
   }
 }
 
@@ -163,7 +170,8 @@ struct Rounds {
   request: Arc<TailChoppingRequest>,
   routees: Arc<[Routee]>,
   order: Arc<Vec<usize>>,
-  message: Message,
+  /// The message, which is there as long as its rounds. It may go while the failure of a routee unwinds.
+  message: DropOneByOne<Option<Message>>,
   interval: Duration,
   context: Arc<dyn TaskExecutor>,
 }
@@ -197,11 +205,12 @@ impl Rounds {
     let TailChoppingStep::SendTo(index) = step else {
       return;
     };
-    if let Some(routee @ (Routee::ActorRef(_) | Routee::ActorSelection(_))) =
-      self.order.get(index).and_then(|&position| self.routees.get(position))
+    let routee = self.order.get(index).and_then(|&position| self.routees.get(position));
+    if let (Some(routee @ (Routee::ActorRef(_) | Routee::ActorSelection(_))), Some(message)) =
+      (routee, self.message.as_ref())
     {
       let reply = TailChoppingReply::start(&system, &self.request);
-      routee.send(self.message.clone(), reply);
+      routee.send(message.clone(), reply);
     }
     if !arm_next {
       return;

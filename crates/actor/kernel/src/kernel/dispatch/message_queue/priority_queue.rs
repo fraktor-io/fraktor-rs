@@ -28,6 +28,7 @@ use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::sync::LockCell;
+use crate::kernel::user_value::UserValue;
 use fraktor_actor_port::sync::LockFactory;
 
 /// A queue ordered by a priority that a function gives each message, without
@@ -97,10 +98,11 @@ impl PriorityQueue {
 
 impl MessageQueue for PriorityQueue {
   // The priority function is user code, so it runs here, outside every lock
-  // (invariant I16).
+  // (invariant I16). When it fails, the envelope goes while that failure unwinds (#4178).
   fn classify(&self, envelope: Envelope) -> ClassifiedEnvelope {
+    let envelope = UserValue::new(envelope);
     let priority = (self.priority)(envelope.message());
-    ClassifiedEnvelope::new(envelope, priority)
+    ClassifiedEnvelope::new(envelope.into_inner(), priority)
   }
 
   fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {

@@ -46,6 +46,7 @@ use crate::kernel::routing::Resizer;
 use crate::kernel::routing::Routee;
 use crate::kernel::routing::Router;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
+use crate::kernel::user_value::UserValue;
 use fraktor_actor_port::{sync::LockFactory, PanicPayload};
 use held_messages::{HeldBatch, HeldMessages};
 pub(crate) use resizable_pool::ResizablePool;
@@ -209,7 +210,12 @@ impl RoutedEndpoint {
   ///
   /// An error of the pool's resizer is raised in the sender, which the
   /// original's exception from `ResizablePoolCell.sendMessage` reaches too.
+  ///
+  /// The message stays in its [`UserValue`] until a queue or a routee gets it. When code of the
+  /// user fails on the way, the message goes while that failure unwinds, and its own drop may
+  /// panic as well (#4178).
   pub(crate) fn send_message(&self, recipient: &ActorRef, message: Message, sender: ActorRef) {
+    let message = UserValue::new(message);
     let unheld =
       if self.is_starting() { self.hold_while_starting(recipient, message, sender) } else { Some((message, sender)) };
     let Some((message, sender)) = unheld else {
@@ -228,20 +234,21 @@ impl RoutedEndpoint {
   fn hold_while_starting(
     &self,
     recipient: &ActorRef,
-    message: Message,
+    message: UserValue<Message>,
     sender: ActorRef,
-  ) -> Option<(Message, ActorRef)> {
-    let hold = |(message, sender)| {
+  ) -> Option<(UserValue<Message>, ActorRef)> {
+    let hold = |(message, sender): (UserValue<Message>, ActorRef)| {
       self.starting.with(|starting| match starting {
         | Some(held) => {
-          held.hold(message, sender);
+          held.hold(message.into_inner(), sender);
           None
         },
         | None => Some((message, sender)),
       })
     };
     self.head_mailbox.within_start_lock((message, sender), hold).unwrap_or_else(|(message, sender)| {
-      let envelope = self.head_mailbox.addressed(Envelope::without_recipient(message, sender), recipient);
+      let envelope = Envelope::without_recipient(message.into_inner(), sender);
+      let envelope = self.head_mailbox.addressed(envelope, recipient);
       self.head_mailbox.route_refused_all(Refused::TimedOut(envelope), recipient);
       None
     })
@@ -330,7 +337,7 @@ impl RoutedEndpoint {
         pool.hand_on_waiting(&self.head_mailbox);
       }
       for (message, sender) in messages {
-        self.send_started(&pool, message, sender)?;
+        self.send_started(&pool, UserValue::new(message), sender)?;
       }
     }
   }
@@ -401,24 +408,34 @@ impl RoutedEndpoint {
       && self.head_mailbox.unstarted_queue().is_some_and(|queue| queue.has_failed())
   }
 
-  fn send_started(&self, recipient: &ActorRef, message: Message, sender: ActorRef) -> Result<(), ActorError> {
+  fn send_started(
+    &self,
+    recipient: &ActorRef,
+    message: UserValue<Message>,
+    sender: ActorRef,
+  ) -> Result<(), ActorError> {
     // What is routed is verified where it arrives. The head's own cell verifies
     // only what it handles itself (`RoutedActorCell.scala:145-150`). Each send looks at the
     // message alone, so what an earlier router gave its head is routed like any other (#3738).
     let message = if Self::is_of_management_type(&message) {
-      match recipient.verified(&self.head_mailbox, message) {
+      match recipient.verified(&self.head_mailbox, message.into_inner()) {
         | Some(message) if Self::is_of_management_type(&message) => message,
         | Some(message) => message.for_routing_head(),
         | None => return Ok(()),
       }
     } else {
-      message.without_routing_head()
+      message.into_inner().without_routing_head()
     };
+    let message = UserValue::new(message);
     let mut to_route = None;
     recipient.catch_send(&self.head_mailbox, || {
-      let envelope = self.head_mailbox.addressed(Envelope::without_recipient(message, sender), recipient);
-      let result = if Self::is_management_message(envelope.message()) || self.is_head_plain() {
+      let is_for_head = Self::is_management_message(&message) || self.is_head_plain();
+      if is_for_head {
         self.head_mailbox.observer.dispatch(recipient);
+      }
+      let envelope = Envelope::without_recipient(message.into_inner(), sender);
+      let envelope = self.head_mailbox.addressed(envelope, recipient);
+      let result = if is_for_head {
         Mailbox::send(&self.head_mailbox, envelope).map(|refusal| (None, refusal))
       } else {
         Mailbox::send_for_routing(&self.head_mailbox, &self.buffer_until_idle, envelope)
