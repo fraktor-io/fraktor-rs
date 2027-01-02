@@ -16,7 +16,7 @@ use crate::{
 pub(crate) const ID: &str = "drop-isolated-field";
 
 /// Types that hold several values and drop them in one go.
-const COLLECTIONS: [&str; 8] =
+pub(super) const COLLECTIONS: [&str; 8] =
   ["Vec", "VecDeque", "BTreeMap", "HashMap", "BTreeSet", "HashSet", "BinaryHeap", "LinkedList"];
 
 /// Types, and traits of `dyn` objects, that are or directly hold a value, a failure or code of the user.

@@ -274,3 +274,143 @@ fn a_function_that_is_copy_does_not_count() {
   assert_eq!(fields("Fn() + Copy"), NOTHING);
   assert_eq!(fields("Fn() + Clone"), ["f", "g"]);
 }
+
+/// Rust drops the parts of a tuple or an array in one go, as it does the fields around them.
+#[test]
+fn each_value_in_a_tuple_or_an_array_field_counts() {
+  let fields = |fields: &str| named(&format!("struct Stage<F: Fn(), T> {{\n  {fields}\n}}"));
+  for pair in [
+    "(F, T)",
+    "(T, usize, F)",
+    "((F, usize), T)",
+    "[F; 2]",
+    "[F; SIZE]",
+    "[(F, usize); 2]",
+    "Option<(F, T)>",
+    "Arc<Mutex<(F, T)>>",
+    "(UserValue<F>, F, T)",
+  ] {
+    assert_eq!(fields(&format!("pair: {pair},")), ["pair"], "{pair}");
+  }
+  for pair in [
+    "(UserValue<F>, UserValue<T>)",
+    "(UserValue<F>, T)",
+    "(F, usize)",
+    "(F, PhantomData<T>)",
+    "(T, T)",
+    "[F; 1]",
+    "[F; 0]",
+    "[UserValue<F>; 2]",
+    "DropOneByOne<[F; 2]>",
+    "DropOneByOne<Vec<F>>",
+    "fn(F, T)",
+    "&'static (F, T)",
+  ] {
+    assert_eq!(fields(&format!("pair: {pair},")), NOTHING, "{pair}");
+  }
+  assert_eq!(fields("pair: (F, usize),\n  value: T,"), ["pair", "value"]);
+  assert_eq!(named("enum Step<F: Fn(), T> {\n  Run((F, T)),\n  Done(T),\n}"), ["0"]);
+}
+
+/// The same for a parameter that is a tuple.
+#[test]
+fn each_value_in_a_tuple_parameter_counts() {
+  let run = |pair: &str| named(&format!("fn run<F: Fn(), T>(pair: {pair}) {{ spawn(move || call(pair)) }}"));
+  assert_eq!(run("(F, T)"), ["pair"]);
+  assert_eq!(run("(UserValue<F>, UserValue<T>)"), NOTHING);
+  assert_eq!(run("(F, usize)"), NOTHING);
+}
+
+/// The future owns `self` as well, and nobody can guard it in an `async fn`.
+#[test]
+fn the_receiver_that_an_async_fn_takes_counts() {
+  let run = |signature: &str| named(&format!("impl<S> Stage<S> {{\n  async fn owner{signature} {{}}\n}}"));
+  for receiver in ["self", "mut self", "self: Self", "self: Box<Self>", "self: Pin<Box<Self>>"] {
+    assert_eq!(run(&format!("<F: FnOnce()>({receiver}, f: F)")), ["self", "f"], "{receiver}");
+  }
+  for receiver in ["&self", "&mut self", "self: &Self", "self: Pin<&mut Self>"] {
+    assert_eq!(run(&format!("<F: FnOnce()>({receiver}, f: F)")), NOTHING, "{receiver}");
+  }
+  assert_eq!(run("(self)"), NOTHING);
+  assert_eq!(run("(self, limit: usize)"), NOTHING);
+  assert_eq!(run("(self, value: S)"), NOTHING);
+  assert_eq!(run("<F: FnOnce()>(self, f: UserValue<F>)"), NOTHING);
+  assert_eq!(named("trait Owner { async fn owner(self, f: impl FnOnce()) {} }"), ["self", "f"]);
+  // A plain `fn` can guard both before it makes the future.
+  assert_eq!(named("impl Stage { fn owner(self, f: impl FnOnce()) { f() } }"), NOTHING);
+
+  let problem = "is, or lies next to, a function of the user, and has no `UserValue` or `DropOneByOne`";
+  let at = |name: &str| (2, format!("`{name}` in the future of `async fn owner` {problem}"));
+  let source = "impl Stage {\n  async fn owner<F: FnOnce()>(self, f: F) {}\n}\n";
+  assert_eq!(findings(FILE, source), [at("self"), at("f")]);
+}
+
+/// The function that the type of `self` holds lies next to a plain value.
+#[test]
+fn a_receiver_that_holds_a_function_is_one() {
+  let run = |bound: &str| {
+    named(&format!("impl<F{bound}> Stage<F> {{ async fn owner(self, message: Message) {{ send(message) }} }}"))
+  };
+  assert_eq!(run(": Fn()"), ["self", "message"]);
+  assert_eq!(run(""), NOTHING);
+}
+
+/// A guard drops what it holds in one go, so it isolates one value only.
+#[test]
+fn one_guard_around_several_values_is_rejected() {
+  let run = |body: &str| named(&format!("fn run<F: Fn(), G: Fn(), T>(f: F, g: G, value: T) {{ {body} }}"));
+  for both in [
+    "UserValue::new((f, g))",
+    "UserValue::new((1, (f, g)))",
+    "UserValue::new([f, g])",
+    "UserValue::new(Some((f, g)))",
+    "UserValue::new(Arc::new((f, g)))",
+    "UserValue::new(vec![f, g])",
+    "DropOneByOne(Some((f, g)))",
+    "DropOneByOne(vec![(f, g)])",
+    "UserValue::new((Some(f), g.into_boxed()))",
+  ] {
+    assert_eq!(run(&format!("let both = {both}; spawn(move || call(&both));")), ["f", "g"], "{both}");
+  }
+  assert_eq!(run("let both = UserValue::new((f, value)); call(&both);"), ["f", "value"]);
+  for own in [
+    "let both = (UserValue::new(f), UserValue::new(g)); call(&both);",
+    "let both = UserValue::new((UserValue::new(f), UserValue::new(g))); call(&both);",
+    "let (f, g) = (UserValue::new(f), UserValue::new(g)); let both = UserValue::new((f, g)); call(&both);",
+    "let both = DropOneByOne(vec![f, g]); call(&both);",
+    "let both = DropOneByOne([f, g]); call(&both);",
+    "let f = UserValue::new((f, 1)); call(&f, UserValue::new(g));",
+    "let copies = UserValue::new((f.clone(), g.clone())); call(&copies);",
+    "let looks = UserValue::new((&f, &g)); call(&looks);",
+    "let made = UserValue::new(Both::of(f, g)); call(&made);",
+    "let made = UserValue::new((f(), g())); call(&made);",
+  ] {
+    assert_eq!(run(own), NOTHING, "{own}");
+  }
+  // `into_inner` takes the values out of their guards again.
+  let taken_out =
+    "let (f, g) = (UserValue::new(f), UserValue::new(g)); UserValue::new((f.into_inner(), g.into_inner()));";
+  assert_eq!(run(taken_out), ["f", "g"]);
+  let pair = |body: &str| named(&format!("fn run<F: Fn(), T>(pair: (F, T)) {{ {body} }}"));
+  assert_eq!(pair("let pair = UserValue::new(pair);"), ["pair"]);
+  assert_eq!(pair("let (f, value) = pair; let (f, value) = (UserValue::new(f), UserValue::new(value));"), NOTHING);
+  let values = "fn run<T>(first: T, second: T) { let both = UserValue::new((first, second)); }";
+  assert_eq!(named(values), NOTHING);
+
+  let problem = "is, or lies next to, a function of the user, and shares its guard";
+  let at = |name: &str| (2, format!("`{name}` in one guard of `run` {problem}"));
+  let source = "fn run(f: impl Fn(), g: impl Fn()) {\n  let both = UserValue::new((f, g));\n}\n";
+  assert_eq!(findings(FILE, source), [at("f"), at("g")]);
+}
+
+/// The same for a guard in a type, whose one value is a tuple.
+#[test]
+fn one_guard_around_a_tuple_type_is_rejected() {
+  let field = |ty: &str| named(&format!("struct Stage<F: Fn(), T> {{\n  pair: {ty},\n}}"));
+  for ty in ["UserValue<(F, T)>", "UserValue<[F; 2]>", "DropOneByOne<Option<(F, T)>>", "Option<UserValue<(F, T)>>"] {
+    assert_eq!(field(ty), ["pair"], "{ty}");
+  }
+  for ty in ["UserValue<(UserValue<F>, T)>", "UserValue<(F, usize)>", "UserValue<(T, T)>", "UserValue<F>"] {
+    assert_eq!(field(ty), NOTHING, "{ty}");
+  }
+}

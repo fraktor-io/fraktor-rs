@@ -362,7 +362,7 @@ fn add_held(value: &Expr, held: &mut Vec<Position>) {
 }
 
 /// `Some`, `AssertUnwindSafe` and the like, which start with a capital letter, or `Box::new` and its relatives.
-fn is_constructor(function: &Expr) -> bool {
+pub(super) fn is_constructor(function: &Expr) -> bool {
   let Expr::Path(function) = function else { return false };
   let mut names = function.path.segments.iter().rev().map(|segment| &segment.ident);
   names.next().is_some_and(|last| {
