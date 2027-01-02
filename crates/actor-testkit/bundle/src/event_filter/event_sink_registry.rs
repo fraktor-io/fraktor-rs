@@ -36,7 +36,7 @@ use fraktor_actor_kernel::kernel::actor::logging::{
   downcast_log_event, std_out::StdOutLogger, EventSink, LogEvent, Warning,
 };
 use fraktor_actor_kernel::kernel::actor::test_support::DeadLetterKind;
-use fraktor_actor_kernel::kernel::actor::{dead_letter::DeadLetter, UnhandledMessage};
+use fraktor_actor_kernel::kernel::actor::{dead_letter::DeadLetter, Dropped, UnhandledMessage};
 use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 
@@ -52,8 +52,14 @@ use crate::event_filter::EventFilter;
 /// A matching event sent to the sink is muted while the filter is armed.
 ///
 /// It also raises the warning for each `DeadLetter` received by the spec's
-/// listener (`TestEventListener.scala:570-580`). A standalone registry can
+/// listener (`TestEventListener.scala:570-580`), and for each `Dropped`
+/// (`TestEventListener.scala:585-588`). A standalone registry can
 /// receive routed dead letters directly from the kernel.
+///
+/// Pekko's listener is an actor, so no event keeps a reader of the filters
+/// waiting. The registry asks an event, and converts the names of a cause,
+/// without its lock: both run code of the test, which may take a lock that a
+/// reader of the registry holds (#4224).
 ///
 /// A spec hands an `Arc` of this to its system; a test arms filters on it for
 /// the duration of `intercept` or `filter_events` and reads the counts
@@ -65,19 +71,34 @@ pub struct EventSinkRegistry {
 }
 
 /// Synchronised registry state holding armed filters, cause hierarchy, and id
-/// allocation under a single lock to avoid lock-ordering hazards.
+/// allocation under a single lock to avoid lock-ordering hazards. No code of a
+/// test runs while the lock is held.
 struct RegistryState {
   armed: Vec<ArmedFilter>,
-  hierarchy: CauseHierarchy,
+  hierarchy: Arc<CauseHierarchy>,
   next_id: usize,
 }
 
 /// One filter that an `intercept` armed, with the events it matched.
 struct ArmedFilter {
   id: usize,
-  filter: EventFilter,
+  filter: Arc<EventFilter>,
   matched: usize,
   source: EventFilterSource,
+}
+
+/// The filters that were armed for the events of one source, in the order in
+/// which they were armed, and the hierarchy of that moment.
+struct Candidates {
+  filters: Vec<Candidate>,
+  hierarchy: Arc<CauseHierarchy>,
+}
+
+/// One filter that may take an event, and whether it counts the event.
+struct Candidate {
+  id: usize,
+  filter: Arc<EventFilter>,
+  counts: bool,
 }
 
 impl EventSinkRegistry {
@@ -87,7 +108,7 @@ impl EventSinkRegistry {
     Self {
       state: Arc::new(Mutex::new(RegistryState {
         armed: Vec::new(),
-        hierarchy: CauseHierarchy::with_builtin(),
+        hierarchy: Arc::new(CauseHierarchy::with_builtin()),
         next_id: 0,
       })),
       spec_stream: None,
@@ -106,30 +127,43 @@ impl EventSinkRegistry {
     }
     if let Some(unhandled) = message.downcast_ref::<UnhandledMessage>() {
       let warning = unhandled_warning(unhandled);
-      self.lock().filter(&warning, source);
+      self.filter(&warning, source);
+      return;
+    }
+    if let Some(dropped) = message.downcast_ref::<Dropped>() {
+      let warning = dropped_warning(dropped);
+      if !self.filter(&warning, source) {
+        self.write_stream_warning(&warning, system_uid);
+      }
       return;
     }
     if let Some(event) = downcast_log_event(message) {
-      self.lock().filter(event, source);
+      self.filter(event, source);
     }
   }
 
   fn receive_dead_letter(&self, letter: &DeadLetter, local_dead_letters: &ActorRef, system_uid: i64) {
     let Some(kind) = DeadLetterKind::classify(letter, local_dead_letters) else { return };
     let warning = self.unfiltered_dead_letter_warning(letter, kind, EventFilterSource::EventStream(system_uid));
-    // A standalone system also sends routed dead letters to its sink, which
-    // prints the unfiltered warning. The spec's subscription owns that output.
-    if let Some(warning) =
-      warning.filter(|_| EventFilterSource::owns_stream_dead_letter_output(self.spec_stream, system_uid))
-    {
-      Self::write_event(&warning);
+    if let Some(warning) = warning {
+      self.write_stream_warning(&warning, system_uid);
+    }
+  }
+
+  /// Prints a warning that no filter takes. A standalone system also sends
+  /// routed dead letters to its sink, which prints the unfiltered warning. The
+  /// spec's subscription owns the output for its stream.
+  fn write_stream_warning(&self, warning: &Warning, system_uid: i64) {
+    if EventFilterSource::owns_stream_dead_letter_output(self.spec_stream, system_uid) {
+      Self::write_event(warning);
     }
   }
 
   /// Declares that exception type `child` is a subtype of `parent` for cause
   /// matching on this registry.
   pub fn declare_cause_subclass(&self, child: impl Into<String>, parent: impl Into<String>) {
-    self.lock().hierarchy.declare_subclass(child, parent);
+    let (child, parent) = CauseHierarchy::names(child, parent);
+    Arc::make_mut(&mut self.lock().hierarchy).declare_subclass(child, parent);
   }
 
   /// Arms `filter` and returns its id.
@@ -146,6 +180,7 @@ impl EventSinkRegistry {
   }
 
   fn arm_from(&self, filter: EventFilter, source: EventFilterSource) -> usize {
+    let filter = Arc::new(filter);
     let mut state = self.lock();
     let id = state.next_id;
     state.next_id += 1;
@@ -205,8 +240,8 @@ impl EventSinkRegistry {
     let source = dead_letter.recipient().path().to_string();
     let log_class = dead_letter.recipient_log_class();
     let text = dead_letter.message().display_text();
-    let mut state = self.lock();
-    if state.filter(&Warning::new(source.clone(), log_class, &text), count_source) {
+    let candidates = self.candidates(count_source);
+    if self.offer(&candidates, &Warning::new(source.clone(), log_class, &text)) {
       return None;
     }
     let prefix = match kind {
@@ -215,7 +250,7 @@ impl EventSinkRegistry {
       | DeadLetterKind::WithSender => format!("received dead letter from {}", dead_letter.sender()),
     };
     let warning = Warning::new(source, log_class, &format!("{prefix}: {text}"));
-    (!state.filter(&warning, count_source)).then_some(warning)
+    (!self.offer(&candidates, &warning)).then_some(warning)
   }
 
   fn write_event(event: &dyn LogEvent) {
@@ -235,28 +270,48 @@ impl EventSinkRegistry {
     printed.0.into_inner()
   }
 
-  fn lock(&self) -> MutexGuard<'_, RegistryState> {
-    self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-  }
-}
-
-impl RegistryState {
   /// Finds the newest matching filter. Only its configured source counts
   /// the event. The sink also checks stream filters to decide whether to print.
+  fn filter(&self, event: &dyn LogEvent, source: EventFilterSource) -> bool {
+    self.offer(&self.candidates(source), event)
+  }
+
+  /// Takes the filters for the events of `source` out of the lock.
+  fn candidates(&self, source: EventFilterSource) -> Candidates {
+    let state = self.lock();
+    let armed = state.armed.iter().filter(|entry| source.accepts_filter(entry.source));
+    let filters = armed.map(|entry| Candidate {
+      id: entry.id,
+      filter: Arc::clone(&entry.filter),
+      counts: source.counts_for(entry.source),
+    });
+    Candidates { filters: filters.collect(), hierarchy: Arc::clone(&state.hierarchy) }
+  }
+
+  /// Offers `event` to `candidates` without the lock, and counts the match.
   ///
   /// Mirrors `TestEventListener.filter`, which asks the filters in the
   /// order `addFilter` prepended them and stops at the first match.
-  fn filter(&mut self, event: &dyn LogEvent, source: EventFilterSource) -> bool {
-    let RegistryState { armed, hierarchy, .. } = self;
-    let entry = armed
-      .iter_mut()
-      .rev()
-      .find(|entry| source.accepts_filter(entry.source) && entry.filter.apply_with_hierarchy(event, hierarchy));
-    let Some(entry) = entry else { return false };
-    if source.counts_for(entry.source) {
-      entry.matched += 1;
+  fn offer(&self, candidates: &Candidates, event: &dyn LogEvent) -> bool {
+    let Candidates { filters, hierarchy } = candidates;
+    let Some(found) = filters.iter().rev().find(|entry| entry.filter.apply_with_hierarchy(event, hierarchy)) else {
+      return false;
+    };
+    if found.counts {
+      self.count(found.id);
     }
     true
+  }
+
+  /// Counts a match of the filter armed with `id`, unless it is disarmed by now.
+  fn count(&self, id: usize) {
+    if let Some(entry) = self.lock().armed.iter_mut().find(|entry| entry.id == id) {
+      entry.matched += 1;
+    }
+  }
+
+  fn lock(&self) -> MutexGuard<'_, RegistryState> {
+    self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
   }
 }
 
@@ -288,13 +343,24 @@ fn unhandled_warning(unhandled: &UnhandledMessage) -> Warning {
   Warning::new(unhandled.recipient().path().to_string(), 0, &warning)
 }
 
+/// Builds the warning the test listener raises for a dropped message
+/// (TestEventListener.scala:585-587). A missing sender reads `null`.
+fn dropped_warning(dropped: &Dropped) -> Warning {
+  let recipient = dropped.recipient();
+  let sender = dropped.sender().map_or_else(|| String::from("null"), ToString::to_string);
+  let warning = format!("dropped message from {sender}. {}: {}", dropped.reason(), dropped.message().display_text());
+  // The kernel tells the log class of a recipient only for a dead letter.
+  let log_class = DeadLetter::new((), recipient.clone(), recipient.clone()).recipient_log_class();
+  Warning::new(recipient.path().to_string(), log_class, &warning)
+}
+
 impl EventSink for EventSinkRegistry {
   fn handles_routed_dead_letters(&self) -> bool {
     EventFilterSource::handles_routed_dead_letters(self.spec_stream)
   }
 
   fn publish(&self, event: &dyn LogEvent) {
-    let matched = self.lock().filter(event, EventFilterSource::Sink);
+    let matched = self.filter(event, EventFilterSource::Sink);
     if !matched {
       Self::write_event(event);
     }

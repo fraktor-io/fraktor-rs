@@ -23,6 +23,7 @@ use std::string::String;
 use std::sync::OnceLock;
 
 use fraktor_actor_domain::event::CauseClass;
+use fraktor_actor_kernel::kernel::UserValue;
 
 /// Static built-in JVM and Pekko exception hierarchy shared by `EventFilter::apply`.
 static BUILTIN_HIERARCHY: OnceLock<CauseHierarchy> = OnceLock::new();
@@ -109,12 +110,21 @@ impl CauseHierarchy {
   ///
   /// Duplicate declarations and self-edges are ignored.
   pub fn declare_subclass(&mut self, child: impl Into<String>, parent: impl Into<String>) {
-    let child = child.into();
-    let parent = parent.into();
+    let (child, parent) = Self::names(child, parent);
     if child == parent {
       return;
     }
     self.parents.entry(child).or_default().insert(parent);
+  }
+
+  /// Converts the names of a declaration, the child first.
+  ///
+  /// A conversion is code of the test. When it panics, the other name keeps the panic of its own drop
+  /// inside, because two panics at once end the process (#4224).
+  pub(super) fn names(child: impl Into<String>, parent: impl Into<String>) -> (String, String) {
+    let (child, parent) = (UserValue::new(child), UserValue::new(parent));
+    let child = child.into_inner().into();
+    (child, parent.into_inner().into())
   }
 
   /// Returns whether `actual` is equal to `expected` or reaches `expected`
