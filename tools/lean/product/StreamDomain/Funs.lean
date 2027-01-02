@@ -1407,7 +1407,7 @@ def compression.crc32.Crc32.value
   ok (~~~ self.register)
 
 /-- [fraktor_stream_domain::compression::dictionary_shape::{fraktor_stream_domain::compression::dictionary_shape::DictionaryShape}::classify]:
-    Source: 'crates/stream/domain/src/compression/dictionary_shape.rs', lines 38:2-52:3
+    Source: 'crates/stream/domain/src/compression/dictionary_shape.rs', lines 46:2-60:3
     Visibility: public -/
 def compression.dictionary_shape.DictionaryShape.classify
   (has_level : Bool) (has_offset : Bool) (has_length : Bool) :
@@ -1427,7 +1427,7 @@ def compression.dictionary_shape.DictionaryShape.classify
       else ok compression.dictionary_shape.DictionaryShape.Whole
 
 /-- [fraktor_stream_domain::compression::dictionary_slice::{fraktor_stream_domain::compression::dictionary_slice::DictionarySlice}::is_within]:
-    Source: 'crates/stream/domain/src/compression/dictionary_slice.rs', lines 26:2-28:3
+    Source: 'crates/stream/domain/src/compression/dictionary_slice.rs', lines 33:2-35:3
     Visibility: public -/
 def compression.dictionary_slice.DictionarySlice.is_within
   (offset : Std.I32) (length : Std.I32) (size : Std.I32) : Result Bool := do
@@ -1586,7 +1586,7 @@ def compression.gzip_trailer_decision.GzipTrailerDecision.decide
   else ok compression.gzip_trailer_decision.GzipTrailerDecision.CrcMismatch
 
 /-- [fraktor_stream_domain::compression::zstd_finish_decision::{fraktor_stream_domain::compression::zstd_finish_decision::ZstdFinishDecision}::finish]:
-    Source: 'crates/stream/domain/src/compression/zstd_finish_decision.rs', lines 55:2-61:3
+    Source: 'crates/stream/domain/src/compression/zstd_finish_decision.rs', lines 62:2-68:3
     Visibility: public -/
 def compression.zstd_finish_decision.ZstdFinishDecision.finish
   (frame_complete : Bool) :
@@ -1597,7 +1597,7 @@ def compression.zstd_finish_decision.ZstdFinishDecision.finish
   else ok compression.zstd_finish_decision.ZstdFinishDecision.Truncated
 
 /-- [fraktor_stream_domain::compression::zstd_finish_decision::{fraktor_stream_domain::compression::zstd_finish_decision::ZstdFinishDecision}::on_upstream_finish]:
-    Source: 'crates/stream/domain/src/compression/zstd_finish_decision.rs', lines 38:2-51:3
+    Source: 'crates/stream/domain/src/compression/zstd_finish_decision.rs', lines 45:2-58:3
     Visibility: public -/
 def compression.zstd_finish_decision.ZstdFinishDecision.on_upstream_finish
   (has_input : Bool) (output_pending : Bool) (frame_complete : Bool)
@@ -1619,7 +1619,7 @@ def compression.zstd_finish_decision.ZstdFinishDecision.on_upstream_finish
       compression.zstd_finish_decision.ZstdFinishDecision.finish frame_complete
 
 /-- [fraktor_stream_domain::compression::zstd_finish_decision::{fraktor_stream_domain::compression::zstd_finish_decision::ZstdFinishDecision}::output_pending]:
-    Source: 'crates/stream/domain/src/compression/zstd_finish_decision.rs', lines 66:2-68:3
+    Source: 'crates/stream/domain/src/compression/zstd_finish_decision.rs', lines 73:2-75:3
     Visibility: public -/
 def compression.zstd_finish_decision.ZstdFinishDecision.output_pending
   (frame_complete : Bool) (output_full : Bool) : Result Bool := do
@@ -1796,14 +1796,14 @@ def converters.sink_pull_gate.SinkPullGate.may_pull
   else ok false
 
 /-- [fraktor_stream_domain::counting::element_index::{fraktor_stream_domain::counting::element_index::ElementIndex}::new]:
-    Source: 'crates/stream/domain/src/counting/element_index.rs', lines 33:2-35:3
+    Source: 'crates/stream/domain/src/counting/element_index.rs', lines 39:2-41:3
     Visibility: public -/
 def counting.element_index.ElementIndex.new
   : Result counting.element_index.ElementIndex := do
   ok { index := 0#i64 }
 
 /-- [fraktor_stream_domain::counting::element_index::{fraktor_stream_domain::counting::element_index::ElementIndex}::advance]:
-    Source: 'crates/stream/domain/src/counting/element_index.rs', lines 39:2-43:3
+    Source: 'crates/stream/domain/src/counting/element_index.rs', lines 45:2-49:3
     Visibility: public -/
 def counting.element_index.ElementIndex.advance
   (self : counting.element_index.ElementIndex) :
@@ -3790,14 +3790,14 @@ def substream.timer_numbers.TimerNumbers.release
   ok { self with free := v, free_len := i1 }
 
 /-- [fraktor_stream_domain::supervision::previous_element::{fraktor_stream_domain::supervision::previous_element::PreviousElement<T>}::new]:
-    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 28:2-30:3
+    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 35:2-37:3
     Visibility: public -/
 def supervision.previous_element.PreviousElement.new
   (T : Type _) : Result (supervision.previous_element.PreviousElement T) := do
   ok { element := none }
 
 /-- [fraktor_stream_domain::supervision::previous_element::{fraktor_stream_domain::supervision::previous_element::PreviousElement<T>}::get]:
-    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 34:2-39:3
+    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 41:2-46:3
     Visibility: public -/
 def supervision.previous_element.PreviousElement.get
   {T : Type _} (self : supervision.previous_element.PreviousElement T) :
@@ -3808,7 +3808,7 @@ def supervision.previous_element.PreviousElement.get
   | some _ => ok self.element
 
 /-- [fraktor_stream_domain::supervision::previous_element::{fraktor_stream_domain::supervision::previous_element::PreviousElement<T>}::replace]:
-    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 46:2-50:3
+    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 53:2-57:3
     Visibility: public -/
 def supervision.previous_element.PreviousElement.replace
   {T : Type _} (self : supervision.previous_element.PreviousElement T)
@@ -3821,7 +3821,7 @@ def supervision.previous_element.PreviousElement.replace
   else ok (¬ repeated, { element := (some element) })
 
 /-- [fraktor_stream_domain::supervision::previous_element::{fraktor_stream_domain::supervision::previous_element::PreviousElement<T>}::forget]:
-    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 53:2-55:3
+    Source: 'crates/stream/domain/src/supervision/previous_element.rs', lines 60:2-62:3
     Visibility: public -/
 def supervision.previous_element.PreviousElement.forget
   {T : Type _} (self : supervision.previous_element.PreviousElement T) :
@@ -3885,32 +3885,32 @@ def supervision.supervision_outcome.SupervisionOutcome.resolve
     ok supervision.supervision_outcome.SupervisionOutcome.ResetAndPull
 
 /-- [fraktor_stream_domain::tls::record_header::HEADER_SIZE]
-    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 20:0-20:29 -/
+    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 27:0-27:29 -/
 @[global_simps, irreducible]
 def tls.record_header.HEADER_SIZE : Std.Usize := 5#usize
 
 /-- [fraktor_stream_domain::tls::record_header::MAJOR_VERSION]
-    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 21:0-21:28 -/
+    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 28:0-28:28 -/
 @[global_simps, irreducible]
 def tls.record_header.MAJOR_VERSION : Std.U8 := 3#u8
 
 /-- [fraktor_stream_domain::tls::record_header::MIN_CONTENT_TYPE]
-    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 22:0-22:32 -/
+    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 29:0-29:32 -/
 @[global_simps, irreducible]
 def tls.record_header.MIN_CONTENT_TYPE : Std.U8 := 20#u8
 
 /-- [fraktor_stream_domain::tls::record_header::MAX_CONTENT_TYPE]
-    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 23:0-23:32 -/
+    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 30:0-30:32 -/
 @[global_simps, irreducible]
 def tls.record_header.MAX_CONTENT_TYPE : Std.U8 := 23#u8
 
 /-- [fraktor_stream_domain::tls::record_header::MAX_FRAGMENT_LENGTH]
-    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 25:0-25:42 -/
+    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 32:0-32:42 -/
 @[global_simps, irreducible]
 def tls.record_header.MAX_FRAGMENT_LENGTH : Std.Usize := 18432#usize
 
 /-- [fraktor_stream_domain::tls::record_header::{fraktor_stream_domain::tls::record_header::RecordHeader}::is_complete_in]:
-    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 43:2-52:3
+    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 50:2-59:3
     Visibility: public -/
 def tls.record_header.RecordHeader.is_complete_in
   (self : tls.record_header.RecordHeader) (held : Std.Usize) :
@@ -3932,7 +3932,7 @@ def tls.record_header.RecordHeader.is_complete_in
           ok (held >= i)
 
 /-- [fraktor_stream_domain::tls::record_header::{fraktor_stream_domain::tls::record_header::RecordHeader}::is_complete_at_start_of]:
-    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 56:2-62:3
+    Source: 'crates/stream/domain/src/tls/record_header.rs', lines 63:2-69:3
     Visibility: public -/
 def tls.record_header.RecordHeader.is_complete_at_start_of
   (held : Slice Std.U8) : Result Bool := do
@@ -3953,7 +3953,7 @@ def tls.record_header.RecordHeader.is_complete_at_start_of
       { content_type := i6, major_version := i7, fragment_length } i8
 
 /-- [fraktor_stream_domain::tls::tls_drain_state::{fraktor_stream_domain::tls::tls_drain_state::TlsDrainState}::drains_accepted]:
-    Source: 'crates/stream/domain/src/tls/tls_drain_state.rs', lines 37:2-39:3
+    Source: 'crates/stream/domain/src/tls/tls_drain_state.rs', lines 44:2-46:3
     Visibility: public -/
 def tls.tls_drain_state.TlsDrainState.drains_accepted
   (self : tls.tls_drain_state.TlsDrainState) : Result Bool := do
@@ -3967,7 +3967,7 @@ def tls.tls_drain_state.TlsDrainState.drains_accepted
   else ok false
 
 /-- [fraktor_stream_domain::tls::tls_flush_step::{fraktor_stream_domain::tls::tls_flush_step::TlsFlushStep}::next]:
-    Source: 'crates/stream/domain/src/tls/tls_flush_step.rs', lines 34:2-42:3
+    Source: 'crates/stream/domain/src/tls/tls_flush_step.rs', lines 41:2-49:3
     Visibility: public -/
 def tls.tls_flush_step.TlsFlushStep.next
   (outbound_done : Bool) (output_closed : Bool) (needs_wrap : Bool)
@@ -3988,7 +3988,7 @@ def tls.tls_flush_step.TlsFlushStep.next
       else ok tls.tls_flush_step.TlsFlushStep.Wait
 
 /-- [fraktor_stream_domain::tls::tls_flush_wrap::{fraktor_stream_domain::tls::tls_flush_wrap::TlsFlushWrap}::judge]:
-    Source: 'crates/stream/domain/src/tls/tls_flush_wrap.rs', lines 37:2-49:3
+    Source: 'crates/stream/domain/src/tls/tls_flush_wrap.rs', lines 44:2-56:3
     Visibility: public -/
 def tls.tls_flush_wrap.TlsFlushWrap.judge
   (closed : Bool) (inbound_done : Bool) (produced : Bool) (needs_wrap : Bool) :
@@ -4008,7 +4008,7 @@ def tls.tls_flush_wrap.TlsFlushWrap.judge
     else ok tls.tls_flush_wrap.TlsFlushWrap.Continue
 
 /-- [fraktor_stream_domain::tls::tls_phase::{fraktor_stream_domain::tls::tls_phase::TlsPhase}::owes_flush]:
-    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 46:2-56:3
+    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 52:2-62:3
     Visibility: public -/
 def tls.tls_phase.TlsPhase.owes_flush
   (self : tls.tls_phase.TlsPhase) (close_owed : Bool) : Result Bool := do
@@ -4022,7 +4022,7 @@ def tls.tls_phase.TlsPhase.owes_flush
   | tls.tls_phase.TlsPhase.Completed => ok false
 
 /-- [fraktor_stream_domain::tls::tls_phase::{fraktor_stream_domain::tls::tls_phase::TlsPhase}::reads_records]:
-    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 63:2-70:3
+    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 69:2-76:3
     Visibility: public -/
 def tls.tls_phase.TlsPhase.reads_records
   (self : tls.tls_phase.TlsPhase) (close_owed : Bool) (transport_demand : Bool)
@@ -4044,7 +4044,7 @@ def tls.tls_phase.TlsPhase.reads_records
   | tls.tls_phase.TlsPhase.Completed => ok plaintext_taken
 
 /-- [fraktor_stream_domain::tls::tls_transport_input::{fraktor_stream_domain::tls::tls_transport_input::TlsTransportInput}::needs_bytes]:
-    Source: 'crates/stream/domain/src/tls/tls_transport_input.rs', lines 34:2-36:3
+    Source: 'crates/stream/domain/src/tls/tls_transport_input.rs', lines 41:2-43:3
     Visibility: public -/
 def tls.tls_transport_input.TlsTransportInput.needs_bytes
   (self : tls.tls_transport_input.TlsTransportInput) : Result Bool := do
@@ -4053,7 +4053,7 @@ def tls.tls_transport_input.TlsTransportInput.needs_bytes
   else ok true
 
 /-- [fraktor_stream_domain::tls::tls_transport_input::{fraktor_stream_domain::tls::tls_transport_input::TlsTransportInput}::is_depleted]:
-    Source: 'crates/stream/domain/src/tls/tls_transport_input.rs', lines 40:2-42:3
+    Source: 'crates/stream/domain/src/tls/tls_transport_input.rs', lines 47:2-49:3
     Visibility: public -/
 def tls.tls_transport_input.TlsTransportInput.is_depleted
   (self : tls.tls_transport_input.TlsTransportInput) : Result Bool := do
@@ -4062,7 +4062,7 @@ def tls.tls_transport_input.TlsTransportInput.is_depleted
   else ok false
 
 /-- [fraktor_stream_domain::tls::tls_phase::{fraktor_stream_domain::tls::tls_phase::TlsPhase}::ends_inbound]:
-    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 75:2-81:3
+    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 81:2-87:3
     Visibility: public -/
 def tls.tls_phase.TlsPhase.ends_inbound
   (self : tls.tls_phase.TlsPhase)
@@ -4086,7 +4086,7 @@ def tls.tls_phase.TlsPhase.ends_inbound
   | tls.tls_phase.TlsPhase.Completed => ok false
 
 /-- [fraktor_stream_domain::tls::tls_phase::{fraktor_stream_domain::tls::tls_phase::TlsPhase}::wraps_in_own_turn]:
-    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 86:2-96:3
+    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 92:2-102:3
     Visibility: public -/
 def tls.tls_phase.TlsPhase.wraps_in_own_turn
   (self : tls.tls_phase.TlsPhase) (close_owed : Bool) (drains_accepted : Bool)
@@ -4115,7 +4115,7 @@ def tls.tls_phase.TlsPhase.wraps_in_own_turn
       close_owed
 
 /-- [fraktor_stream_domain::tls::tls_phase::{fraktor_stream_domain::tls::tls_phase::TlsPhase}::delivers_plaintext]:
-    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 100:2-110:3
+    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 106:2-116:3
     Visibility: public -/
 def tls.tls_phase.TlsPhase.delivers_plaintext
   (self : tls.tls_phase.TlsPhase) (plaintext_cancelled : Bool) :
@@ -4132,7 +4132,7 @@ def tls.tls_phase.TlsPhase.delivers_plaintext
   | tls.tls_phase.TlsPhase.Completed => ok (¬ plaintext_cancelled)
 
 /-- [fraktor_stream_domain::tls::tls_phase::{fraktor_stream_domain::tls::tls_phase::TlsPhase}::after_plaintext_cancel]:
-    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 117:2-141:3
+    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 123:2-147:3
     Visibility: public -/
 def tls.tls_phase.TlsPhase.after_plaintext_cancel
   (self : tls.tls_phase.TlsPhase) (cancel_ignored : Bool)
@@ -4162,7 +4162,7 @@ def tls.tls_phase.TlsPhase.after_plaintext_cancel
   | tls.tls_phase.TlsPhase.Completed => ok tls.tls_phase.TlsPhase.Completed
 
 /-- [fraktor_stream_domain::tls::tls_phase::{fraktor_stream_domain::tls::tls_phase::TlsPhase}::after_transport_cancel]:
-    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 148:2-164:3
+    Source: 'crates/stream/domain/src/tls/tls_phase.rs', lines 154:2-170:3
     Visibility: public -/
 def tls.tls_phase.TlsPhase.after_transport_cancel
   (self : tls.tls_phase.TlsPhase) (plaintext_cancelled : Bool) :
@@ -4186,7 +4186,7 @@ def tls.tls_phase.TlsPhase.after_transport_cancel
   | tls.tls_phase.TlsPhase.Completed => ok tls.tls_phase.TlsPhase.Completed
 
 /-- [fraktor_stream_domain::tls::unwrap::tls_unwrap_status::{fraktor_stream_domain::tls::unwrap::tls_unwrap_status::TlsUnwrapStatus}::leaves_incomplete_record]:
-    Source: 'crates/stream/domain/src/tls/unwrap/tls_unwrap_status.rs', lines 41:2-52:3
+    Source: 'crates/stream/domain/src/tls/unwrap/tls_unwrap_status.rs', lines 49:2-60:3
     Visibility: public -/
 def tls.unwrap.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record
   (self : tls.unwrap.tls_unwrap_status.TlsUnwrapStatus)
