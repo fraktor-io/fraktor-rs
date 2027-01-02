@@ -33,6 +33,7 @@ fraktor-remote-port = { workspace = true, optional = true }
 
 [dev-dependencies]
 fraktor-actor = { path = "../../actor/bundle" }
+fraktor-actor-domain = { workspace = true }
 fraktor-actor-kernel = { workspace = true }
 fraktor-remote-domain = { workspace = true }
 fraktor-stream-kernel = { workspace = true }
@@ -59,3 +60,13 @@ required-features = ["config"]
 name = "remote_tls_spec"
 path = "tests/remote_tls_spec.rs"
 required-features = ["tokio"]
+
+[[test]]
+name = "remote_message_serialization_spec"
+path = "tests/remote_message_serialization_spec.rs"
+required-features = ["std"]
+
+[[test]]
+name = "transient_serialization_error_spec"
+path = "tests/transient_serialization_error_spec.rs"
+required-features = ["std"]

@@ -29167,7 +29167,7 @@ nodes:
     module: remote
     class: RemoteMessageSerializationSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -29178,14 +29178,16 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    coverage: full
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote
+    test_file: crates/remote/bundle/tests/remote_message_serialization_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/RemoteRouterSpec.scala
   name: remote:RemoteRouterSpec
   kind: test
@@ -30076,7 +30078,7 @@ nodes:
     module: remote
     class: TransientSerializationErrorSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -30087,14 +30089,20 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    coverage: full
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote
+    test_file: crates/remote/bundle/tests/transient_serialization_error_spec.rs
+    tests_not_counted:
+    - test: stay_alive_after_a_transient_error_of_a_message_to_a_reference
+      kind: auxiliary
+      reason: "Sends the seven messages without a selection around them, so that the failing serializer is in the header itself. Pekko has one case (docs/design/remote-inventory-v2.0.0.md), and this is not it."
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/TransientSerializationErrorSpec.scala
   name: remote:TransientSerializationErrorSpec
   kind: test
@@ -30102,7 +30110,7 @@ nodes:
     module: remote
     class: TransientSerializationErrorSpec
     test_cases_approx: 0
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -30113,14 +30121,20 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    coverage: full
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote
+    test_file: crates/remote/bundle/tests/transient_serialization_error_spec.rs
+    tests_not_counted:
+    - test: stay_alive_after_a_transient_error_of_a_message_to_a_reference
+      kind: auxiliary
+      reason: "Sends the seven messages without a selection around them, so that the failing serializer is in the header itself. Pekko has one case (docs/design/remote-inventory-v2.0.0.md), and this is not it."
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/TypedActorRemoteDeploySpec.scala
   name: remote:TypedActorRemoteDeploySpec
   kind: test

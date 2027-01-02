@@ -186,7 +186,8 @@ DEV_ONLY = {
     # The replay of the TLS contract runs on both adaptors, which only the bundle sees.
     # The replay of a connection runs its flow on both adaptors as well.
     # The test of the outbound streams names them by the `StreamId` of the remote domain (#2802).
-    REMOTE_BUNDLE: {KERNEL, REMOTE_DOMAIN, STREAM_KERNEL, TESTKIT_ITF},
+    # The two-system specs implement `RemoteTransport`, whose methods take the `Address` of the actor domain (#446).
+    REMOTE_BUNDLE: {KERNEL, KERNEL_DOMAIN, REMOTE_DOMAIN, STREAM_KERNEL, TESTKIT_ITF},
     PERSISTENCE_KERNEL: {BUNDLE, ADAPTOR_STD, TESTKIT, TESTKIT_ITF},
     PERSISTENCE_QUERY: {BUNDLE, PERSISTENCE_TCK, PERSISTENCE_TESTKIT, TESTKIT, TESTKIT_ITF}
     | {STREAM_BUNDLE, STREAM_TESTKIT},

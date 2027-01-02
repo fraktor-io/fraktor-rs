@@ -813,6 +813,7 @@ name = "fraktor-remote"
 version = "0.4.0"
 dependencies = [
  "fraktor-actor",
+ "fraktor-actor-domain",
  "fraktor-actor-kernel",
  "fraktor-config-kernel",
  "fraktor-remote-adaptor-std",
