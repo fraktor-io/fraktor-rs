@@ -302,26 +302,32 @@ module graph_kit_contract {
   }
 
   // fraktor-added: every state that keeps the promises, so that one step proves that each call keeps them. The states
-  // of `open` are among them.
+  // of `open` are among them. Each choice offers only the values that fit the choices before it, because a simulator
+  // that guesses the fields one by one tries 20,971,520 states to find these 3,366. `isSound` must refuse none of them.
   action init: bool = {
     nondet chase = Set(ByDefault, OneMore, NoChase, Fuzzing).oneOf()
     nondet source = Set(Probe, Listed(0), Listed(1), Listed(2)).oneOf()
     nondet started = Bool.oneOf()
-    nondet demand = Bool.oneOf()
-    nondet held = Bool.oneOf()
-    nondet pull = 0.to(3).oneOf()
-    nondet push = 0.to(3).oneOf()
-    nondet close = 0.to(3).oneOf()
-    nondet closing = Set(NoEnd, Completion, Failure, Cancellation).oneOf()
-    nondet requested = 0.to(3).oneOf()
-    nondet delivered = 0.to(3).oneOf()
-    nondet end = Set(NoEnd, Completion, Failure, Cancellation).oneOf()
-    nondet cleared = 0.to(9).oneOf()
-    val guess = {
+    nondet delivered = 0.to(3).filter(n => if (started) n <= sizeOf(source) else n == 0).oneOf()
+    val asks = started and delivered < MAX_PULLS and delivered < sizeOf(source)
+    nondet pull = 0.to(3).filter(n => n > 0 implies asks).oneOf()
+    nondet held = Bool.filter(h => h implies asks and source == Probe and pull == 0).oneOf()
+    nondet push = 0.to(3).filter(n => n > 0 implies asks and pull == 0 and not(held)).oneOf()
+    val requested = if (held or push > 0) delivered + 1 else delivered
+    val quiet = started and pull == 0 and push == 0
+    nondet closing = Set(NoEnd, Completion, Failure, Cancellation).filter(how =>
+      if (started and requested == sizeOf(source)) how == Completion
+      else how == NoEnd or (quiet and (source == Probe or how == Cancellation))
+    ).oneOf()
+    nondet close = 0.to(3).filter(n =>
+      if (closing == NoEnd) n == 0
+      else push == 0 or n > push or (n == push and (push == HOPS or chase == Fuzzing))
+    ).oneOf()
+    val built = {
       ...fresh(chase, source),
       started: started,
       starts: if (started) STARTS else 0,
-      demand: demand,
+      demand: pull > 0 or held or push > 0,
       held: held,
       pull: pull,
       push: push,
@@ -329,12 +335,12 @@ module graph_kit_contract {
       closing: closing,
       requested: requested,
       delivered: delivered,
-      end: end,
-      cleared: cleared,
+      end: if (close > 0) NoEnd else closing,
     }
+    nondet cleared = 0.to(9).filter(n => n <= logged(built)).oneOf()
     all {
-      isSound(guess),
-      state' = guess,
+      isSound({ ...built, cleared: cleared }),
+      state' = { ...built, cleared: cleared },
       lastAction' = Open({ chase: chase, source: source }),
     }
   }
