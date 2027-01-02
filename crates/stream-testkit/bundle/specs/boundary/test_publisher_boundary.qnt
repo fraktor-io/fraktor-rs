@@ -307,6 +307,24 @@ module test_publisher_boundary {
     },
   }
 
+  // fraktor-added: negative control, a completion overtakes the element that waits in the subscriber probe.
+  action mutantReorderCompletion: bool = all {
+    state.publisher.subscribed,
+    not(state.finished),
+    state.subscriber.waiting.length() == 1,
+    ELEMENTS.exists(element => state.subscriber.waiting[0].signal == OnNext(element)),
+    state' = {
+      ...state,
+      subscriber: {
+        ...state.subscriber,
+        waiting: [{ signal: OnComplete, place: state.subscriber.seen.arrived }].concat(state.subscriber.waiting),
+        seen: arrive(state.subscriber.seen),
+      },
+      finished: true,
+      verdict: NotAsked,
+    },
+  }
+
   // fraktor-added: negative control, the publisher probe takes a request for its subscription.
   action mutantAcceptRequest: bool = all {
     state.publisher.waiting.length() > 0,
@@ -327,6 +345,9 @@ module test_publisher_boundary {
 
   // fraktor-added: walks with one broken rule, which the negative controls replay.
   action mutantLoseCompletionStep: bool = any { step, mutantLoseCompletion }
+
+  // fraktor-added: walks with one broken rule, which the negative controls replay.
+  action mutantReorderCompletionStep: bool = any { step, mutantReorderCompletion }
 
   // fraktor-added: walks with one broken rule, which the negative controls replay.
   action mutantAcceptRequestStep: bool = any { step, mutantAcceptRequest }
@@ -397,6 +418,18 @@ module test_publisher_boundary {
     .then(publisherExpectSubscription).then(subscriberExpectSubscription).then(sendComplete)
     .then(mutantLoseCompletion)
     .expect(state.subscriber.seen.lostSignal and not(contractHolds(state.subscriber.seen)))
+
+  // fraktor-added: only the rule about the end refuses a completion before an element. The probe has kept
+  // every signal, and no call has taken one of the two yet.
+  run mutantReorderCompletionTest = init
+    .then(publisherExpectSubscription).then(subscriberExpectSubscription).then(sendNext)
+    .then(mutantReorderCompletion)
+    .expect(and {
+      not(nothingFollowsTheEnd),
+      everySignalIsKept,
+      contractHolds(state.publisher.seen),
+      contractHolds(state.subscriber.seen),
+    })
 
   // fraktor-added: the contract refuses a request that passes for a subscription.
   run mutantAcceptRequestTest = init
