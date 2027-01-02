@@ -1,0 +1,25 @@
+[package]
+name = "fraktor-pekko-compare-driver"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+criterion = { version = "0.5.1", default-features = false }
+fraktor-actor = { path = "../../../crates/actor/bundle" }
+fraktor-actor-adaptor-std = { path = "../../../crates/actor/adaptor-std" }
+fraktor-actor-adaptor-tokio = { path = "../../../crates/actor/adaptor-tokio" }
+fraktor-actor-kernel = { path = "../../../crates/actor/kernel" }
+fraktor-actor-port = { path = "../../../crates/actor/port" }
+fraktor-actor-typed-kernel = { path = "../../../crates/actor-typed/kernel" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+
+[lints.rust]
+unused_crate_dependencies = "deny"
+
+[lints.cargo]
+unused_dependencies = "deny"
