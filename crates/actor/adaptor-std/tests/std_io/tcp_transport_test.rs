@@ -232,14 +232,17 @@ fn shares_an_address_between_listeners_that_ask_for_it() {
 #[test]
 fn ends_a_refused_connect_with_a_failure() {
   let bench = Bench::tcp();
-  // The host refuses a connect to the client of a connection, and nobody else gets its port. macOS does not
-  // answer for a socket that is bound and neither listens nor is connected.
+  // The host refuses a connect to the client of a connection. macOS does not answer for a socket that is bound
+  // and neither listens nor is connected.
   let (listening, listener, address) = bench.listen(ANY);
   let client = peer(address);
   let (_, _server) = bench.accept(listening, listener.as_ref());
   let remote = client.local_addr().expect("it is connected");
-  let (key, op, stream) = bench.start(remote);
-  let _stream = stream.expect("the socket is registered before it connects");
+  // Linux may give a socket that is not bound the port that it connects to, and then the socket connects to
+  // itself. A socket that is bound first gets another port, because the connection keeps this one.
+  let (key, op) = (bench.key(), bench.op());
+  let request = ConnectRequest { remote, local: Some(ANY), options: SocketOptions::default() };
+  let _stream = bench.selector.connect(key, op, request).expect("the socket is registered before it connects");
   let event = bench.log.next();
   let IoEvent::ConnectFailed { key: failed, op: ended, error } = event else { panic!("{event:?} is no failure") };
   assert_eq!((failed, ended), (key, op));
