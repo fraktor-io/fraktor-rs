@@ -85,7 +85,7 @@ impl<T: Any + Send + Sync> BackpressureSinkCore<T> {
   // ActorRefBackpressureSinkStage.scala:81-85 — tell, signal, complete. If the target panics at the message, post_stop
   // still tells it of the abrupt end. The plain sink signals first (ActorRefSinkStage.scala:62-66).
   fn finish(&mut self, cx: &mut StageContext<'_>) {
-    self.target.tell(self.messages.on_complete_message.clone(), self.sender());
+    self.target.tell(self.messages.on_complete_message.make(), self.sender());
     self.signal.signal();
     cx.complete_stage();
   }
