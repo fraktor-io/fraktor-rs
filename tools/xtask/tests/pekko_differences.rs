@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Tests for `xtask pekko-differences` (#1827, #2164): the exit codes and the output of the
-//! command, and the parts of `check_domain::pekko_differences` that Lean does not cover.
+//! command, and the functions of `check_domain::pekko_differences` that read texts.
 
-use std::{fs, path::Path, process::Output};
+use std::{collections::BTreeSet, fs, path::Path, process::Output};
 
 use check_domain::pekko_differences::{
-  is_closed_status, is_entry_name, is_open_status, is_temporary_category, referenced_issues, sort_key, IssueNumber,
+  code_points, is_closed_status, is_entry_name, is_open_status, is_temporary_category, referenced_issues, sort_key,
+  strip, IssueNumber,
 };
 use tempfile::{tempdir, TempDir};
 use workflow_verify::xtask_cli;
@@ -316,29 +317,44 @@ fn words_of_the_fields() {
   for category in
     ["一時的", "一時的でない", "temporary", "TEMPORARY: x", "Temporary (a)", "temporary（a）", "temporary\u{3000}x"]
   {
-    assert!(is_temporary_category(category), "{category}");
+    assert!(is_temporary_category(&code_points(category)), "{category}");
   }
   for category in ["", "temp", "temporarily", "temporary.", "環境の違い（一時的）", "temporär"] {
-    assert!(!is_temporary_category(category), "{category}");
+    assert!(!is_temporary_category(&code_points(category)), "{category}");
   }
-  assert!(is_closed_status("CLOSED now") && is_closed_status("closedness") && !is_closed_status("not closed"));
-  assert!(is_open_status("open（x）") && !is_open_status("Open") && !is_open_status("—"));
+  let is_closed = |status| is_closed_status(&code_points(status));
+  assert!(is_closed("CLOSED now") && is_closed("closedness") && !is_closed("not closed") && !is_closed("clos"));
+  let is_open = |status| is_open_status(&code_points(status));
+  assert!(is_open("open（x）") && !is_open("Open") && !is_open("—"));
   assert!(is_entry_name(b"1511.yaml") && is_entry_name(b"0-.yaml"));
   assert!(!is_entry_name(b".yaml") && !is_entry_name(b"a.b.yaml") && !is_entry_name("é.yaml".as_bytes()));
 }
 
 #[test]
+fn trims_what_python_takes_for_white_space() {
+  for point in '\0'..=char::MAX {
+    let is_space = point.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&point);
+    assert_eq!(strip(&format!("{point}a b{point}")) == "a b", is_space, "{point:?}");
+  }
+}
+
+#[test]
 fn numbers_of_issues() {
-  let found = |text| referenced_issues(text).iter().map(IssueNumber::to_string).collect::<Vec<_>>();
+  let found = |text| {
+    let numbers: BTreeSet<IssueNumber> = referenced_issues(&code_points(text)).into_iter().collect();
+    numbers.iter().map(IssueNumber::to_string).collect::<Vec<_>>()
+  };
   assert_eq!(found("は#12 (#3)issues/4, /issues/005 #３１１"), ["3", "4", "5", "12", "311"]);
   assert_eq!(found("x#1 _#2 3#4 xissues/5 # 6 #x #-7 Issues/8"), [""; 0]);
   assert_eq!(found("##9 #99999999999999999999999"), ["9", "99999999999999999999999"]);
-  let exactly = |text| IssueNumber::exactly(text).map(|number| number.to_string());
+  let exactly = |text| IssueNumber::exactly(&code_points(text)).map(|number| number.to_string());
   assert_eq!([exactly("#0311"), exactly("#311 "), exactly("##311"), exactly("#")], [
     Some("311".to_owned()),
     None,
     None,
     None
   ]);
-  assert!(sort_key("see #9 and #1") < sort_key("#10") && sort_key("#10") < sort_key("none"));
+  let key = |text| sort_key(&code_points(text));
+  assert!(key("see #9 and #1") < key("#10") && key("#10") < key("none") && key("# #x #7") == key("#007"));
+  assert_eq!(key("none").to_string(), i64::MAX.to_string());
 }

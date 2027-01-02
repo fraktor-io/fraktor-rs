@@ -11,7 +11,7 @@ use std::{
 };
 
 use check_domain::pekko_differences::{
-  child_verdict, exit_code, field_fault, is_closed_status, is_conflict, is_entry_name, is_open_status,
+  child_verdict, code_points, exit_code, field_fault, is_closed_status, is_conflict, is_entry_name, is_open_status,
   is_temporary_category, place_fault, referenced_issues, run_verdict, sort_key, standing_fault, strip, temporary_fault,
   ApiVisible, ChildVerdict, Field, FieldFault, FieldState, Fields, IssueNumber, Place, PlaceFault, StandingFault,
   Temporary, TemporaryFault,
@@ -49,6 +49,10 @@ impl Entry {
   fn value(&self, field: Field) -> &str {
     let column = COLUMNS.iter().zip(&self.values).find(|((name, ..), _)| *name == field);
     column.map_or("", |(_, value)| value)
+  }
+
+  fn points(&self, field: Field) -> Vec<u32> {
+    code_points(self.value(field))
   }
 }
 
@@ -168,8 +172,8 @@ fn parse_entry(path: &Path, text: &str) -> Result<Entry, String> {
     | Some(_) => ApiVisible::Other,
   };
   let status = entry.value(Field::Status);
-  let is_temporary = is_temporary_category(entry.value(Field::Category));
-  match standing_fault(is_closed_status(status), is_temporary, api_visible) {
+  let is_temporary = is_temporary_category(&entry.points(Field::Category));
+  match standing_fault(is_closed_status(&code_points(status)), is_temporary, api_visible) {
     | None => Ok(entry),
     | Some(StandingFault::Closed) => Err(format!(
       "解消済み（status={}）の差エントリは残せない（{shown}）。履歴は Git に任せ、該当 YAML \
@@ -211,18 +215,19 @@ fn load_entries(differences: &Path) -> Result<Vec<Entry>, String> {
       },
     }
   }
-  entries.sort_by_cached_key(|entry| (sort_key(entry.value(Field::Issue)), entry.file.clone()));
+  entries.sort_by_cached_key(|entry| (sort_key(&entry.points(Field::Issue)), entry.file.clone()));
   Ok(entries)
 }
 
 /// The open temporary differences. An entry of this category that cannot be used is an error.
 fn open_differences(entries: &[Entry]) -> Result<Vec<Open>, String> {
   let mut open: Vec<Open> = Vec::new();
-  for entry in entries.iter().filter(|entry| is_temporary_category(entry.value(Field::Category))) {
+  for entry in entries.iter().filter(|entry| is_temporary_category(&entry.points(Field::Category))) {
     let (file, issue, status) = (&entry.file, entry.value(Field::Issue), entry.value(Field::Status));
-    let difference = IssueNumber::exactly(issue).map(|number| (number, entry.value(Field::Topic).to_owned()));
+    let difference =
+      IssueNumber::exactly(&code_points(issue)).map(|number| (number, entry.value(Field::Topic).to_owned()));
     let fault = temporary_fault(Temporary {
-      is_open:     is_open_status(status),
+      is_open:     is_open_status(&code_points(status)),
       names_issue: difference.is_some(),
       is_repeated: difference.as_ref().is_some_and(|difference| open.contains(difference)),
     });
@@ -307,8 +312,8 @@ fn find_conflicts(open: &[Open], nodes: &[LedgerNode<'_>]) -> Vec<(IssueNumber, 
   let mut conflicts = Vec::new();
   for ledger in nodes.iter().filter(|ledger| is_ported(ledger)) {
     let id = ledger.node.get("id").map(Node::shown).unwrap_or_default();
-    let mut issues: BTreeSet<IssueNumber> = ledger.node.texts().into_iter().flat_map(referenced_issues).collect();
-    issues.extend(referenced_issues(ledger.raw));
+    let texts = ledger.node.texts().into_iter().chain([ledger.raw]);
+    let issues: BTreeSet<IssueNumber> = texts.flat_map(|text| referenced_issues(&code_points(text))).collect();
     for (issue, topic) in open {
       if is_conflict(is_ported(ledger), issues.contains(issue)) {
         conflicts.push((issue.clone(), topic.clone(), id.clone()));

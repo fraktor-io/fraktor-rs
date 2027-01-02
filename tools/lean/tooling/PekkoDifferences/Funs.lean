@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace check_domain
 
 /-- [check_domain::pekko_differences::place_fault]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 31:0-41:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 27:0-37:1
     Visibility: public -/
 def pekko_differences.place_fault
   (place : pekko_differences.Place) :
@@ -39,7 +39,7 @@ def pekko_differences.place_fault
       else ok (some pekko_differences.PlaceFault.Missing)
 
 /-- [check_domain::pekko_differences::is_name_start]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 43:0-45:1 -/
+    Source: 'check-domain/src/pekko_differences.rs', lines 39:0-41:1 -/
 def pekko_differences.is_name_start (byte : Std.U8) : Result Bool := do
   if 97#u8 <= byte
   then
@@ -59,7 +59,7 @@ def pekko_differences.is_name_start (byte : Std.U8) : Result Bool := do
     else ok false
 
 /-- [check_domain::pekko_differences::is_name_part]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 47:0-49:1 -/
+    Source: 'check-domain/src/pekko_differences.rs', lines 43:0-45:1 -/
 def pekko_differences.is_name_part (byte : Std.U8) : Result Bool := do
   let b ← pekko_differences.is_name_start byte
   if b
@@ -67,7 +67,7 @@ def pekko_differences.is_name_part (byte : Std.U8) : Result Bool := do
   else ok (byte = 45#u8)
 
 /-- [check_domain::pekko_differences::has_yaml_suffix]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 51:0-57:1 -/
+    Source: 'check-domain/src/pekko_differences.rs', lines 47:0-53:1 -/
 def pekko_differences.has_yaml_suffix
   («name» : Slice Std.U8) (stem : Std.Usize) : Result Bool := do
   let i ← Slice.index_usize «name» stem
@@ -94,7 +94,7 @@ def pekko_differences.has_yaml_suffix
   else ok false
 
 /-- [check_domain::pekko_differences::is_entry_name]: loop 0:
-    Source: 'check-domain/src/pekko_differences.rs', lines 69:2-76:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 65:2-72:1
     Visibility: public -/
 @[rust_loop]
 def pekko_differences.is_entry_name_loop
@@ -114,7 +114,7 @@ def pekko_differences.is_entry_name_loop
 partial_fixpoint
 
 /-- [check_domain::pekko_differences::is_entry_name]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 60:0-76:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 56:0-72:1
     Visibility: public -/
 def pekko_differences.is_entry_name
   («name» : Slice Std.U8) : Result Bool := do
@@ -135,7 +135,7 @@ def pekko_differences.is_entry_name
     else ok false
 
 /-- [check_domain::pekko_differences::child_verdict]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 87:0-93:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 83:0-89:1
     Visibility: public -/
 def pekko_differences.child_verdict
   (is_file : Bool) (is_readme : Bool) (has_entry_name : Bool) :
@@ -152,7 +152,7 @@ def pekko_differences.child_verdict
   else ok pekko_differences.ChildVerdict.Stray
 
 /-- [check_domain::pekko_differences::is_not_text]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 132:0-134:1 -/
+    Source: 'check-domain/src/pekko_differences.rs', lines 128:0-130:1 -/
 def pekko_differences.is_not_text
   (state : pekko_differences.FieldState) : Result Bool := do
   match state with
@@ -161,7 +161,7 @@ def pekko_differences.is_not_text
   | pekko_differences.FieldState.Filled => ok false
 
 /-- [check_domain::pekko_differences::is_blank]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 136:0-138:1 -/
+    Source: 'check-domain/src/pekko_differences.rs', lines 132:0-134:1 -/
 def pekko_differences.is_blank
   (state : pekko_differences.FieldState) : Result Bool := do
   match state with
@@ -170,7 +170,7 @@ def pekko_differences.is_blank
   | pekko_differences.FieldState.Filled => ok false
 
 /-- [check_domain::pekko_differences::field_fault]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 141:0-169:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 137:0-165:1
     Visibility: public -/
 def pekko_differences.field_fault
   (fields : pekko_differences.Fields) :
@@ -251,7 +251,7 @@ def pekko_differences.field_fault
                         else ok none
 
 /-- [check_domain::pekko_differences::standing_fault]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 187:0-195:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 183:0-191:1
     Visibility: public -/
 def pekko_differences.standing_fault
   (is_closed : Bool) (is_temporary : Bool)
@@ -270,51 +270,8 @@ def pekko_differences.standing_fault
     | pekko_differences.ApiVisible.Other =>
       ok (some pekko_differences.StandingFault.ApiVisible)
 
-/-- [check_domain::pekko_differences::is_issue]: loop 0:
-    Source: 'check-domain/src/pekko_differences.rs', lines 211:2-218:1
-    Visibility: public -/
-@[rust_loop]
-def pekko_differences.is_issue_loop
-  (text : Slice pekko_differences.IssueChar) («at» : Std.Usize) :
-  Result Bool
-  := do
-  let i := Slice.len text
-  if «at» < i
-  then
-    let ic ← Slice.index_usize text «at»
-    let b ←
-      match ic with
-      | pekko_differences.IssueChar.Hash => ok false
-      | pekko_differences.IssueChar.Digit => ok true
-      | pekko_differences.IssueChar.Other => ok false
-    if b
-    then let at1 ← «at» + 1#usize
-         pekko_differences.is_issue_loop text at1
-    else ok false
-  else ok true
-partial_fixpoint
-
-/-- [check_domain::pekko_differences::is_issue]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 206:0-218:1
-    Visibility: public -/
-def pekko_differences.is_issue
-  (text : Slice pekko_differences.IssueChar) : Result Bool := do
-  let i := Slice.len text
-  if i < 2#usize
-  then ok false
-  else
-    let ic ← Slice.index_usize text 0#usize
-    let b ←
-      match ic with
-      | pekko_differences.IssueChar.Hash => ok true
-      | pekko_differences.IssueChar.Digit => ok false
-      | pekko_differences.IssueChar.Other => ok false
-    if b
-    then pekko_differences.is_issue_loop text 1#usize
-    else ok false
-
 /-- [check_domain::pekko_differences::temporary_fault]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 236:0-246:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 209:0-219:1
     Visibility: public -/
 def pekko_differences.temporary_fault
   (entry : pekko_differences.Temporary) :
@@ -331,7 +288,7 @@ def pekko_differences.temporary_fault
   else ok (some pekko_differences.TemporaryFault.NotOpen)
 
 /-- [check_domain::pekko_differences::is_conflict]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 250:0-252:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 223:0-225:1
     Visibility: public -/
 def pekko_differences.is_conflict
   (is_ported : Bool) (refers_to_issue : Bool) : Result Bool := do
@@ -340,7 +297,7 @@ def pekko_differences.is_conflict
   else ok false
 
 /-- [check_domain::pekko_differences::run_verdict]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 263:0-269:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 236:0-242:1
     Visibility: public -/
 def pekko_differences.run_verdict
   (conflicts : Option Std.Usize) : Result pekko_differences.Verdict := do
@@ -352,7 +309,7 @@ def pekko_differences.run_verdict
     | _ => ok pekko_differences.Verdict.Conflicting
 
 /-- [check_domain::pekko_differences::exit_code]:
-    Source: 'check-domain/src/pekko_differences.rs', lines 271:0-277:1
+    Source: 'check-domain/src/pekko_differences.rs', lines 244:0-250:1
     Visibility: public -/
 def pekko_differences.exit_code
   (verdict : pekko_differences.Verdict) : Result Std.U8 := do
@@ -360,5 +317,486 @@ def pekko_differences.exit_code
   | pekko_differences.Verdict.Consistent => ok 0#u8
   | pekko_differences.Verdict.Conflicting => ok 1#u8
   | pekko_differences.Verdict.Unusable => ok 2#u8
+
+/-- [check_domain::pekko_differences::is_space]:
+    Source: 'check-domain/src/pekko_differences.rs', lines 258:0-273:1 -/
+def pekko_differences.is_space (point : Std.U32) : Result Bool := do
+  if 9#u32 <= point
+  then
+    if point <= 13#u32
+    then ok true
+    else
+      if 28#u32 <= point
+      then
+        if point <= 32#u32
+        then ok true
+        else
+          match point with
+          | 133#uscalar => ok true
+          | 160#uscalar => ok true
+          | 5760#uscalar => ok true
+          | 8232#uscalar => ok true
+          | 8233#uscalar => ok true
+          | 8239#uscalar => ok true
+          | 8287#uscalar => ok true
+          | 12288#uscalar => ok true
+          | _ =>
+            if 8192#u32 <= point
+            then if point <= 8202#u32
+                 then ok true
+                 else ok false
+            else ok false
+      else
+        match point with
+        | 133#uscalar => ok true
+        | 160#uscalar => ok true
+        | 5760#uscalar => ok true
+        | 8232#uscalar => ok true
+        | 8233#uscalar => ok true
+        | 8239#uscalar => ok true
+        | 8287#uscalar => ok true
+        | 12288#uscalar => ok true
+        | _ =>
+          if 8192#u32 <= point
+          then if point <= 8202#u32
+               then ok true
+               else ok false
+          else ok false
+  else
+    if 28#u32 <= point
+    then
+      if point <= 32#u32
+      then ok true
+      else
+        match point with
+        | 133#uscalar => ok true
+        | 160#uscalar => ok true
+        | 5760#uscalar => ok true
+        | 8232#uscalar => ok true
+        | 8233#uscalar => ok true
+        | 8239#uscalar => ok true
+        | 8287#uscalar => ok true
+        | 12288#uscalar => ok true
+        | _ =>
+          if 8192#u32 <= point
+          then if point <= 8202#u32
+               then ok true
+               else ok false
+          else ok false
+    else
+      match point with
+      | 133#uscalar => ok true
+      | 160#uscalar => ok true
+      | 5760#uscalar => ok true
+      | 8232#uscalar => ok true
+      | 8233#uscalar => ok true
+      | 8239#uscalar => ok true
+      | 8287#uscalar => ok true
+      | 12288#uscalar => ok true
+      | _ =>
+        if 8192#u32 <= point
+        then if point <= 8202#u32
+             then ok true
+             else ok false
+        else ok false
+
+/-- [check_domain::pekko_differences::JAPANESE]
+    Source: 'check-domain/src/pekko_differences.rs', lines 280:0-280:52 -/
+@[global_simps, irreducible]
+def pekko_differences.JAPANESE : Array Std.U32 3#usize :=
+  Array.make 3#usize [ 19968#u32, 26178#u32, 30340#u32 ]
+
+/-- [check_domain::pekko_differences::ENGLISH]
+    Source: 'check-domain/src/pekko_differences.rs', lines 282:0-282:81 -/
+@[global_simps, irreducible]
+def pekko_differences.ENGLISH : Array Std.U32 9#usize :=
+  Array.make 9#usize [
+    116#u32, 101#u32, 109#u32, 112#u32, 111#u32, 114#u32, 97#u32, 114#u32,
+    121#u32
+    ]
+
+/-- [check_domain::pekko_differences::CLOSED]
+    Source: 'check-domain/src/pekko_differences.rs', lines 284:0-284:62 -/
+@[global_simps, irreducible]
+def pekko_differences.CLOSED : Array Std.U32 6#usize :=
+  Array.make 6#usize [ 99#u32, 108#u32, 111#u32, 115#u32, 101#u32, 100#u32 ]
+
+/-- [check_domain::pekko_differences::OPEN]
+    Source: 'check-domain/src/pekko_differences.rs', lines 286:0-286:48 -/
+@[global_simps, irreducible]
+def pekko_differences.OPEN : Array Std.U32 4#usize :=
+  Array.make 4#usize [ 111#u32, 112#u32, 101#u32, 110#u32 ]
+
+/-- [check_domain::pekko_differences::HASH]
+    Source: 'check-domain/src/pekko_differences.rs', lines 288:0-288:30 -/
+@[global_simps, irreducible]
+def pekko_differences.HASH : Array Std.U32 1#usize :=
+  Array.make 1#usize [ 35#u32 ]
+
+/-- [check_domain::pekko_differences::ISSUES]
+    Source: 'check-domain/src/pekko_differences.rs', lines 290:0-290:68 -/
+@[global_simps, irreducible]
+def pekko_differences.ISSUES : Array Std.U32 7#usize :=
+  Array.make 7#usize [
+    105#u32, 115#u32, 115#u32, 117#u32, 101#u32, 115#u32, 47#u32
+    ]
+
+/-- [check_domain::pekko_differences::lower_case]:
+    Source: 'check-domain/src/pekko_differences.rs', lines 293:0-299:1 -/
+def pekko_differences.lower_case (point : Std.U32) : Result Std.U32 := do
+  let b ←
+    if 65#u32 <= point
+    then if point <= 90#u32
+         then ok true
+         else ok false
+    else ok false
+  if b
+  then point + 32#u32
+  else ok point
+
+/-- [check_domain::pekko_differences::has_word]: loop 0:
+    Source: 'check-domain/src/pekko_differences.rs', lines 307:2-316:1 -/
+@[rust_loop]
+def pekko_differences.has_word_loop
+  (text : Slice Std.U32) («at» : Std.Usize) (word : Slice Std.U32)
+  (any_case : Bool) (offset : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len word
+  if offset < i
+  then
+    let i1 ← «at» + offset
+    let point ← Slice.index_usize text i1
+    let point1 ←
+      if any_case
+      then pekko_differences.lower_case point
+      else ok point
+    let i2 ← Slice.index_usize word offset
+    if point1 != i2
+    then ok false
+    else
+      let offset1 ← offset + 1#usize
+      pekko_differences.has_word_loop text «at» word any_case offset1
+  else ok true
+partial_fixpoint
+
+/-- [check_domain::pekko_differences::has_word]:
+    Source: 'check-domain/src/pekko_differences.rs', lines 302:0-316:1 -/
+def pekko_differences.has_word
+  (text : Slice Std.U32) («at» : Std.Usize) (word : Slice Std.U32)
+  (any_case : Bool) :
+  Result Bool
+  := do
+  let i := Slice.len text
+  if «at» > i
+  then ok false
+  else
+    let i1 := Slice.len text
+    let i2 ← i1 - «at»
+    let i3 := Slice.len word
+    if i2 < i3
+    then ok false
+    else pekko_differences.has_word_loop text «at» word any_case 0#usize
+
+/-- [check_domain::pekko_differences::ends_category]:
+    Source: 'check-domain/src/pekko_differences.rs', lines 319:0-321:1 -/
+def pekko_differences.ends_category (point : Std.U32) : Result Bool := do
+  let b ← pekko_differences.is_space point
+  if b
+  then ok true
+  else
+    match point with
+    | 58#uscalar => ok true
+    | 40#uscalar => ok true
+    | 65288#uscalar => ok true
+    | _ => ok false
+
+/-- [check_domain::pekko_differences::is_temporary_category]:
+    Source: 'check-domain/src/pekko_differences.rs', lines 325:0-330:1
+    Visibility: public -/
+def pekko_differences.is_temporary_category
+  (category : Slice Std.U32) : Result Bool := do
+  let s ← lift (Array.to_slice pekko_differences.JAPANESE)
+  let b ← pekko_differences.has_word category 0#usize s false
+  if b
+  then ok true
+  else
+    let s1 ← lift (Array.to_slice pekko_differences.ENGLISH)
+    let b1 ← pekko_differences.has_word category 0#usize s1 true
+    if b1
+    then
+      let i := Slice.len category
+      let s2 ← lift (Array.to_slice pekko_differences.ENGLISH)
+      let i1 := Slice.len s2
+      if i = i1
+      then ok true
+      else
+        let s3 ← lift (Array.to_slice pekko_differences.ENGLISH)
+        let i2 := Slice.len s3
+        let i3 ← Slice.index_usize category i2
+        pekko_differences.ends_category i3
+    else ok false
+
+/-- [check_domain::pekko_differences::is_closed_status]:
+    Source: 'check-domain/src/pekko_differences.rs', lines 332:0-334:1
+    Visibility: public -/
+def pekko_differences.is_closed_status
+  (status : Slice Std.U32) : Result Bool := do
+  let s ← lift (Array.to_slice pekko_differences.CLOSED)
+  pekko_differences.has_word status 0#usize s true
+
+/-- [check_domain::pekko_differences::is_open_status]:
+    Source: 'check-domain/src/pekko_differences.rs', lines 336:0-338:1
+    Visibility: public -/
+def pekko_differences.is_open_status
+  (status : Slice Std.U32) : Result Bool := do
+  let s ← lift (Array.to_slice pekko_differences.OPEN)
+  pekko_differences.has_word status 0#usize s false
+
+/-- [check_domain::pekko_differences::digit]:
+    Source: 'check-domain/src/pekko_differences.rs', lines 341:0-347:1 -/
+def pekko_differences.digit (point : Std.U32) : Result (Option Std.U32) := do
+  if 48#u32 <= point
+  then
+    if point <= 57#u32
+    then let i ← point - 48#u32
+         ok (some i)
+    else
+      if 65296#u32 <= point
+      then
+        if point <= 65305#u32
+        then let i ← point - 65296#u32
+             ok (some i)
+        else ok none
+      else ok none
+  else
+    if 65296#u32 <= point
+    then
+      if point <= 65305#u32
+      then let i ← point - 65296#u32
+           ok (some i)
+      else ok none
+    else ok none
+
+/-- [check_domain::pekko_differences::read_digits]: loop 0:
+    Source: 'check-domain/src/pekko_differences.rs', lines 361:2-367:3 -/
+@[rust_loop]
+def pekko_differences.read_digits_loop
+  (text : Slice Std.U32) (digits : alloc.vec.Vec Std.U32) («at» : Std.Usize)
+  :
+  Result ((alloc.vec.Vec Std.U32) × Std.Usize)
+  := do
+  let i := Slice.len text
+  if «at» < i
+  then
+    let i1 ← Slice.index_usize text «at»
+    let o ← pekko_differences.digit i1
+    match o with
+    | none => ok (digits, «at»)
+    | some value =>
+      let digits1 ←
+        if value != 0#u32
+        then alloc.vec.Vec.push digits value
+        else
+          do
+          let b ← alloc.vec.Vec.is_empty digits
+          if b
+          then ok digits
+          else alloc.vec.Vec.push digits value
+      let at1 ← «at» + 1#usize
+      pekko_differences.read_digits_loop text digits1 at1
+  else ok (digits, «at»)
+partial_fixpoint
+
+/-- [check_domain::pekko_differences::read_digits]:
+    Source: 'check-domain/src/pekko_differences.rs', lines 358:0-369:1 -/
+@[reducible]
+def pekko_differences.read_digits
+  (text : Slice Std.U32) (start : Std.Usize) :
+  Result ((alloc.vec.Vec Std.U32) × Std.Usize)
+  := do
+  pekko_differences.read_digits_loop text (alloc.vec.Vec.new Std.U32) start
+
+/-- [check_domain::pekko_differences::number_at]:
+    Source: 'check-domain/src/pekko_differences.rs', lines 372:0-381:1 -/
+def pekko_differences.number_at
+  (text : Slice Std.U32) (start : Std.Usize) :
+  Result (Option (pekko_differences.IssueNumber × Std.Usize))
+  := do
+  let (digits, «end») ← pekko_differences.read_digits text start
+  if «end» = start
+  then ok none
+  else
+    let b ← alloc.vec.Vec.is_empty digits
+    let digits1 ← if b
+                    then alloc.vec.Vec.push digits 0#u32
+                    else ok digits
+    let i := alloc.vec.Vec.len digits1
+    ok (some ({ length := i, digits := digits1 }, «end»))
+
+/-- [check_domain::pekko_differences::continues_word]:
+    Source: 'check-domain/src/pekko_differences.rs', lines 384:0-386:1 -/
+def pekko_differences.continues_word (point : Std.U32) : Result Bool := do
+  if 48#u32 <= point
+  then
+    if point <= 57#u32
+    then ok true
+    else
+      if 65#u32 <= point
+      then
+        if point <= 90#u32
+        then ok true
+        else
+          match point with
+          | 95#uscalar => ok true
+          | _ =>
+            if 97#u32 <= point
+            then if point <= 122#u32
+                 then ok true
+                 else ok false
+            else ok false
+      else
+        match point with
+        | 95#uscalar => ok true
+        | _ =>
+          if 97#u32 <= point
+          then if point <= 122#u32
+               then ok true
+               else ok false
+          else ok false
+  else
+    if 65#u32 <= point
+    then
+      if point <= 90#u32
+      then ok true
+      else
+        match point with
+        | 95#uscalar => ok true
+        | _ =>
+          if 97#u32 <= point
+          then if point <= 122#u32
+               then ok true
+               else ok false
+          else ok false
+    else
+      match point with
+      | 95#uscalar => ok true
+      | _ =>
+        if 97#u32 <= point
+        then if point <= 122#u32
+             then ok true
+             else ok false
+        else ok false
+
+/-- [check_domain::pekko_differences::number_start]:
+    Source: 'check-domain/src/pekko_differences.rs', lines 389:0-399:1 -/
+def pekko_differences.number_start
+  (text : Slice Std.U32) («at» : Std.Usize) : Result (Option Std.Usize) := do
+  if «at» > 0#usize
+  then
+    let i ← «at» - 1#usize
+    let i1 ← Slice.index_usize text i
+    let b ← pekko_differences.continues_word i1
+    if b
+    then ok none
+    else
+      let s ← lift (Array.to_slice pekko_differences.HASH)
+      let b1 ← pekko_differences.has_word text «at» s false
+      if b1
+      then
+        let s1 ← lift (Array.to_slice pekko_differences.HASH)
+        let i2 := Slice.len s1
+        let i3 ← «at» + i2
+        ok (some i3)
+      else
+        let s1 ← lift (Array.to_slice pekko_differences.ISSUES)
+        let b2 ← pekko_differences.has_word text «at» s1 false
+        if b2
+        then
+          let s2 ← lift (Array.to_slice pekko_differences.ISSUES)
+          let i2 := Slice.len s2
+          let i3 ← «at» + i2
+          ok (some i3)
+        else ok none
+  else
+    let s ← lift (Array.to_slice pekko_differences.HASH)
+    let b ← pekko_differences.has_word text «at» s false
+    if b
+    then
+      let s1 ← lift (Array.to_slice pekko_differences.HASH)
+      let i := Slice.len s1
+      let i1 ← «at» + i
+      ok (some i1)
+    else
+      let s1 ← lift (Array.to_slice pekko_differences.ISSUES)
+      let b1 ← pekko_differences.has_word text «at» s1 false
+      if b1
+      then
+        let s2 ← lift (Array.to_slice pekko_differences.ISSUES)
+        let i := Slice.len s2
+        let i1 ← «at» + i
+        ok (some i1)
+      else ok none
+
+/-- [check_domain::pekko_differences::referenced_issues]: loop 0:
+    Source: 'check-domain/src/pekko_differences.rs', lines 406:2-413:3
+    Visibility: public -/
+@[rust_loop]
+def pekko_differences.referenced_issues_loop
+  (text : Slice Std.U32) (issues : alloc.vec.Vec pekko_differences.IssueNumber)
+  («at» : Std.Usize) :
+  Result (alloc.vec.Vec pekko_differences.IssueNumber)
+  := do
+  let i := Slice.len text
+  if «at» < i
+  then
+    let o ← pekko_differences.number_start text «at»
+    let issues1 ←
+      match o with
+      | none => ok issues
+      | some start =>
+        do
+        let o1 ← pekko_differences.number_at text start
+        match o1 with
+        | none => ok issues
+        | some p => let (number, _) := p
+                    alloc.vec.Vec.push issues number
+    let at1 ← «at» + 1#usize
+    pekko_differences.referenced_issues_loop text issues1 at1
+  else ok issues
+partial_fixpoint
+
+/-- [check_domain::pekko_differences::referenced_issues]:
+    Source: 'check-domain/src/pekko_differences.rs', lines 403:0-415:1
+    Visibility: public -/
+@[reducible]
+def pekko_differences.referenced_issues
+  (text : Slice Std.U32) :
+  Result (alloc.vec.Vec pekko_differences.IssueNumber)
+  := do
+  pekko_differences.referenced_issues_loop text (alloc.vec.Vec.new
+    pekko_differences.IssueNumber) 0#usize
+
+/-- [check_domain::pekko_differences::{check_domain::pekko_differences::IssueNumber}::exactly]:
+    Source: 'check-domain/src/pekko_differences.rs', lines 419:2-427:3
+    Visibility: public -/
+def pekko_differences.IssueNumber.exactly
+  (text : Slice Std.U32) : Result (Option pekko_differences.IssueNumber) := do
+  let s ← lift (Array.to_slice pekko_differences.HASH)
+  let b ← pekko_differences.has_word text 0#usize s false
+  if b
+  then
+    let s1 ← lift (Array.to_slice pekko_differences.HASH)
+    let i := Slice.len s1
+    let o ← pekko_differences.number_at text i
+    match o with
+    | none => ok none
+    | some p =>
+      let (number, «end») := p
+      let i1 := Slice.len text
+      if «end» = i1
+      then ok (some number)
+      else ok none
+  else ok none
 
 end check_domain
