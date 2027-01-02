@@ -426,7 +426,14 @@ const CRATE_SUITES: &[Suite] = &[
     shards: Shards::One(1),
     group:  Group::Persistence,
     step:   "Persistence query MBT",
-    args:   &["-p", "fraktor-persistence-query", "--test", "persistence_query_cursor_mbt_test"],
+    args:   &[
+      "-p",
+      "fraktor-persistence-query",
+      "--test",
+      "persistence_query_cursor_mbt_test",
+      "--test",
+      "pending_page_drop_test",
+    ],
     filter: None,
   },
   Suite {

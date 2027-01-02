@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence-query/bundle/specs/boundary/pending_read_drop_boundary.qnt",
+  "source": "crates/persistence-query/bundle/tests/pending_page_drop/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-query",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-pending-read-drop-mutants"
+  ],
+  "package": "fraktor-persistence-query",
+  "target": "pending_page_drop_test",
+  "test": "pending_page_drop::replay::pending_reads_go_like_the_model",
+  "job": "quint",
+  "step": "Persistence query MBT"
+}
