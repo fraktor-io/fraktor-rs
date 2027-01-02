@@ -202,8 +202,16 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
     on_complete_message: impl Into<StageMessage>,
     on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static,
   ) -> Self {
+    // The conversions of the completion message and of the target may run code of the user. A panic of one of
+    // them unwinds through all the other values, whose drops may panic as well.
+    let target = UserValue::new(target);
+    let message_adapter = UserValue::new(message_adapter);
+    let on_init_message = UserValue::new(on_init_message);
+    let ack = ack.map(UserValue::new);
     let match_reply = UserValue::new(match_reply);
-    let is_ack: Box<dyn Fn(&Message) -> bool + Send + Sync> = match ack.map(UserValue::new) {
+    let on_complete_message = UserValue::new(on_complete_message);
+    let on_failure_message = UserValue::new(on_failure_message);
+    let is_ack: Box<dyn Fn(&Message) -> bool + Send + Sync> = match ack {
       | Some(ack) => {
         let numeric = numeric_ack_from_payload(&*ack);
         Box::new(move |message| {
@@ -225,11 +233,15 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
       },
       | None => Box::new(|_| true),
     };
-    // The conversions of the completion message and of the target may run code of the user, so each finds
-    // the other values guarded.
-    let messages =
-      BackpressureSinkMessages::new(message_adapter, on_init_message, is_ack, on_complete_message, on_failure_message);
-    Self { target: target.into(), messages }
+    let messages = BackpressureSinkMessages::new(
+      message_adapter.into_inner(),
+      on_init_message.into_inner(),
+      is_ack,
+      on_complete_message.into_inner(),
+      on_failure_message.into_inner(),
+    );
+    // The last one: here `messages` guards what it holds.
+    Self { target: target.into_inner().into(), messages }
   }
 }
 

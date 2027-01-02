@@ -37,7 +37,7 @@ mod support {
 mod actor_ref_dsl {
   use super::{
     completion, failure, start, ActorProbe, ActorRef, CompletionMatcher, CompletionStrategy, FailureMatcher, Message,
-    NotUsed, OverflowStrategy, Sink, Source, StageTarget, StreamError,
+    NotUsed, OverflowStrategy, Sink, Source, StageMessage, StageTarget, StreamError,
   };
 
   mod user_value_drops;
@@ -50,7 +50,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_stream_kernel::kernel::{
-  actor_interop::{CompletionMatcher, CompletionStrategy, FailureMatcher, StageTarget},
+  actor_interop::{CompletionMatcher, CompletionStrategy, FailureMatcher, StageMessage, StageTarget},
   attributes::Attributes,
   dsl::{Sink, Source},
   error::StreamError,

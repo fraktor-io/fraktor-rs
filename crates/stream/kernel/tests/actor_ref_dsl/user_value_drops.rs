@@ -40,11 +40,12 @@ use fraktor_stream_kernel::kernel::traversal::Keep;
 
 use super::{
   start, ActorProbe, ActorRef, CompletionMatcher, CompletionStrategy, FailureMatcher, Message, NotUsed,
-  OverflowStrategy, Sink, Source, StageTarget, StreamError,
+  OverflowStrategy, Sink, Source, StageMessage, StageTarget, StreamError,
 };
 
 const IN_CHILD: &str = "FRAKTOR_ACTOR_REF_DSL_CHILD";
 const NO_TARGET: &str = "the target has no reference (expected)";
+const NO_COMPLETION: &str = "the value makes no message (expected)";
 const NO_CLONE: &str = "the element has no clone (expected)";
 const NO_MESSAGE: &str = "the failure has no message (expected)";
 
@@ -159,6 +160,15 @@ impl Bombs {
 
   /// A sink with a bomb in each of three functions and two messages.
   fn acknowledging_sink(&self, target: impl Into<StageTarget>) -> Sink<i32, NotUsed> {
+    self.acknowledging_sink_until(target, Message::new(self.arm()))
+  }
+
+  /// A sink with a bomb in each of three functions and in the expected acknowledgement.
+  fn acknowledging_sink_until(
+    &self,
+    target: impl Into<StageTarget>,
+    on_complete_message: impl Into<StageMessage>,
+  ) -> Sink<i32, NotUsed> {
     let (adapter, init) = (self.arm(), self.arm());
     Sink::actor_ref_with_ack(
       target,
@@ -171,7 +181,7 @@ impl Bombs {
         Message::new("init")
       },
       Some(Expected(self.arm())),
-      Message::new(self.arm()),
+      on_complete_message,
       self.failure_message(),
     )
   }
@@ -204,6 +214,26 @@ struct NoTarget;
 impl From<NoTarget> for StageTarget {
   fn from(_target: NoTarget) -> Self {
     panic!("{NO_TARGET}")
+  }
+}
+
+/// A target that is still whole when another conversion panics.
+struct ArmedTarget {
+  _bomb: Bomb,
+}
+
+impl From<ArmedTarget> for StageTarget {
+  fn from(_target: ArmedTarget) -> Self {
+    panic!("the other conversion has panicked before")
+  }
+}
+
+/// An acknowledgement or a completion message whose conversion panics.
+struct NoCompletion;
+
+impl From<NoCompletion> for StageMessage {
+  fn from(_message: NoCompletion) -> Self {
+    panic!("{NO_COMPLETION}")
   }
 }
 
@@ -271,6 +301,30 @@ fn a_panic_of_the_target_reaches_the_caller() {
     let acknowledging = Bombs::default();
     assert_eq!(panic_of(|| acknowledging.acknowledging_sink(NoTarget)), NO_TARGET);
     acknowledging.assert_all_dropped(5);
+  });
+}
+
+/// The conversion of the completion message is code of the user as well, and the target has not been converted yet
+/// (#4224).
+#[test]
+fn a_panic_of_the_completion_message_reaches_the_caller() {
+  in_a_child_process("a_panic_of_the_completion_message_reaches_the_caller", || {
+    let bombs = Bombs::default();
+    let target = ArmedTarget { _bomb: bombs.arm() };
+    assert_eq!(panic_of(|| bombs.acknowledging_sink_until(target, NoCompletion)), NO_COMPLETION);
+    bombs.assert_all_dropped(5);
+  });
+}
+
+/// The same for the acknowledgement of a source (#4224).
+#[test]
+fn a_panic_of_the_acknowledgement_reaches_the_caller() {
+  in_a_child_process("a_panic_of_the_acknowledgement_reaches_the_caller", || {
+    let bombs = Bombs::default();
+    let (target, completion, failure) = (bombs.target(), bombs.completion(), bombs.failure());
+    let panic = panic_of(|| Source::<i32>::actor_ref_with_ack(Some(target), NoCompletion, completion, failure));
+    assert_eq!(panic, NO_COMPLETION);
+    bombs.assert_all_dropped(3);
   });
 }
 
