@@ -104,7 +104,10 @@ requirements:
 - id: EARS-PDM-016
   parent: SRS-PDM-008
   pattern: event_driven
-  text: When a stop is requested, the effector phase shall discard later commands and stop after recovery or the in-flight write completes.
+  text: When a stop is requested, the effector phase shall discard later commands, finish recovery or the in-flight write, handle every command stashed before the stop, and only then stop.
   status: reverse-draft
   sources:
+  - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:307-331
+  - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:287-290
   - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:758-765
+  - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:1020-1023

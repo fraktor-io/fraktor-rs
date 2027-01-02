@@ -54,4 +54,6 @@ Feature: Pure persistence domain values
   Scenario: The effector gates commands by phase
     Given an effector in each phase and a stash with capacity 2
     When commands arrive and writes or stops are requested
-    Then only the ready phase handles commands or starts a write, in-flight phases stash up to 2, and a stop discards commands
+    Then only the ready phase admits and handles new commands, and in-flight phases stash up to 2
+    And once a stop is requested, new commands are discarded
+    And the draining phase handles the commands stashed before the stop, starts their writes, and stops when none is left
