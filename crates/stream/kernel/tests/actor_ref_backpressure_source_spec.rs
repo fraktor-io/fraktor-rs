@@ -59,7 +59,16 @@ fn materialize(
   completion: CompletionMatcher,
   failure: FailureMatcher,
 ) -> (ActorRef, ActorStreamProbe<(), i32>) {
-  let source = ActorRefBackpressureSource::<i32>::new(None, Message::new(AckMsg), completion, failure);
+  materialize_acking(supervisor, None, completion, failure)
+}
+
+fn materialize_acking(
+  supervisor: &StreamSupervisor,
+  ack_to: Option<ActorRef>,
+  completion: CompletionMatcher,
+  failure: FailureMatcher,
+) -> (ActorRef, ActorStreamProbe<(), i32>) {
+  let source = ActorRefBackpressureSource::<i32>::new(ack_to, Message::new(AckMsg), completion, failure);
   let mut reference = None;
   let probe = ActorStreamProbe::source(supervisor, |out| {
     let (logic, actor) = source.create_logic(out, &Attributes::none(), supervisor).expect("stage actor");
@@ -78,14 +87,30 @@ fn emit_received_messages_to_the_stream_and_ack() {
   actor.tell(1_i32, probe.reference());
   s.expect_next(1);
   probe.expect_msg(AckMsg);
-  assert_eq!(probe.last_sender(), actor);
+  assert!(probe.last_had_no_sender(), "the stage shows itself as the sender");
   actor.tell(2_i32, probe.reference());
   s.expect_next(2);
   probe.expect_msg(AckMsg);
-  assert_eq!(probe.last_sender(), actor);
+  assert!(probe.last_had_no_sender(), "the stage shows itself as the sender");
   s.expect_no_message(TestTime::dilated(Duration::from_millis(50)));
   actor.tell("ok", actor.no_sender());
   s.expect_complete();
+}
+
+// ActorRefBackpressureSource.scala:77-79,91 — `s ! ackMessage` has no implicit sender, also for a given `ackTo`.
+#[test]
+fn ack_a_given_target_from_no_sender() {
+  let (mut system, supervisor) = TestSystem::start("ActorRefBackpressureSourceSpec-ack-to");
+  let (mut target, mut producer) = (ActorProbe::new(&mut system), ActorProbe::new(&mut system));
+  let (actor, mut s) = materialize_acking(&supervisor, Some(target.reference()), ok_drains(), FailureMatcher::empty());
+  s.request(10);
+  for element in [1_i32, 2] {
+    actor.tell(element, producer.reference());
+    s.expect_next(element);
+    target.expect_msg(AckMsg);
+    assert!(target.last_had_no_sender(), "the stage shows itself as the sender");
+  }
+  producer.expect_no_message(Duration::ZERO);
 }
 
 #[test]
@@ -152,11 +177,11 @@ fn not_buffer_elements_after_receiving_status_success() {
   actor.tell(1_i32, probe.reference());
   s.expect_next(1);
   probe.expect_msg(AckMsg);
-  assert_eq!(probe.last_sender(), actor);
+  assert!(probe.last_had_no_sender(), "the stage shows itself as the sender");
   actor.tell(2_i32, probe.reference());
   s.expect_next(2);
   probe.expect_msg(AckMsg);
-  assert_eq!(probe.last_sender(), actor);
+  assert!(probe.last_had_no_sender(), "the stage shows itself as the sender");
   actor.tell("ok", actor.no_sender());
   for _ in 0..4 {
     actor.tell(100_i32, probe.reference());

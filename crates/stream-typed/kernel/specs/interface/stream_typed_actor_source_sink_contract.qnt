@@ -16,7 +16,7 @@ module stream_typed_actor_source_sink_contract {
   type Phase = New | Running | Waiting | Draining | Completed | Failed | Cancelled | Rejected | Abrupt
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:43
-  // Who sent the last message that the target of a sink has received.
+  // Who sent the last message that the target of a sink, or the actor that a source acknowledges to, has received.
   type Sender = Unheard | Nobody | StageActor
 
   // fraktor-added: `intermediaries` counts the actors that the stream adds to the system besides the stage itself.
@@ -57,6 +57,10 @@ module stream_typed_actor_source_sink_contract {
     val ended = { ...s, phase: phase, pending: 0, terminalCount: if (source(s)) 0 else 1, sourceActorAlive: false }
     if (source(s)) ended else heard(ended)
   }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSource.scala:86-97
+  // `s ! ackMessage` has no implicit sender in scope, unlike the sink, so the acknowledgement names nobody.
+  pure def acknowledged(s: State): State = if (s.endpoint == AckSource) { ...s, sender: Nobody } else s
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:43-44
   action initWith(e: Endpoint): bool = all {
@@ -117,7 +121,7 @@ module stream_typed_actor_source_sink_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala:157-175
   action sourceEmitAndAck: bool = all {
     source(state), state.pending > 0,
-    val emitted = { ...state, pending: state.pending - 1, delivered: state.delivered + 1 }
+    val emitted = acknowledged({ ...state, pending: state.pending - 1, delivered: state.delivered + 1 })
     state' = if (state.phase == Draining and state.pending == 1) stopped(emitted, Completed) else emitted,
     lastAction' = Emit,
   }
@@ -323,6 +327,7 @@ module stream_typed_actor_source_sink_contract {
   val stageIsSender: bool = and {
     (state.sender == StageActor) == (state.endpoint == AckSink and state.initialized),
     (state.endpoint == Direct and state.delivered > 0) implies state.sender == Nobody,
+    (state.endpoint == AckSource and state.delivered > 0) implies state.sender == Nobody,
   }
 
   // fraktor-added: Check every endpoint on each step.

@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_stream_domain::actor_interop::{AckGate, AckGateAdmission, ActorRefMessageClass};
 
 use super::{ActorInteropError, CompletionMatcher, CompletionStrategy, FailureMatcher, SourceElement, StageMessage};
-use crate::kernel::{error::StreamError, shape::OutletId, stage::StageContext, stage_actor::StageActor};
+use crate::kernel::{error::StreamError, shape::OutletId, stage::StageContext};
 
 const OUT: OutletId = OutletId::new(0);
 
@@ -110,8 +110,8 @@ impl<T: Any + Send + Sync + Clone> BackpressureSourceCore<T> {
     if step.push_and_ack {
       if let Some((ack_to, element)) = self.element.take() {
         cx.push_any(OUT, element.into_erased()).map_err(StreamError::from_protocol)?;
-        let ack_sender = cx.stage_actor().map_or_else(|| ack_to.no_sender(), StageActor::actor_ref);
-        ack_to.tell(self.ack_message.make(), ack_sender);
+        // ActorRefBackpressureSource.scala:91 — no implicit sender is in scope, unlike in the sink.
+        ack_to.tell(self.ack_message.make(), ack_to.no_sender());
       }
     }
     if step.complete {

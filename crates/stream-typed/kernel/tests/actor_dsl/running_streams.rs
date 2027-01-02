@@ -38,8 +38,11 @@ use std::{
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef as ClassicActorRef, actor_system::configuration::LoggingSettings, logging::LogLevel,
-    setup::ActorSystemSetup, ActorIdentity, ClassicActorSystemProvider, Identify, Props,
+    actor_ref::ActorRef as ClassicActorRef,
+    actor_system::{configuration::LoggingSettings, ActorSystem as ClassicActorSystem},
+    logging::LogLevel,
+    setup::ActorSystemSetup,
+    ActorIdentity, ClassicActorSystemProvider, Identify, Props,
   },
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
@@ -64,6 +67,9 @@ use serde::Deserialize;
 
 use crate::{dilated, DropTok, Endpoint, Phase, Progress, Sender, SinkObs, SinkTarget, Snapshot, SnkMsg, SrcMsg};
 
+/// What a listener hears, each message with its sender.
+pub(crate) type Heard<M> = Receiver<(M, Option<ClassicActorRef>)>;
+
 /// How long no actor answers any more before the answers are complete.
 const QUIET: Duration = Duration::from_millis(50);
 
@@ -78,6 +84,20 @@ fn settle(done: impl Fn() -> bool) {
   while !done() && Instant::now() < deadline {
     thread::sleep(dilated(Duration::from_millis(1)));
   }
+}
+
+/// Makes an actor of `system` that hands each message it gets to the test, and who sent it.
+pub(crate) fn listener<M: Clone + Send + Sync + 'static>(
+  system: &ClassicActorSystem,
+  name: &str,
+) -> (ActorRef<M>, Heard<M>) {
+  let (sender, receiver) = mpsc::channel();
+  let listener = system.downgrade().function_ref(name, move |from, message| {
+    let message = message.downcast_ref::<M>().cloned().expect("a message of the protocol");
+    // The test may have ended.
+    drop(sender.send((message, from.cloned())));
+  });
+  (listener.to_typed(), receiver)
 }
 
 enum Upstream {
@@ -125,7 +145,7 @@ impl Upstream {
 struct RunningSink {
   upstream: Upstream,
   target: ActorRef<SnkMsg>,
-  seen: Receiver<SnkMsg>,
+  seen: Heard<SnkMsg>,
   auto_ack: Arc<AtomicBool>,
   failures: Arc<AtomicUsize>,
   obs: Arc<Mutex<SinkObs>>,
@@ -133,7 +153,7 @@ struct RunningSink {
 
 impl RunningSink {
   fn next(&self) -> SnkMsg {
-    self.seen.recv_timeout(limit()).expect("the target gets a message")
+    self.seen.recv_timeout(limit()).expect("the target gets a message").0
   }
 
   fn target_has_stopped(&self) -> bool {
@@ -144,7 +164,7 @@ impl RunningSink {
 struct RunningSource {
   actor: ClassicActorRef,
   downstream: Arc<TestSubscriber<SrcMsg>>,
-  acks: Receiver<String>,
+  acks: Heard<String>,
 }
 
 struct RunningHarness {
@@ -157,6 +177,8 @@ struct RunningHarness {
   dropped: Arc<AtomicUsize>,
   source: Option<RunningSource>,
   sink: Option<RunningSink>,
+  /// Who sent the last acknowledgement of a source.
+  ack_sender: Sender,
   /// The system actors right before the stream runs.
   before: BTreeSet<String>,
 }
@@ -190,6 +212,7 @@ impl RunningHarness {
       offered: 0,
       emitted: 0,
       dropped: Arc::default(),
+      ack_sender: Sender::Unheard,
       source: None,
       sink: None,
       before: BTreeSet::new(),
@@ -199,17 +222,6 @@ impl RunningHarness {
       harness.phase = Phase::Running;
     }
     harness
-  }
-
-  /// Makes an actor that hands each message it gets to the test.
-  fn listener<M: Clone + Send + Sync + 'static>(&self, name: &str) -> (ActorRef<M>, Receiver<M>) {
-    let (sender, receiver) = mpsc::channel();
-    let listener = self.system.classic_system().downgrade().function_ref(name, move |_sender, message| {
-      let message = message.downcast_ref::<M>().cloned().expect("a message of the protocol");
-      // The test may have ended.
-      drop(sender.send(message));
-    });
-    (listener.to_typed(), receiver)
   }
 
   /// Returns the paths of the live children of the system guardian, each of which answers an `Identify`.
@@ -230,7 +242,7 @@ impl RunningHarness {
   }
 
   fn start_sink(&mut self) {
-    let (seen_by_target, seen) = self.listener::<SnkMsg>("seen");
+    let (seen_by_target, seen) = listener::<SnkMsg>(self.system.classic_system(), "seen");
     let auto_ack = Arc::new(AtomicBool::new(false));
     let obs = Arc::new(Mutex::new(SinkObs::default()));
     let (auto, shared) = (auto_ack.clone(), obs.clone());
@@ -275,7 +287,7 @@ impl RunningHarness {
 
   fn start_source(&mut self) {
     assert_eq!(self.endpoint, Endpoint::AckSource, "the other sources talk to no actor");
-    let (ack_to, acks) = self.listener::<String>("acks");
+    let (ack_to, acks) = listener::<String>(self.system.classic_system(), "acks");
     self.before = self.system_actors();
     let source = ActorSource::actor_ref_with_backpressure::<SrcMsg, String>(
       ack_to,
@@ -400,7 +412,9 @@ impl RunningHarness {
           token.0.store(true, Ordering::Release);
           Some(())
         });
-        assert_eq!(rt.acks.recv_timeout(limit()).expect("an acknowledgement"), "ACK");
+        let (message, from) = rt.acks.recv_timeout(limit()).expect("an acknowledgement");
+        assert_eq!(message, "ACK");
+        self.ack_sender = Sender::of_ack(from.as_ref(), &rt.actor);
         self.emitted += 1;
       },
       | "Drain" => {
@@ -452,7 +466,7 @@ impl RunningHarness {
       credits: 0,
       source_actor_alive: self.source.as_ref().is_some_and(|rt| !rt.actor.is_terminated()),
       intermediaries,
-      sender: Sender::Unheard,
+      sender: self.ack_sender,
       progress: Some(progress),
     };
     if let Some(sink) = &self.sink {

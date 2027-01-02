@@ -22,7 +22,7 @@ mod actor_dsl {
   mod running_streams;
   mod system_actors;
 
-  pub(super) use running_streams::RunningReplay;
+  pub(super) use running_streams::{listener, Heard, RunningReplay};
   pub(super) use system_actors::system_actors;
 }
 
@@ -81,7 +81,7 @@ use quint_connect::{
 };
 use serde::{Deserialize, Serialize};
 
-use actor_dsl::{system_actors, RunningReplay};
+use actor_dsl::{listener, system_actors, Heard, RunningReplay};
 use dsl_graph::connect;
 
 const SPEC: &str = "specs/interface/stream_typed_actor_source_sink_contract.qnt";
@@ -120,7 +120,7 @@ enum Phase {
   Abrupt,
 }
 
-/// Who sent the last message that the target of a sink has received.
+/// Who sent the last message that the target of a sink, or the one that a source acknowledges to, has received.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "tag")]
 enum Sender {
@@ -139,6 +139,14 @@ impl Sender {
     }
     assert_eq!(sender, ctx.system().dead_letters(), "another actor sends the message");
     Self::Nobody
+  }
+
+  /// Tells `from`, which sent an acknowledgement, from `stage`, the actor of the source.
+  fn of_ack(from: Option<&ClassicActorRef>, stage: &ClassicActorRef) -> Self {
+    from.map_or(Self::Nobody, |from| {
+      assert_eq!(from, stage, "another actor sends the acknowledgement");
+      Self::StageActor
+    })
   }
 }
 
@@ -295,7 +303,7 @@ fn upstream<T: Send + 'static>(log: &UpLog) -> Source<T> {
 }
 type EvQueue = Arc<Mutex<VecDeque<SrcEv>>>;
 type UpLog = Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>;
-type SrcRt = (GraphInterpreter, ActorRef<SrcMsg>, EvQueue, Option<TestProbe<String>>);
+type SrcRt = (GraphInterpreter, ActorRef<SrcMsg>, EvQueue, Option<Heard<String>>);
 
 #[derive(Default)]
 struct SinkObs {
@@ -368,6 +376,8 @@ struct Harness {
   dropped: Arc<AtomicUsize>,
   src: Option<SrcRt>,
   snk: Option<SnkRt>,
+  /// Who sent the last acknowledgement of a source.
+  ack_sender: Sender,
   /// What a target without a classic reference has received.
   refused: usize,
   /// The system actors right before the stream runs.
@@ -394,6 +404,7 @@ impl Harness {
       dropped: Arc::default(),
       src: None,
       snk: None,
+      ack_sender: Sender::Unheard,
       refused: 0,
       before: None,
     };
@@ -505,7 +516,7 @@ impl Harness {
       credits: 0,
       source_actor_alive: self.src.as_ref().is_some_and(|r| !r.1.to_classic().expect("source").is_terminated()),
       intermediaries: self.before.as_ref().map_or(0, |before| self.system_actors().difference(before).count()),
-      sender: Sender::Unheard,
+      sender: self.ack_sender,
       progress: Some(progress),
     };
     if let Some(rt) = &self.snk {
@@ -546,8 +557,10 @@ impl Harness {
         rt.0.with_stage_context(1, |cx| cx.pull(IN0).expect("pull"));
         pump(&self.sup, &mut rt.0);
         assert!(rt.2.lock().expect("events").pop_front() == Some(SrcEv::Next));
-        if let Some(p) = &rt.3 {
-          p.expect_message("ACK".into());
+        if let Some(acks) = &rt.3 {
+          let (message, from) = acks.recv_timeout(dilated(Duration::from_secs(3))).expect("an acknowledgement");
+          assert_eq!(message, "ACK");
+          self.ack_sender = Sender::of_ack(from.as_ref(), &rt.1.to_classic().expect("source"));
         }
         self.emitted += 1;
       },
@@ -598,9 +611,9 @@ impl Harness {
       };
       (s, None)
     } else {
-      let p = self.kit.create_test_probe::<String>();
+      let (ack_to, acks) = listener::<String>(self.kit.system().classic_system(), "acks");
       let s = ActorSource::actor_ref_with_backpressure::<SrcMsg, String>(
-        p.actor_ref().clone(),
+        ack_to,
         "ACK".into(),
         |m| match m {
           | SrcMsg::Drain => Some(CompletionStrategy::Draining),
@@ -609,7 +622,7 @@ impl Harness {
         },
         fail,
       );
-      (s, Some(p))
+      (s, Some(acks))
     };
     self.before = Some(self.system_actors());
     let events = EvQueue::default();
