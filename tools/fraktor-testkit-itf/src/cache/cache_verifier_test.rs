@@ -10,7 +10,7 @@ use std::{
 };
 
 use super::{CacheError, CacheVerifier, Manifest, ManifestEntry, QntClosure, Sha256Digest};
-use crate::cache::TraceKind;
+use crate::cache::{MutantEdit, TraceKind};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -54,6 +54,7 @@ fn setup_valid_repo(root: &Path) -> String {
       max_samples: Some(1),
       max_steps: Some(5),
       mbt: true,
+      mutant_edits: Vec::new(),
       qnt_closure_hash: qnt_hash,
       itf_json_hash: itf_hash,
     },
@@ -148,4 +149,36 @@ fn repository_root_is_the_ancestor_with_the_manifest_directory() {
   assert!(matches!(err, CacheError::ManifestIo { .. }), "{err}");
   assert!(matches!(CacheVerifier::open(&dir), Err(CacheError::ManifestIo { .. })));
   drop(fs::remove_dir_all(&dir));
+}
+
+#[test]
+fn a_manifest_entry_may_record_the_edits_that_made_its_mutant() {
+  let entry = |extra: &str| {
+    format!(
+      r#"{{"schema_version":1,"entries":{{"demo/mutant/Bug":{{"spec":"specs/root.qnt",
+        "trace":"itf-cache/traces/demo/mutant/Bug.itf.json","kind":"run",{extra}
+        "qnt_closure_hash":"{0}","itf_json_hash":"{0}"}}}}}}"#,
+      "0".repeat(64)
+    )
+  };
+  let parse =
+    |extra: &str| Manifest::from_json_str(&entry(extra)).map(|manifest| manifest.entries["demo/mutant/Bug"].clone());
+
+  let without = parse("").expect("an entry without edits");
+  assert_eq!(without.mutant_edits, Vec::new());
+  assert!(!serde_json::to_string(&without).expect("serialize the entry").contains("mutant_edits"));
+
+  let with = parse(r#""mutant_edits":[{"find":"a","replace":"b"},{"find":"c","replace":"","file":"specs/dep.qnt"}],"#)
+    .expect("an entry with edits");
+  let edit = |find: &str, replace: &str, file: Option<&str>| MutantEdit {
+    find: find.to_owned(),
+    replace: replace.to_owned(),
+    file: file.map(str::to_owned),
+  };
+  assert_eq!(with.mutant_edits, [edit("a", "b", None), edit("c", "", Some("specs/dep.qnt"))]);
+  let text = serde_json::to_string(&with).expect("serialize the entry");
+  assert_eq!(serde_json::from_str::<ManifestEntry>(&text).expect("parse the entry again"), with);
+
+  let error = parse(r#""mutant_edits":[{"find":"a","replace":"b","line":3}],"#).expect_err("an unknown field");
+  assert!(error.to_string().contains("unknown field `line`"), "{error}");
 }

@@ -41,7 +41,8 @@ pub(crate) const BUNDLE_FORMAT_V1: &str = itf_cache_domain::BUNDLE_FORMAT_V1;
 const STATES_FINGERPRINT_DOMAIN_TAG: &[u8] = b"fraktor-itf-states-v1\n";
 
 /// One literal find/replace mutation applied to a staged `.qnt` closure copy during
-/// `xtask itf-cache generate --mutant-edits` (#2957).
+/// `xtask itf-cache generate`: one of `--mutant-edits` (#2957) or of the `mutant_edits` of a
+/// manifest entry (#4205).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MutantEdit {
@@ -106,6 +107,9 @@ pub(crate) struct ManifestEntry {
   pub(crate) max_steps:        Option<usize>,
   #[serde(default, skip_serializing_if = "is_false")]
   pub(crate) mbt:              bool,
+  /// What makes the mutant from the `.qnt` files in Git, whose hash is `qnt_closure_hash` (#4205).
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub(crate) mutant_edits:     Vec<MutantEdit>,
   pub(crate) qnt_closure_hash: String,
   pub(crate) itf_json_hash:    String,
 }

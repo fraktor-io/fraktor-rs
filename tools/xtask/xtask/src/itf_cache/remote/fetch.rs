@@ -326,8 +326,8 @@ fn generate(options: &FetchOptions, generation: &Generation, wanted: &[Trace]) -
     let bytes = regenerate_trace(&options.root, generation.quint_bin.as_deref(), id, entry)?;
     trace.store(&options.root, &bytes, &format!("quint for `{id}`")).map_err(|err| {
       format!(
-        "{err}. Quint cannot repeat a mutant that was made from an edited spec, or a trace that holds the time of its \
-         run. Publish it, or renew the entry with `xtask itf-cache generate`"
+        "{err}. Quint cannot repeat a mutant that was made from an edited spec without `mutant_edits` in its entry, \
+         or a trace that holds the time of its run. Publish it, or renew the entry with `xtask itf-cache generate`"
       )
     })
   })
