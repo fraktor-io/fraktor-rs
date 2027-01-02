@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/artery_encode_failure_contract.qnt",
+  "source": "crates/remote/kernel/tests/artery_encode_failure_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-artery-encode-failure-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "artery_encode_failure_mbt_test",
+  "test": "artery_encode_failure_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}

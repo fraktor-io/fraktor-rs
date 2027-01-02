@@ -260,6 +260,8 @@ const CRATE_SUITES: &[Suite] = &[
       "--test",
       "artery_control_stages_mbt_test",
       "--test",
+      "artery_encode_failure_mbt_test",
+      "--test",
       "artery_handshake_stages_mbt_test",
       "--test",
       "daemon_msg_create_serializer_spec",

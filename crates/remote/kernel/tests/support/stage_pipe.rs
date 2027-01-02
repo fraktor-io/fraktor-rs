@@ -50,16 +50,16 @@ impl<T: Send + 'static> InHandler for Collector<T> {
 }
 
 /// One stage on the real interpreter, with demand for one element at a time.
-pub(super) struct Pipe<I, O> {
+pub(crate) struct Pipe<I, O> {
   graph: GraphInterpreter,
   timers: StageTimerRegistry,
   clock: Arc<ManualClock>,
-  pub(super) output: Arc<Mutex<Vec<O>>>,
+  pub(crate) output: Arc<Mutex<Vec<O>>>,
   input: PhantomData<I>,
 }
 
 impl<I: Send + 'static, O: Send + 'static> Pipe<I, O> {
-  pub(super) fn with_clock(stage: impl TypedFlowStage<In = I, Out = O>, clock: Arc<ManualClock>) -> Self {
+  pub(crate) fn with_clock(stage: impl TypedFlowStage<In = I, Out = O>, clock: Arc<ManualClock>) -> Self {
     let timers = StageTimerRegistry::new(SharedClock::new(clock.clone()));
     let env = MaterializationEnv::empty().with_timers(timers.clone());
     let attrs = Attributes::none();
@@ -80,36 +80,36 @@ impl<I: Send + 'static, O: Send + 'static> Pipe<I, O> {
     pipe.pull();
     pipe
   }
-  pub(super) fn cancel(&mut self) {
+  pub(crate) fn cancel(&mut self) {
     self.graph.with_stage_context(2, |cx| cx.cancel(InletId::new(0), None)).unwrap();
     self.graph.execute(100);
   }
   /// Whether the stage has cancelled its upstream, whose logic is then gone.
-  pub(super) fn is_stopped(&mut self) -> bool {
+  pub(crate) fn is_stopped(&mut self) -> bool {
     self.graph.with_stage_context(0, |cx| cx.is_closed_out(OutletId::new(0))).is_none_or(|closed| closed)
   }
   fn pull(&mut self) {
     self.graph.with_stage_context(2, |cx| cx.pull(InletId::new(0)).unwrap()).unwrap();
     self.graph.execute(100);
   }
-  pub(super) fn push(&mut self, input: I) {
+  pub(crate) fn push(&mut self, input: I) {
     self.graph.with_stage_context(0, |cx| cx.push(OutletId::new(0), input).unwrap()).unwrap();
     self.graph.execute(100);
   }
-  pub(super) fn advance(&mut self, by: Duration) {
+  pub(crate) fn advance(&mut self, by: Duration) {
     self.clock.advance(by);
     self.timers.fire_due(&mut self.graph, 100);
   }
-  pub(super) fn run(&mut self, input: I) -> Vec<O> {
+  pub(crate) fn run(&mut self, input: I) -> Vec<O> {
     self.push(input);
     assert!(!self.is_stopped(), "the stage failed");
     self.drain()
   }
   /// Whether the retry timer of the decoder runs. Its sampling timer always does.
-  pub(super) fn is_retrying(&self) -> bool {
+  pub(crate) fn is_retrying(&self) -> bool {
     self.timers.slot(1, TimerKey::new(0)).is_some_and(|slot| slot.is_active())
   }
-  pub(super) fn drain(&mut self) -> Vec<O> {
+  pub(crate) fn drain(&mut self) -> Vec<O> {
     if self.is_retrying() {
       return Vec::new();
     }

@@ -4081,6 +4081,19 @@
     ],
     "scope": "Every flag, attempt count and count of banned recipients: which envelopes wait, when a wait ends, and that it ends after 21 retries. The replay drives the wait through the decoder stage."
   },
+  "remote-artery-encode-failure": {
+    "lean": [
+      "tools/lean/product/ArteryCodecStages/Proofs.lean#only_a_system_message_fails_the_stage",
+      "tools/lean/product/ArteryCodecStages/Proofs.lean#only_an_oversized_ordinary_message_is_dropped"
+    ],
+    "mbt": [
+      "remote-artery-encode-failure"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/artery_encode_failure_contract.qnt#invariant"
+    ],
+    "scope": "What the encoder does with a message that its serializer or its frame refuses: a system message fails the stage, an overflow of the serializer or of the frame is published as dropped, and any other failure is logged. The replay uses the serializers of an actor system."
+  },
   "remote-artery-immutable-long-map": {
     "pbt": [
       "crates/remote/kernel/tests/immutable_long_map_spec.rs#have_correct_behavior_for_random_operations"

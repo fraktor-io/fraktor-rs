@@ -20,11 +20,15 @@
 #[path = "artery_codec_stage_test.rs"]
 mod tests;
 
+mod encode_failure;
+mod encode_failure_action;
 mod inbound_lane_partition;
 mod lane_duplication_plan;
 mod recipient_retry;
 mod recipient_retry_action;
 
+pub use encode_failure::on_encode_failure;
+pub use encode_failure_action::EncodeFailureAction;
 pub use inbound_lane_partition::partition_inbound_lane;
 pub use lane_duplication_plan::duplication_count;
 pub use recipient_retry::{

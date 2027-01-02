@@ -11,3 +11,5 @@ import ArteryCodecStages
 #print axioms ArteryCodecStages.every_wait_is_bounded
 #print axioms ArteryCodecStages.an_absent_recipient_is_retried_twenty_one_times
 #print axioms ArteryCodecStages.banned_recipients_stay_bounded
+#print axioms ArteryCodecStages.only_a_system_message_fails_the_stage
+#print axioms ArteryCodecStages.only_an_oversized_ordinary_message_is_dropped

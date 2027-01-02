@@ -21,6 +21,25 @@ set_option maxRecDepth 2048
 
 namespace fraktor_remote_domain
 
+/-- [fraktor_remote_domain::artery_codec_stage::encode_failure::on_encode_failure]:
+    Source: 'crates/remote/domain/src/artery_codec_stage/encode_failure.rs', lines 26:0-34:1
+    Visibility: public -/
+def artery_codec_stage.encode_failure.on_encode_failure
+  (is_system_message : Bool) (is_overflow : Bool) :
+  Result artery_codec_stage.encode_failure_action.EncodeFailureAction
+  := do
+  if is_system_message
+  then
+    ok artery_codec_stage.encode_failure_action.EncodeFailureAction.FailStage
+  else
+    if is_overflow
+    then
+      ok
+        artery_codec_stage.encode_failure_action.EncodeFailureAction.DropOversized
+    else
+      ok
+        artery_codec_stage.encode_failure_action.EncodeFailureAction.LogAndContinue
+
 /-- [fraktor_remote_domain::artery_codec_stage::inbound_lane_partition::partition_inbound_lane]:
     Source: 'crates/remote/domain/src/artery_codec_stage/inbound_lane_partition.rs', lines 22:0-30:1
     Visibility: public -/

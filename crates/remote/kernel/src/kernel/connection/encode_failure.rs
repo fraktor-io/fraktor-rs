@@ -45,6 +45,20 @@ impl<E> EncodeFailure<E> {
   }
 }
 
+impl<E: 'static> EncodeFailure<E> {
+  /// Whether the message did not fit, in any step (Codecs.scala:185). `is_overflow` judges what the serializer
+  /// returned or threw. An error that it cannot judge, because it panics, is none.
+  pub(crate) fn is_overflow(&self, is_overflow: impl FnOnce(&E) -> bool) -> bool {
+    match self {
+      | Self::Serializer(failure) => failure
+        .error()
+        .is_some_and(|error| SerializerFailure::<E>::catching(|| Ok(is_overflow(error))).unwrap_or(false)),
+      | Self::Header(_) => false,
+      | Self::Oversized => true,
+    }
+  }
+}
+
 impl<E: Error + Send + Sync + 'static> EncodeFailure<E> {
   /// The cause as Pekko catches it, with its type.
   pub(crate) fn into_error(self) -> ActorError {

@@ -20,6 +20,15 @@ set_option maxRecDepth 2048
 
 namespace fraktor_remote_domain
 
+/-- [fraktor_remote_domain::artery_codec_stage::encode_failure_action::EncodeFailureAction]
+    Source: 'crates/remote/domain/src/artery_codec_stage/encode_failure_action.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive artery_codec_stage.encode_failure_action.EncodeFailureAction where
+| FailStage : artery_codec_stage.encode_failure_action.EncodeFailureAction
+| DropOversized : artery_codec_stage.encode_failure_action.EncodeFailureAction
+| LogAndContinue : artery_codec_stage.encode_failure_action.EncodeFailureAction
+
 /-- [fraktor_remote_domain::artery_codec_stage::recipient_retry_action::RecipientRetryAction]
     Source: 'crates/remote/domain/src/artery_codec_stage/recipient_retry_action.rs', lines 21:0-31:1
     Visibility: public -/
