@@ -32,18 +32,23 @@ const SOURCE: Source = SOURCES[0];
 const VERSIONS: [&str; 3] = ["0.4.0", "0.5.0", "0.6.0"];
 const MANIFESTS: [&str; 2] = ["Cargo.toml", "benchmarks/codspeed/Cargo.toml"];
 const LOCKFILES: [&str; 3] = ["Cargo.lock", "benchmarks/codspeed/Cargo.lock", "fuzz/Cargo.lock"];
+/// The number of crates that a lockfile holds.
+const LOCKED: usize = 3;
 const REVIEW: &str = "review.txt";
 
 /// Lists the pull requests of `$REQUESTS`, one empty file in a directory for each, and one of a
-/// fork that always has a branch of the same name. It opens only a Draft, and only with the token.
+/// fork that always has a branch of the same name. It opens only a Draft that is held for a review,
+/// and only with the token.
 const GH: &str = r#"#!/bin/sh
 set -eu
 action="$1 $2"
 draft=no
+label=
 while [ $# -gt 0 ]; do
   case "$1" in
     --head) branch=$2 ;;
     --draft) draft=yes ;;
+    --label) label=$2 ;;
   esac
   shift
 done
@@ -57,7 +62,7 @@ case "$action" in
     printf ']\n'
     ;;
   'pr create')
-    [ "$draft" = yes ] && [ "$GH_TOKEN" = not-a-real-token ]
+    [ "$draft $label $GH_TOKEN" = 'yes merge-hold not-a-real-token' ] || exit 65
     mktemp "$REQUESTS/$branch/XXXXXX" > /dev/null
     echo https://github.com/fraktor-io/fraktor-rs/pull/1
     ;;
@@ -76,7 +81,7 @@ while [ "$1" = -p ]; do
   names="$names $2 "
   shift 2
 done
-[ "$1" = --precise ] && [ -z "${GH_TOKEN-}" ]
+[ "$1 ${GH_TOKEN-}" = '--precise ' ] || exit 65
 awk -v names="$names" -v version="$2" '
   $1 == "name" { gsub(/"/, "", $3); found = index(names, " " $3 " "); print "name = \"" $3 "\""; next }
   $1 == "version" && found { print "version = \"" version "\""; next }
@@ -85,11 +90,12 @@ awk -v names="$names" -v version="$2" '
 mv "$lockfile.new" "$lockfile"
 "#;
 
-/// Git that shows the old versions of every branch.
-const GIT_WITH_OLD_VERSIONS: &str = r#"#!/bin/sh
+/// Git that shows every branch as the commit of the command itself.
+const GIT_WITHOUT_AUTHORS: &str = r#"#!/bin/sh
 PATH="${PATH#*:}"
+bot='github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>'
 case " $* " in
-  *' show '*) git "$@" | sed 's/0\.[56]\.0/0.4.0/' ;;
+  *' log '*) printf '%s\n' "$bot" "$bot" 'chore(deps): sync fraktor-config crates to 0.5.0' 1a '' Cargo.toml ;;
   *) exec git "$@" ;;
 esac
 "#;
@@ -99,16 +105,17 @@ esac
 enum Hidden {
   OpenPullRequests,
   VersionsOfMain,
-  VersionsOfTheBranch,
+  AuthorsOfTheBranch,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(tag = "tag")]
 enum Branch {
   Absent,
-  Synced,
-  Amended,
   Behind,
+  Synced,
+  BehindAmended,
+  Amended,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -116,16 +123,51 @@ enum Branch {
 enum Outcome {
   Waiting,
   Taken,
-  Refused,
+  UnknownSource,
+  BadVersion,
+  NoCrate,
+  ForeignCrate,
+  WouldDropWork,
+}
+
+impl Outcome {
+  /// The reason that the command gives when it fails.
+  fn of_error(error: &str) -> Self {
+    let reasons = [
+      ("is no first-party repository", Self::UnknownSource),
+      ("is no SemVer version", Self::BadVersion),
+      ("the request names no crate", Self::NoCrate),
+      ("does not own the crate \"fraktor-actor\"", Self::ForeignCrate),
+      ("has commits of somebody else", Self::WouldDropWork),
+    ];
+    let named = reasons.iter().find(|(reason, _)| error.contains(reason));
+    named.unwrap_or_else(|| panic!("the command fails for another reason: {error}")).1
+  }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(tag = "tag")]
-enum Reason {
-  UnknownRepository,
-  UnknownCrate,
-  NoCrate,
-  BadVersion,
+enum Crates {
+  SomeCrates,
+  EveryCrate,
+}
+
+impl Crates {
+  fn names(self) -> &'static [&'static str] {
+    match self {
+      | Self::SomeCrates => &SOURCE.crates[..1],
+      | Self::EveryCrate => SOURCE.crates,
+    }
+  }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Request {
+  known_source:    bool,
+  valid_version:   bool,
+  names_a_crate:   bool,
+  names_a_foreign: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -174,18 +216,24 @@ fn write_program(path: &Path, text: &str) {
   fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-fn write_versions(checkout: &Path, version: usize) {
-  let version = VERSIONS[version];
-  let manifest: String = SOURCE.crates.iter().map(|name| format!("{name} = \"{version}\"\n")).collect();
+/// The crates of a request for some crates get the version `some`, and the others `rest`.
+fn write_versions(checkout: &Path, some: usize, rest: usize) {
+  let named = Crates::SomeCrates.names();
+  let version = |name: &str| VERSIONS[if named.contains(&name) { some } else { rest }];
+  let manifest: String = SOURCE.crates.iter().map(|name| format!("{name} = \"{}\"\n", version(name))).collect();
   for path in MANIFESTS {
     let table = if path == "Cargo.toml" { "[workspace.dependencies]" } else { "[dependencies]" };
     fs::write(checkout.join(path), format!("{table}\n{manifest}serde = \"1\"\n")).unwrap();
   }
-  let package = |name: &&str| format!("[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n\n");
-  let lockfile: String = SOURCE.crates[..3].iter().map(package).collect();
+  let package = |name: &&str| format!("[[package]]\n{}\n", locked(name, version(name)));
+  let lockfile: String = SOURCE.crates[..LOCKED].iter().map(package).collect();
   for path in LOCKFILES {
     fs::write(checkout.join(path), format!("{lockfile}[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\n")).unwrap();
   }
+}
+
+fn locked(name: &str, version: &str) -> String {
+  format!("name = \"{name}\"\nversion = \"{version}\"\n")
 }
 
 type Log = Rc<RefCell<Vec<(String, View)>>>;
@@ -207,8 +255,8 @@ impl Replay {
     }
     write_program(&root.path().join("bin/gh"), GH);
     write_program(&root.path().join("bin/cargo"), CARGO);
-    if hidden == Some(Hidden::VersionsOfTheBranch) {
-      write_program(&root.path().join("bin/git"), GIT_WITH_OLD_VERSIONS);
+    if hidden == Some(Hidden::AuthorsOfTheBranch) {
+      write_program(&root.path().join("bin/git"), GIT_WITHOUT_AUTHORS);
     }
     git(root.path(), &["init", "--quiet", "--bare", "--initial-branch=main", "github"]);
     let replay = Self { root, hidden, outcome: Outcome::Waiting, commits: 0, log: Rc::clone(log) };
@@ -217,7 +265,7 @@ impl Replay {
     for directory in ["benchmarks/codspeed", "fuzz"] {
       fs::create_dir_all(checkout.join(directory)).unwrap();
     }
-    write_versions(&checkout, 0);
+    write_versions(&checkout, 0, 0);
     git(&checkout, &["add", "--all"]);
     git(&checkout, &["commit", "--quiet", "--message", "start"]);
     git(&checkout, &["push", "--quiet", "origin", "HEAD:refs/heads/main"]);
@@ -254,12 +302,11 @@ impl Replay {
     fs::remove_dir_all(self.requests(version)).unwrap();
   }
 
-  /// Runs both steps of the workflow, the second one only after a change, and says whether they
-  /// passed.
-  fn deliver(&self, repository: &str, version: &str, crates: &[&str]) -> bool {
+  /// Runs both steps of the workflow, the second one only after a change, and says how they ended.
+  fn deliver(&self, repository: &str, version: &str, crates: &[&str]) -> Outcome {
     let checkout = self.checkout("main");
     if self.hidden == Some(Hidden::VersionsOfMain) {
-      write_versions(checkout.path(), 0);
+      write_versions(checkout.path(), 0, 0);
       git(checkout.path(), &["commit", "--quiet", "--all", "--allow-empty", "--message", "old"]);
     }
     let outputs = checkout.path().join("../outputs");
@@ -290,51 +337,59 @@ impl Replay {
       let proposed = call("propose", Some("not-a-real-token"));
       assert!(!proposed.status.success(), "propose takes what prepare refuses: {proposed:?}");
       assert_eq!(proposed.stderr, prepared.stderr, "both steps name the same reason");
-      return false;
+      return Outcome::of_error(&String::from_utf8_lossy(&prepared.stderr));
     }
     if fs::read_to_string(&outputs).unwrap() == "changed=true\n" {
       let proposed = call("propose", Some("not-a-real-token"));
-      assert!(proposed.status.success(), "{}", String::from_utf8_lossy(&proposed.stderr));
+      if !proposed.status.success() {
+        return Outcome::of_error(&String::from_utf8_lossy(&proposed.stderr));
+      }
     }
-    true
+    Outcome::Taken
   }
 
-  fn reject(&self, reason: Reason) -> bool {
-    match reason {
-      | Reason::UnknownRepository => self.deliver("somebody/config-rs", VERSIONS[1], SOURCE.crates),
-      | Reason::UnknownCrate => self.deliver(SOURCE.repository, VERSIONS[1], &[SOURCE.crates[0], "fraktor-actor"]),
-      | Reason::NoCrate => self.deliver(SOURCE.repository, VERSIONS[1], &[]),
-      | Reason::BadVersion => self.deliver(SOURCE.repository, "0.5.0; gh auth token", SOURCE.crates),
-    }
+  fn reject(&self, request: Request) -> Outcome {
+    let repository = if request.known_source { SOURCE.repository } else { "somebody/config-rs" };
+    let version = if request.valid_version { VERSIONS[1] } else { "0.5.0; gh auth token" };
+    let crates = match (request.names_a_crate, request.names_a_foreign) {
+      | (false, _) => &[][..],
+      | (true, true) => &[SOURCE.crates[0], "fraktor-actor"],
+      | (true, false) => SOURCE.crates,
+    };
+    self.deliver(repository, version, crates)
   }
 
-  /// The newest version that every file of `reference` has, or 0.
-  fn version_at(&self, reference: &str) -> usize {
-    let github = self.root.path().join("github");
-    let files: Vec<_> =
-      MANIFESTS.iter().chain(&LOCKFILES).map(|path| git(&github, &["show", &format!("{reference}:{path}")])).collect();
-    let has_another =
-      |text: &String, version: &str| VERSIONS.iter().any(|other| *other != version && text.contains(other));
-    VERSIONS.iter().position(|version| !files.iter().any(|text| has_another(text, version))).unwrap_or(0)
+  /// Whether every file of `reference` has the crates at `version`.
+  fn carries(&self, reference: &str, crates: Crates, version: usize) -> bool {
+    let (github, version) = (self.root.path().join("github"), VERSIONS[version]);
+    let read = |path: &str| git(&github, &["show", &format!("{reference}:{path}")]);
+    let names = crates.names();
+    let held = &names[..names.len().min(LOCKED)];
+    let manifest = |text: String| names.iter().all(|name| text.contains(&format!("\n{name} = \"{version}\"\n")));
+    let lockfile = |text: String| held.iter().all(|name| text.contains(&locked(name, version)));
+    MANIFESTS.iter().all(|path| manifest(read(path))) && LOCKFILES.iter().all(|path| lockfile(read(path)))
   }
 
   fn proposal(&self, version: usize) -> Proposal {
     let (github, name) = (self.root.path().join("github"), branch_of(version));
-    let has = |path: &str| !git(&github, &["ls-tree", "--name-only", &name, "--", path]).is_empty();
     let branch = if git(&github, &["branch", "--list", &name]).is_empty() {
       Branch::Absent
-    } else if self.version_at(&name) != version {
-      Branch::Behind
-    } else if has(REVIEW) {
-      Branch::Amended
     } else {
-      Branch::Synced
+      let reviewed = !git(&github, &["ls-tree", "--name-only", &name, "--", REVIEW]).is_empty();
+      assert!(self.carries(&name, Crates::SomeCrates, version), "{name} has no crate at its version");
+      match (self.carries(&name, Crates::EveryCrate, version), reviewed) {
+        | (false, false) => Branch::Behind,
+        | (true, false) => Branch::Synced,
+        | (false, true) => Branch::BehindAmended,
+        | (true, true) => Branch::Amended,
+      }
     };
     Proposal { branch, requests: fs::read_dir(self.requests(version)).map_or(0, Iterator::count) }
   }
 
   fn view(&self) -> View {
-    let after = World { main: self.version_at("main"), first: self.proposal(1), second: self.proposal(2) };
+    let main = (0..VERSIONS.len()).find(|version| self.carries("main", Crates::EveryCrate, *version)).unwrap();
+    let after = World { main, first: self.proposal(1), second: self.proposal(2) };
     View { seen: Seen { after, outcome: self.outcome } }
   }
 
@@ -343,7 +398,7 @@ impl Replay {
     let name = branch_of(version);
     match action {
       | "Merge" => {
-        self.commit("main", |checkout| write_versions(checkout, version));
+        self.commit("main", |checkout| write_versions(checkout, version, version));
         self.close(version);
       },
       | "Close" => self.close(version),
@@ -354,9 +409,9 @@ impl Replay {
         }
       },
       | "Amend" => self.commit(&name, |checkout| fs::write(checkout.join(REVIEW), "fix").unwrap()),
-      | "Overwrite" => self.commit(&name, |checkout| {
-        write_versions(checkout, 0);
-        drop(fs::remove_file(checkout.join(REVIEW)));
+      | "TakeBack" => self.commit(&name, |checkout| {
+        write_versions(checkout, version, 0);
+        fs::write(checkout.join(REVIEW), "other versions").unwrap();
       }),
       | other => panic!("unknown action `{other}`"),
     }
@@ -386,14 +441,10 @@ impl Driver for Replay {
     match step.action_taken.as_str() {
       | "Init" => *self = Self::new(self.hidden, &self.log),
       | "Release" => {
-        let version = VERSIONS[argument::<usize>(step, "version")];
-        assert!(self.deliver(SOURCE.repository, version, SOURCE.crates), "the event for {version} is refused");
-        self.outcome = Outcome::Taken;
+        let (version, crates): (usize, Crates) = (argument(step, "version"), argument(step, "crates"));
+        self.outcome = self.deliver(SOURCE.repository, VERSIONS[version], crates.names());
       },
-      | "Reject" => {
-        let reason: Reason = argument(step, "reason");
-        self.outcome = if self.reject(reason) { Outcome::Taken } else { Outcome::Refused };
-      },
+      | "Reject" => self.outcome = self.reject(argument(step, "request")),
       | "MoveMain" => self.commit("main", |_| ()),
       | other => self.act(other, argument(step, "version")),
     }
@@ -410,7 +461,7 @@ fn play(name: &str, hidden: Option<Hidden>) -> (Result<()>, Vec<(String, View)>)
   let log = Log::default();
   let driver = Replay::new(hidden, &log);
   let test_name = format!("{MAIN} {name} without {hidden:?}");
-  let (spec, main, seed) = (SPEC.to_owned(), Some(MAIN.to_owned()), "0x29".to_owned());
+  let (spec, main, seed) = (SPEC.to_owned(), Some(MAIN.to_owned()), "0x3b".to_owned());
   let result = if name == "init" {
     let (init, step) = (Some("init".into()), Some("step".into()));
     let (max_samples, max_steps) = (Some(WALKS), Some(WALK_STEPS));
@@ -446,10 +497,11 @@ const SYNCED: Proposal = Proposal { branch: Branch::Synced, requests: 1 };
 #[test]
 fn replays_every_run_and_random_walks() {
   // The run and the number of its states.
-  const RUNS: [(&str, usize); 7] = [
+  const RUNS: [(&str, usize); 8] = [
     ("repeatedEventTest", 7),
     ("lateEventTest", 4),
     ("reviewedBranchTest", 7),
+    ("reviewedBehindTest", 12),
     ("repairTest", 9),
     ("twoReleasesTest", 6),
     ("refusedRequestTest", 7),
@@ -462,7 +514,7 @@ fn replays_every_run_and_random_walks() {
         result.unwrap_or_else(|error| panic!("{name} at {:?}: {error:#}", log.last()));
         assert_eq!(log.len(), states, "{name}: states");
         if name == "init" {
-          for action in ["Release", "Reject", "Merge", "Close", "Delete", "Amend", "Overwrite", "MoveMain"] {
+          for action in ["Release", "Reject", "Merge", "Close", "Delete", "Amend", "TakeBack", "MoveMain"] {
             assert!(log.iter().any(|(taken, _)| taken == action), "the walks never take {action}");
           }
         }
@@ -489,9 +541,8 @@ fn propose_an_older_version_diverges() {
 
 #[test]
 fn push_over_the_commit_of_a_reviewer_diverges() {
-  let amended = Proposal { branch: Branch::Amended, requests: 1 };
-  let wanted = World { main: 0, first: amended, second: NOTHING };
+  let wanted = World { main: 0, first: Proposal { branch: Branch::BehindAmended, requests: 1 }, second: NOTHING };
   let found = World { first: SYNCED, ..wanted };
   let release = "Release".to_owned();
-  assert_eq!(divergence("reviewedBranchTest", Hidden::VersionsOfTheBranch), (4, release, wanted, found));
+  assert_eq!(divergence("reviewedBehindTest", Hidden::AuthorsOfTheBranch), (3, release, wanted, found));
 }

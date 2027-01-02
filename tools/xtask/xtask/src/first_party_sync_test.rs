@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use retry_backoff_domain::BackoffSchedule;
 
-use super::{locked_behind, raise_manifest, retry, Request, INDEX_LAG};
+use super::{is_own_commit, locked_behind, raise_manifest, retry, Request, INDEX_LAG};
 
 const REPOSITORY: &str = "fraktor-io/config-rs";
 const ALL: &str = r#"["fraktor-config-domain","fraktor-config-port","fraktor-config-kernel","fraktor-config-adaptor-std","fraktor-config"]"#;
@@ -23,10 +23,30 @@ fn takes_the_payload_of_the_sender() {
   assert_eq!(taken.branch(), "chore/sync-config-rs-0.5.0");
   assert_eq!(taken.title(), "chore(deps): sync fraktor-config crates to 0.5.0");
   let body = taken.body();
-  for part in [REPOSITORY, "`0.5.0`", "- `fraktor-config`\n", "- `fraktor-config-adaptor-std`\n"] {
+  for part in
+    [REPOSITORY, "`0.5.0`", "- `fraktor-config`\n", "- `fraktor-config-adaptor-std`\n", "The label `merge-hold`"]
+  {
     assert!(body.contains(part), "{part} is not in {body}");
   }
   assert_eq!(request("1.0.0-rc.1", r#"["fraktor-config"]"#).branch(), "chore/sync-config-rs-1.0.0-rc.1");
+}
+
+#[test]
+fn takes_only_the_commit_of_the_command_for_its_own() {
+  let bot = "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>";
+  let (reviewer, title) = ("reviewer <reviewer@example.invalid>", "chore(deps): sync fraktor-config crates to 0.5.0");
+  let is_own = |log: &str| is_own_commit(log, &request("0.5.0", ALL));
+  assert!(is_own(&format!("{bot}\n{bot}\n{title}\n1a\n\nCargo.lock\nCargo.toml\nfuzz/Cargo.lock\n")));
+  for (case, log) in [
+    ("another author", format!("{reviewer}\n{bot}\n{title}\n1a\n\nCargo.toml\n")),
+    ("amended or rebased", format!("{bot}\n{reviewer}\n{title}\n1a\n\nCargo.toml\n")),
+    ("another title", format!("{bot}\n{bot}\nfix: call the new name\n1a\n\nCargo.toml\n")),
+    ("a merge", format!("{bot}\n{bot}\n{title}\n1a 2b\n")),
+    ("another file", format!("{bot}\n{bot}\n{title}\n1a\n\nCargo.toml\nsrc/lib.rs\n")),
+    ("nothing", String::new()),
+  ] {
+    assert!(!is_own(&log), "{case}");
+  }
 }
 
 #[test]
@@ -50,7 +70,7 @@ fn refuses_crates_that_the_repository_does_not_own() {
   for other in ["fraktor-actor", "fraktor-config-kernel ", "fraktor-config-x", "", "--config"] {
     let crates = format!(r#"["fraktor-config","{other}"]"#);
     let refused = refusal(REPOSITORY, "0.5.0", &crates);
-    assert_eq!(refused, format!("{REPOSITORY:?} does not own the crate {:?}", Some(other)));
+    assert_eq!(refused, format!("{REPOSITORY:?} does not own the crate {other:?}"));
   }
   assert_eq!(refusal(REPOSITORY, "0.5.0", "[]"), "the request names no crate");
   for other in ["", "null", "{}", r#""fraktor-config""#, "[1]", "fraktor-config"] {

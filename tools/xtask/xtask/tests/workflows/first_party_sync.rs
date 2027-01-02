@@ -107,6 +107,17 @@ const CASES: &[Case] = &[
   ),
   ("another command", |d| steps(d)[PROPOSE]["run"] = json!("gh pr create"), REQUEST),
   ("a missing App that stays silent", |d| replace(&mut steps(d)[CONFIG]["run"], "::warning::", ""), STEPS),
+  (
+    "a command behind the warning",
+    |d| {
+      let run = &mut steps(d)[CONFIG]["run"];
+      let warning = run.as_str().unwrap().lines().find(|line| line.contains("::warning::")).unwrap().to_owned();
+      replace(run, &warning, "echo \"::warning::Missing App\"; fi; printf unexpected-command; if true; then :");
+    },
+    STEPS,
+  ),
+  ("an action with a script", |d| steps(d)[CHECKOUT]["run"] = json!("gh pr create"), STEPS),
+  ("a script with an input of an action", |d| steps(d)[BUILD]["with"] = json!({ "ref": "main" }), STEPS),
   ("another shell", |d| steps(d)[PROPOSE]["shell"] = json!("python"), REQUEST),
 ];
 

@@ -180,6 +180,7 @@ import WorkflowsPolicy
 #print axioms workflows_domain.FirstPartySync.repeated_event_does_nothing
 #print axioms workflows_domain.FirstPartySync.nothing_without_need
 #print axioms workflows_domain.FirstPartySync.reviewed_branch_stays
+#print axioms workflows_domain.FirstPartySync.stops_only_for_work
 #print axioms workflows_domain.FirstPartySync.no_second_pull_request
 #print axioms workflows_domain.FirstPartySync.workflow_spec
 #print axioms workflows_domain.FirstPartySync.workflow_accepted_iff

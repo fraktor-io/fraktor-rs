@@ -22,7 +22,13 @@ EXPECTED_SCHEMA = "https://docs.renovatebot.com/renovate-schema.json"
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 RELEASE_AGE_RE = re.compile(r"^[1-9]\d*\s+days?$")
 FIRST_PARTY_GROUP = "fraktor-config first-party crates"
-FIRST_PARTY_CRATES = ("fraktor-config", "fraktor-config-domain", "fraktor-config-kernel", "fraktor-config-port")
+FIRST_PARTY_CRATES = (
+    "fraktor-config",
+    "fraktor-config-adaptor-std",
+    "fraktor-config-domain",
+    "fraktor-config-kernel",
+    "fraktor-config-port",
+)
 
 
 def _check_top_level(config: dict[str, Any]) -> list[str]:
@@ -439,6 +445,14 @@ class RenovateConfigNegativeControlTest(unittest.TestCase):
         for name, (edit, expected) in cases.items():
             with self.subTest(name):
                 self.assertEqual(sorted(self._errors_after(edit)), sorted(expected))
+
+    def test_rejects_a_first_party_fallback_that_leaves_one_crate_out(self) -> None:
+        for left_out in FIRST_PARTY_CRATES:
+            with self.subTest(left_out):
+                names = [crate for crate in FIRST_PARTY_CRATES if crate != left_out]
+                errors = self._errors_after(lambda rules: rules[-1].update(matchPackageNames=names))
+                self.assertEqual(len(errors), 3, errors)
+                self.assertTrue(all(error.startswith(f"{left_out} must have a fallback rule") for error in errors))
 
     def test_rejects_a_first_party_fallback_that_takes_internal_crates_along(self) -> None:
         errors = self._errors_after(lambda rules: rules[-1].update(matchPackageNames=["/^fraktor-/"]))

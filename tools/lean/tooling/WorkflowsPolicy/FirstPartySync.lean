@@ -2,10 +2,25 @@
 import WorkflowsPolicy.Funs
 import WorkflowsPolicy.ItfCachePublish
 
-/-! Releases of first-party crates (`sync-first-party-crates.yml`). The statements come from what the
-receiver owes to others: it takes a request only for the crates of the repository that sends it, a repeated
-event changes nothing, the commits of a reviewer stay, and no step can use a credential that it does not need.
-They range over every combination of facts and over steps of any number, with no hypothesis about the
+/-! Releases of first-party crates (`sync-first-party-crates.yml`).
+
+The theorems about the request and about the next step translate
+`tools/xtask/specs/boundary/first_party_sync_boundary.qnt`, whose invariant is `contractHolds`:
+
+- `request_spec` and `request_accepted_iff`: `namesTheFirstFault` and `isAccepted`, of the action `reject`.
+- `one_run_is_enough`: `reachesTheGoal`, of the action `release`.
+- `repeated_event_does_nothing`: `failsWithoutChange` and `repeatedEventTest`, two `release` in a row.
+- `nothing_without_need`: `neverLowers`, of `release` for a version that `main` has.
+- `reviewed_branch_stays`: `keepsReviewedWork`, of `release` after `amend` or `takeBack`.
+- `stops_only_for_work`: `stopsOnlyForWork`, of `release` after `amend` or `takeBack`.
+- `no_second_pull_request`: `isSingle`.
+
+The theorems about the workflow have no source in that model, on purpose. They are about the text of one file,
+which has no states and no steps in time. Their statements come from what the file owes to others: no step can
+use a credential that it does not need, and no value of a request becomes shell code. How `xtask` reads the
+YAML is tested with weakened workflows in `tools/xtask/xtask/tests/workflows/first_party_sync.rs`.
+
+All theorems range over every combination of facts and over steps of any number, with no hypothesis about the
 workflow. -/
 
 open Aeneas Aeneas.Std Result
@@ -55,9 +70,10 @@ theorem request_accepted_iff (request : RequestFacts) :
 
 /-! ### What is left to do -/
 
-/-- GitHub after a step: whether the branch has the requested versions, and whether a pull request is open. -/
+/-- GitHub after a step: what the branch has, and whether a pull request is open. -/
 def after : NextStep → SyncBranch × Bool → SyncBranch × Bool
   | .Nothing, before => before
+  | .Refuse, before => before
   | .OpenPullRequest, before => (before.1, true)
   | .PushBranch, before => (.Synced, before.2)
   | .PushAndOpen, _ => (.Synced, true)
@@ -68,26 +84,39 @@ def Pushes (todo : NextStep) : Prop := todo = .PushBranch ∨ todo = .PushAndOpe
 /-- The step opens a pull request. -/
 def Opens (todo : NextStep) : Prop := todo = .OpenPullRequest ∨ todo = .PushAndOpen
 
-/-- Whatever GitHub has, one run leaves an open pull request whose branch has the versions that `main`
-lacks. -/
+/-- Whatever GitHub has, one run leaves an open pull request whose branch has the versions that `main` lacks.
+Only a branch that lacks a version and has the commits of a reviewer stays as it is. -/
 theorem one_run_is_enough (branch : SyncBranch) (isOpen : Bool) :
-    ∃ todo, next_step true branch isOpen = ok todo ∧ after todo (branch, isOpen) = (.Synced, true) := by
+    ∃ todo, next_step true branch isOpen = ok todo ∧
+      after todo (branch, isOpen) = match branch with
+        | .BehindWithWork => (branch, isOpen)
+        | _ => (.Synced, true) := by
   cases branch <;> cases isOpen <;> exact ⟨_, rfl, rfl⟩
 
-/-- A repeated event does nothing, whatever the first one found. -/
+/-- A repeated event changes nothing, whatever the first one found, and it fails only when the first one did. -/
 theorem repeated_event_does_nothing (needed : Bool) (branch : SyncBranch) (isOpen : Bool) (todo : NextStep)
     (first : next_step needed branch isOpen = ok todo) :
-    next_step needed (after todo (branch, isOpen)).1 (after todo (branch, isOpen)).2 = ok .Nothing := by
+    next_step needed (after todo (branch, isOpen)).1 (after todo (branch, isOpen)).2 = ok (match todo with
+      | .Refuse => .Refuse
+      | _ => .Nothing) := by
   cases needed <;> cases branch <;> cases isOpen <;> simp [next_step] at first <;> subst first <;> rfl
 
 /-- Nothing happens when `main` has the versions already. -/
 theorem nothing_without_need (branch : SyncBranch) (isOpen : Bool) :
     next_step false branch isOpen = ok .Nothing := rfl
 
-/-- A branch that has the versions is never pushed, so the commits of a reviewer stay. -/
-theorem reviewed_branch_stays (needed isOpen : Bool) (todo : NextStep)
-    (decided : next_step needed .Synced isOpen = ok todo) : ¬ Pushes todo := by
-  cases needed <;> cases isOpen <;> simp [next_step] at decided <;> subst decided <;> simp [Pushes]
+/-- A branch that has the versions or the commits of a reviewer is never pushed, so these commits stay. -/
+theorem reviewed_branch_stays (needed : Bool) (branch : SyncBranch) (isOpen : Bool) (todo : NextStep)
+    (kept : branch = .Synced ∨ branch = .BehindWithWork)
+    (decided : next_step needed branch isOpen = ok todo) : ¬ Pushes todo := by
+  rcases kept with rfl | rfl <;> cases needed <;> cases isOpen <;> simp [next_step] at decided <;>
+    subst decided <;> simp [Pushes]
+
+/-- A run fails exactly when `main` and the branch lack a version and the branch has the commits of a
+reviewer. -/
+theorem stops_only_for_work (needed : Bool) (branch : SyncBranch) (isOpen : Bool) :
+    next_step needed branch isOpen = ok .Refuse ↔ needed = true ∧ branch = .BehindWithWork := by
+  cases needed <;> cases branch <;> cases isOpen <;> simp [next_step]
 
 /-- No second pull request is opened beside an open one. -/
 theorem no_second_pull_request (needed : Bool) (branch : SyncBranch) (todo : NextStep)

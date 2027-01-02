@@ -22,6 +22,7 @@ use std::{
 use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use semver::Version;
 use serde_json::Value;
+use tempfile::TempPath;
 use toml_edit::{Document, Item};
 use workflows_domain::first_party_sync::{
   next_step, request_fault, NextStep, RequestFacts, RequestFault, Source, SyncBranch, SOURCES,
@@ -39,7 +40,14 @@ const LOCKFILES: [&str; 3] = ["Cargo.lock", "benchmarks/codspeed/Cargo.lock", "f
 const DEPENDENCIES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
 /// The index of crates.io can lag a few seconds behind an upload.
 const INDEX_LAG: BackoffPolicy = BackoffPolicy::new(5_000, 40_000, 2, 5, None);
+/// Keeps a Draft away from `draft-ready`. CI of a Ready pull request runs the build scripts of the
+/// new crates on our own runners, so somebody has to look at the release first.
+const HOLD: &str = "merge-hold";
+/// The author and committer of the commit that `propose` makes.
+const AUTHOR: &str = "github-actions[bot]";
+const EMAIL: &str = "41898282+github-actions[bot]@users.noreply.github.com";
 /// Answers Git with the token in the environment, so that it is in no argument and in no URL.
+#[cfg(unix)]
 const ASKPASS: &str = "#!/bin/sh
 case \"$1\" in
   Username*) printf '%s\\n' x-access-token ;;
@@ -67,7 +75,7 @@ impl Request {
     let source = SOURCES.iter().find(|source| source.repository == repository);
     let parsed = Version::parse(version).ok().filter(|version| version.build.is_empty());
     let owned = source.map_or(&[][..], |source| source.crates);
-    let foreign = names.iter().find(|name| !owned.contains(&name.as_str()));
+    let foreign = names.iter().map(String::as_str).find(|name| !owned.contains(name));
     let fault = request_fault(RequestFacts {
       known_source:    source.is_some(),
       valid_version:   parsed.is_some(),
@@ -81,7 +89,9 @@ impl Request {
       },
       | (Some(RequestFault::Version), ..) => Err(format!("{version:?} is no SemVer version without build metadata")),
       | (Some(RequestFault::NoCrate), ..) => Err("the request names no crate".into()),
-      | (Some(RequestFault::ForeignCrate), ..) => Err(format!("{repository:?} does not own the crate {foreign:?}")),
+      | (Some(RequestFault::ForeignCrate), ..) => {
+        Err(format!("{repository:?} does not own the crate {:?}", foreign.unwrap_or_default()))
+      },
       | _ => Err(format!("{repository:?} is no first-party repository")),
     }
   }
@@ -103,9 +113,12 @@ impl Request {
     format!(
       "## Why\n\n`{repository}` released version `{version}` on crates.io, and this workspace uses an older one.\n\n## \
        What changed\n\nThe manifests and the lockfiles take version `{version}` of these crates, where they use \
-       them:\n\n{list}\n## Review\n\n`sync-first-party-crates.yml` opened this pull request and changed only versions. \
-       An incompatible release can need changes in code: push them to this branch. A repeated release event does not \
-       overwrite them.\n\nRelease: https://github.com/{repository}/releases/tag/v{version}\n"
+       them:\n\n{list}\n## Review\n\nThe label `{HOLD}` holds this Draft until somebody has looked at the release. \
+       Without it the automation can mark the pull request as ready, and CI then runs the build scripts of the new \
+       crates. Remove the label after the review.\n\n\
+       `sync-first-party-crates.yml` opened this pull request and changed only versions. An incompatible release can \
+       need changes in code: push them to this branch. A later release event never overwrites them.\n\n\
+       Release: https://github.com/{repository}/releases/tag/v{version}\n"
     )
   }
 }
@@ -237,15 +250,12 @@ fn prepare(request: &Request) -> Result<(), String> {
 
 /// Git in the checkout, with the token for the requests to GitHub.
 struct Git {
-  askpass: tempfile::TempPath,
+  askpass: TempPath,
 }
 
 impl Git {
   fn new() -> Result<Self, String> {
-    let error = |err| format!("write the helper for the credentials of Git: {err}");
-    let askpass = tempfile::Builder::new().permissions(executable()).tempfile().map_err(error)?;
-    fs::write(askpass.path(), ASKPASS).map_err(error)?;
-    Ok(Self { askpass: askpass.into_temp_path() })
+    Ok(Self { askpass: askpass()? })
   }
 
   fn run(&self, args: &[&str]) -> Result<String, String> {
@@ -260,21 +270,50 @@ impl Git {
   }
 }
 
-fn executable() -> fs::Permissions {
-  std::os::unix::fs::PermissionsExt::from_mode(0o700)
+#[cfg(unix)]
+fn askpass() -> Result<TempPath, String> {
+  let error = |err| format!("write the helper for the credentials of Git: {err}");
+  let executable = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+  let askpass = tempfile::Builder::new().permissions(executable).tempfile().map_err(error)?;
+  fs::write(askpass.path(), ASKPASS).map_err(error)?;
+  Ok(askpass.into_temp_path())
 }
 
-/// The commit of the branch on GitHub, and whether it has the requested versions.
+#[cfg(not(unix))]
+fn askpass() -> Result<TempPath, String> {
+  Err("sync-first-party-crates propose needs Unix, because Git gets the token from a shell script".into())
+}
+
+/// Whether `log` shows the commit that [`push`] makes. Every other commit is the work of somebody
+/// else: a commit on top, a merge, and also an amended or rebased one, because Git then names
+/// another committer.
+fn is_own_commit(log: &str, request: &Request) -> bool {
+  let identity = format!("{AUTHOR} <{EMAIL}>");
+  let mut lines = log.lines();
+  let head: [Option<&str>; 4] = std::array::from_fn(|_| lines.next());
+  let [Some(author), Some(committer), Some(subject), Some(parents)] = head else { return false };
+  author == identity
+    && committer == identity
+    && subject == request.title()
+    && parents.split_whitespace().count() == 1
+    && lines.filter(|line| !line.is_empty()).all(|path| MANIFESTS.contains(&path) || LOCKFILES.contains(&path))
+}
+
+/// The commit of the branch on GitHub, and what the branch has.
 fn remote_branch(git: &Git, request: &Request) -> Result<(String, SyncBranch), String> {
   let reference = format!("refs/heads/{}", request.branch());
   if git.run(&["ls-remote", "origin", &reference])?.is_empty() {
     return Ok((String::new(), SyncBranch::Absent));
   }
   let local = "refs/remotes/origin/first-party-sync";
-  git.run(&["fetch", "--quiet", "--no-tags", "--depth=1", "origin", &format!("+{reference}:{local}")])?;
+  git.run(&["fetch", "--quiet", "--no-tags", "--depth=2", "origin", &format!("+{reference}:{local}")])?;
   let commit = git.run(&["rev-parse", local])?.trim().to_owned();
-  let behind = is_behind(request, |path| git.run(&["show", &format!("{commit}:{path}")]))?;
-  Ok((commit, if behind { SyncBranch::Behind } else { SyncBranch::Synced }))
+  if !is_behind(request, |path| git.run(&["show", &format!("{commit}:{path}")]))? {
+    return Ok((commit, SyncBranch::Synced));
+  }
+  let log = git.run(&["log", "-1", "--name-only", "--format=%an <%ae>%n%cn <%ce>%n%s%n%P", &commit])?;
+  let branch = if is_own_commit(&log, request) { SyncBranch::Behind } else { SyncBranch::BehindWithWork };
+  Ok((commit, branch))
 }
 
 /// Whether the branch has an open pull request. One from a fork can have a branch of the same name,
@@ -290,8 +329,8 @@ fn has_pull_request(branch: &str) -> Result<bool, String> {
 fn push(git: &Git, request: &Request, expected: &str) -> Result<(), String> {
   let (branch, title) = (request.branch(), request.title());
   let files = MANIFESTS.iter().chain(&LOCKFILES);
-  let identity = ["user.name=github-actions[bot]", "user.email=41898282+github-actions[bot]@users.noreply.github.com"];
-  let mut commit = vec!["-c", identity[0], "-c", identity[1], "commit", "--quiet", "--message", &title, "--"];
+  let (name, email) = (format!("user.name={AUTHOR}"), format!("user.email={EMAIL}"));
+  let mut commit = vec!["-c", &name, "-c", &email, "commit", "--quiet", "--message", &title, "--"];
   commit.extend(files);
   git.run(&commit)?;
   // Somebody who pushed since the branch was read wins, and this run fails.
@@ -301,7 +340,7 @@ fn push(git: &Git, request: &Request, expected: &str) -> Result<(), String> {
 
 fn open_pull_request(request: &Request) -> Result<(), String> {
   let mut gh = Command::new("gh");
-  gh.args(["pr", "create", "--draft", "--base", "main", "--head", &request.branch()]);
+  gh.args(["pr", "create", "--draft", "--label", HOLD, "--base", "main", "--head", &request.branch()]);
   let url = run(gh.args(["--title", &request.title(), "--body", &request.body()]))?;
   println!("::notice::Opened {}", url.trim());
   Ok(())
@@ -314,6 +353,13 @@ fn propose(request: &Request) -> Result<(), String> {
   let (commit, branch) = remote_branch(&git, request)?;
   let todo = next_step(!changed.is_empty(), branch, has_pull_request(&request.branch())?);
   println!("The branch {} is {branch:?}. Next step: {todo:?}.", request.branch());
+  if todo == NextStep::Refuse {
+    return Err(format!(
+      "{} lacks a requested version and has commits of somebody else, so it stays as it is. Raise the versions there \
+       by hand, or delete the branch and run this workflow again",
+      request.branch()
+    ));
+  }
   if matches!(todo, NextStep::PushBranch | NextStep::PushAndOpen) {
     push(&git, request, &commit)?;
   }

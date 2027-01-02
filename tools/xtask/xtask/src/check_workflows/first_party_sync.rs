@@ -51,6 +51,9 @@ fn role_of(step: &Value) -> StepRole {
     return StepRole::Other;
   }
   let (env, with, id) = (&step["env"], &step["with"], step["id"].as_str());
+  if !step["run"].is_null() && !(step["uses"].is_null() && with.is_null()) {
+    return StepRole::Other;
+  }
   if let Some(action) = step["uses"].as_str().and_then(|uses| uses.split_once('@')).map(|(action, _)| action) {
     return match action {
       | "actions/checkout"
@@ -89,7 +92,10 @@ fn looks_for_the_app(run: &str) -> bool {
   matches!(
     lines[..],
     ["if [ -n \"$APP_ID\" ]; then", "echo \"configured=true\" >> \"$GITHUB_OUTPUT\"", "else", warning, "fi"]
-      if warning.starts_with("echo \"::warning::") && warning.matches('"').count() == 2 && !warning.contains(['$', '`'])
+      if warning.starts_with("echo \"::warning::")
+        && warning.ends_with('"')
+        && warning.matches('"').count() == 2
+        && !warning.contains(['$', '`'])
   )
 }
 

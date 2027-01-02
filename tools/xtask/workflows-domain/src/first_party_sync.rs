@@ -70,8 +70,10 @@ pub enum SyncBranch {
   Absent,
   /// It has the requested versions, perhaps with further commits of a reviewer.
   Synced,
-  /// It lacks a requested version.
+  /// It lacks a requested version, and only this command has made its commits.
   Behind,
+  /// It lacks a requested version and has commits that somebody else made.
+  BehindWithWork,
 }
 
 /// What is left to do for a request.
@@ -81,11 +83,13 @@ pub enum NextStep {
   OpenPullRequest,
   PushBranch,
   PushAndOpen,
+  /// Fail and leave the branch to the reviewer. Every push would drop the commits.
+  Refuse,
 }
 
 /// What is left to do, when `main` lacks the requested versions (`needed`) or has them already. A
-/// branch that has the versions is never pushed again, because that would drop the commits of a
-/// reviewer.
+/// push replaces the branch. So one that has the versions or the commits of a reviewer is never
+/// pushed.
 pub fn next_step(needed: bool, branch: SyncBranch, is_open: bool) -> NextStep {
   if !needed {
     return NextStep::Nothing;
@@ -93,6 +97,7 @@ pub fn next_step(needed: bool, branch: SyncBranch, is_open: bool) -> NextStep {
   match (branch, is_open) {
     | (SyncBranch::Synced, true) => NextStep::Nothing,
     | (SyncBranch::Synced, false) => NextStep::OpenPullRequest,
+    | (SyncBranch::BehindWithWork, _) => NextStep::Refuse,
     | (SyncBranch::Absent | SyncBranch::Behind, true) => NextStep::PushBranch,
     | (SyncBranch::Absent | SyncBranch::Behind, false) => NextStep::PushAndOpen,
   }
