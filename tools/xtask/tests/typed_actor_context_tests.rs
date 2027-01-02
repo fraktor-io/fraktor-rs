@@ -38,15 +38,17 @@ fn exits_1_and_names_the_method_that_only_a_stub_calls() {
   let tree = tempdir().unwrap();
   let root = tree.path();
   write(root, CONTEXT, "pub trait ActorContext {\n  fn self_ref(&self);\n  fn stop(&self);\n}\n");
-  write(root, "crates/actor-testkit-typed/bundle/Cargo.toml", "[package]\nname = \"x\"\n");
+  write(root, "crates/actor-testkit-typed/bundle/Cargo.toml", "[[test]]\npath = \"tests/a.rs\"\n");
+  write(root, &format!("{TESTS}/integration.rs"), "mod b;\n");
   let test = |name: &str, kit: &str, method: &str| {
     format!("#[test]\nfn {name}() {{\n  {kit}::new();\n  run(|ctx| ctx.{method}());\n}}\n")
   };
   let real = test("real", "ActorTestKit", "self_ref");
   write(root, &format!("{TESTS}/a.rs"), &format!("{real}{}", test("stub", "BehaviorTestKit", "stop")));
   let fault = format!(
-    "{CONTEXT}: ActorContext::stop に ActorTestKit の実系試験が無い。{TESTS}/actor_context_real_system_test.rs（または \
-     {TESTS}/ 配下の ActorTestKit 試験）に呼び出しを足す\n"
+    "{CONTEXT}: ActorContext::stop に ActorTestKit の実系試験が無い。{TESTS}/actor_context_real_system_test.rs に、\
+     ActorTestKit:: と ctx.stop( を同じ #[test] の本体に書いた試験を足す（補助関数の中の呼び出しと、cfg を含むファイルの試験は\
+     数えない）\n"
   );
   assert_eq!(run(root, &[]), (Some(1), "typed ActorContext tests: 1/2 covered, 1 missing\n".to_owned(), fault));
 

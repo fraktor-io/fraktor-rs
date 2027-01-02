@@ -4,21 +4,29 @@
 //! extract.
 
 use check_domain::typed_actor_context_tests::{
-  cfg::blank_disabled_code,
-  cfg_value, is_real_path_test, is_test_target,
-  modules::{child_modules, test_targets},
+  is_real_path_test,
   surface::methods,
-  test_code::real_path_calls,
+  test_code::{mentions_cfg, tests},
   text::mask,
-  verdict, CfgOperator, CfgValue, Declared, EntryPoint, Reached, TestPlace, Verdict,
+  verdict,
+  wiring::{harness_modules, manifest_tests},
+  Declared, EntryPoint, TestBody, TestFile, Verdict,
 };
+
+const BUILT: TestFile = TestFile { in_manifest: true, in_harness: false, mentions_cfg: false };
 
 fn chars(text: &str) -> Vec<char> {
   text.chars().collect()
 }
 
+/// The calls that count in a file that Cargo builds.
 fn calls(source: &str) -> Vec<String> {
-  real_path_calls(&chars(source)).into_iter().collect()
+  let source = chars(source);
+  let file = TestFile { mentions_cfg: mentions_cfg(&source), ..BUILT };
+  let real = tests(&source).into_iter().filter(|test| is_real_path_test(file, test.body));
+  let mut calls: Vec<_> = real.flat_map(|test| test.calls).collect();
+  calls.sort();
+  calls
 }
 
 /// A test on a real actor system with `body` in its behavior.
@@ -89,170 +97,72 @@ fn an_ignored_test_does_not_count() {
   let real = test_with("ctx.spawn();");
   for attributes in [
     "#[test]\n#[ignore]",
-    "#[test]\n#[ignore = \"not wired yet\"]",
+    "#[test]\n#[ignore = \"not wired } yet\"]",
     "#[ignore = \"same line\"] #[test]",
-    "#[test]\n#[cfg_attr(not(feature = \"foo\"), ignore = \"nested\")]",
-    "#[cfg_attr(\n  all(unix, not(miri)),\n  ignore = \"lines\"\n)]\n#[core::prelude::v1::test]",
-    "#[test]\n#[cfg_attr(a, cfg_attr(b, ignore))]",
+    "#[ignore]\n#[should_panic]\n// why\n#[test]",
   ] {
     assert_eq!(calls(&real.replace("#[test]", attributes)), [""; 0], "{attributes}");
+    let after_another = format!("fn ignore() {{}}\n{real}{}", real.replace("#[test]", attributes));
+    assert_eq!(calls(&after_another), ["self_ref", "spawn"], "{attributes}");
   }
-  for attributes in
-    ["#[test]\n#[cfg_attr(ignore, allow(dead_code))]", "#[test] // #[ignore]", "#[should_panic]\n#[test]"]
-  {
+  for attributes in ["#[test] // #[ignore]", "#[should_panic = \"ignore\"]\n#[test]"] {
     assert_eq!(calls(&real.replace("#[test]", attributes)), ["self_ref", "spawn"], "{attributes}");
   }
 }
 
 #[test]
-fn a_helper_counts_when_a_real_test_reaches_it() {
-  let helper = "fn build(ctx: &mut Ctx) {\n  deeper::<A>(ctx);\n}\nfn deeper(ctx: &mut Ctx) { ctx.spawn(); }\n";
-  let with = |body: &str| calls(&format!("{helper}{}", test_with(body)));
-  for reaching in ["build(ctx);", "Behaviors::setup(build);", "run(1, suite::build);"] {
-    assert_eq!(with(reaching), ["self_ref", "spawn"], "{reaching}");
-  }
-  for other in ["", "let build = 1; Some(build);", "let mut build = 1; Some(build);", "// build(ctx);"] {
-    assert_eq!(with(other), ["self_ref"], "{other}");
-  }
-  let stub = format!("fn stub() {{ BehaviorTestKit::new(); }}\n{}", test_with("stub();"));
-  assert_eq!(calls(&stub), [""; 0]);
-}
-
-/// Statements with `#[cfg(FLAG)]` that hold `ctx.spawn()`.
-const GUARDED: [&str; 20] = [
-  "#[cfg(FLAG)]\n let _ = ctx.spawn();",
-  "#[cfg(FLAG)]\n ctx.spawn();",
-  "#[cfg(FLAG)]\n {\n let _ = ctx.spawn();\n }",
-  "#[cfg(FLAG)]\n drive_with::<A, B>(ctx.spawn());",
-  "#[cfg(FLAG)]\n drive_with::<Vec<A>, fn() -> B, C>(ctx.spawn());",
-  "#[cfg(FLAG)]\n drive_with:: <A, B>(ctx.spawn());",
-  "#[cfg(FLAG)]\n const _: Pair<A, B> = pair(ctx.spawn());",
-  "#[cfg(FLAG)]\n if { ready() } { ctx.spawn(); }",
-  "#[cfg(FLAG)]\n if unsafe { true } { ctx.spawn(); }",
-  "#[cfg(FLAG)]\n if ready() {} else { ctx.spawn(); }",
-  "#[cfg(FLAG)]\n match { x } { _ => { ctx.spawn(); } }",
-  "#[cfg(FLAG)]\n match { || () }() { _ => { ctx.spawn(); } }",
-  "#[cfg(FLAG)]\n for S { a } in items { ctx.spawn(); }",
-  "#[cfg(FLAG)]\n while let S { a } = next() { ctx.spawn(); }",
-  "#[cfg(FLAG)]\n 'outer: loop { ctx.spawn(); break 'outer; }",
-  "#[cfg(FLAG)]\n 'done: { ctx.spawn(); }",
-  "#[cfg(FLAG)]\n fn local() -> W<{ N + 1 }> { ctx.spawn(); }",
-  "#[cfg(FLAG)]\n |a: (), b: ()| { ctx.spawn(); };",
-  "#[cfg(FLAG)]\n |(true | false): bool| { ctx.spawn(); };",
-  "#[allow(unused)]\n #[cfg(FLAG)]\n #[inline]\n ctx.spawn();",
-];
-
-#[test]
-fn code_that_no_build_has_does_not_count() {
-  for statement in GUARDED {
-    assert_eq!(calls(&test_with(&statement.replace("FLAG", "any()"))), ["self_ref"], "{statement}");
-    assert_eq!(calls(&test_with(&statement.replace("FLAG", "not(any())"))), ["self_ref", "spawn"], "{statement}");
-  }
+fn a_test_counts_by_its_own_body_alone() {
+  let helper = "fn build(ctx: &mut Ctx) { ctx.spawn(); }\nfn kit() -> ActorTestKit { ActorTestKit::new() }\n";
+  assert_eq!(calls(&format!("{helper}{}", test_with("build(ctx);"))), ["self_ref"]);
+  let without_kit = test_with("ctx.spawn();").replace("ActorTestKit::new(\"T\")", "kit()");
+  assert_eq!(calls(&format!("{helper}{without_kit}{helper}")), [""; 0]);
 }
 
 #[test]
-fn code_after_a_disabled_block_still_counts() {
-  for statement in [
-    "match v { #[cfg(any())] 0 => {} _ => { ctx.spawn(); } }",
-    "match v { #[cfg(any())] 0 => 1, _ => { ctx.spawn(); } }",
-    "#[cfg(any())]\n if true {}\n { ctx.spawn(); }",
-    "#[cfg(any())]\n std::assert! { true }\n ctx.spawn();",
-    "#[cfg(any())]\n if 1<2 {}\n ctx.spawn();",
-    "#[cfg(any())]\n const { let _ = 1; }\n ctx.spawn();",
-    "f(#[cfg(any())] 1, ctx.spawn());",
-  ] {
-    assert_eq!(calls(&test_with(statement)), ["self_ref", "spawn"], "{statement}");
-  }
-}
-
-#[test]
-fn a_predicate_is_read_without_the_build() {
-  let is_blank = |predicate: &str| {
-    let code = blank_disabled_code(chars(&format!("#[cfg({predicate})] x;")));
-    code.iter().all(|c| *c == ' ')
-  };
-  for disabled in ["any()", " any ( ) ", "any(),", "all(unix, any(),)", "all(any(),),", "false", "not(all())", "any(,)"]
-  {
-    assert!(is_blank(disabled), "{disabled}");
-  }
-  for enabled in
-    ["test", "all()", "not(any())", "any(unix, any())", "not()", "not(any(), any())", "true", "any(", "x()"]
-  {
-    assert!(!is_blank(enabled), "{enabled}");
-  }
-}
-
-#[test]
-fn an_inner_cfg_disables_its_file_or_module() {
+fn no_test_counts_in_a_file_that_mentions_cfg() {
   let real = test_with("ctx.spawn();");
   for source in [
-    format!("#![allow(unused)]\n#![cfg(any())]\n{real}"),
-    format!("mod suite {{\n  #![cfg(any())]\n{real}}}\n"),
-    format!("#[cfg(any())]\nmod suite {{\n{real}}}\n"),
+    format!("#![cfg(any())]\n{real}"),
+    format!("{real}#[cfg(test)]\nfn other() {{}}\n"),
+    real.replace("#[test]", "#[test]\n#[cfg_attr(miri, ignore)]"),
+    test_with("if cfg!(miri) { ctx.spawn(); }"),
+    test_with("cfg_select! { unix => { ctx.spawn(); } _ => {} }"),
   ] {
     assert_eq!(calls(&source), [""; 0], "{source}");
   }
-  for attribute in ["#![cfg(not(any()))]", "#![cfg(test)]", "#![allow(dead_code)]"] {
-    assert_eq!(calls(&format!("mod suite {{\n {attribute}\n{real}}}\n")), ["self_ref", "spawn"], "{attribute}");
+  for source in [format!("// #[cfg(any())]\n{real}"), test_with("let _ = (\"cfg\", my_cfg); ctx.spawn();")] {
+    assert_eq!(calls(&source), ["self_ref", "spawn"], "{source}");
   }
-}
-
-fn children(source: &str) -> Vec<(bool, String)> {
-  let modules = child_modules(&chars(source)).into_iter();
-  modules.map(|child| (child.from_file_directory, [child.directories.join("/"), child.name].join(">"))).collect()
 }
 
 #[test]
-fn child_modules_know_the_way_through_inline_modules() {
-  let child = |from_file: bool, way: &str| (from_file, way.to_owned());
-  assert_eq!(children("mod a;\npub(crate) mod b;\n// mod c;\nfn f() { mod d; }\n#[cfg(any())]\nmod e;\n"), [
-    child(false, ">a"),
-    child(false, ">b")
-  ]);
-  assert_eq!(children("mod outer { pub mod inner { mod leaf; } mod next; }"), [
-    child(false, "outer/inner>leaf"),
-    child(false, "outer>next")
-  ]);
-  for literal in [r#""x""#, r#"r"x""#, r##"r#"x"#"##, r#""\x78""#, r#""\u{78}""#, "\"\\\n   x\""] {
-    let source = format!("#[allow(unused)]\n#[path = {literal}]\nmod m {{ #[path = \"y\"] mod n {{ mod o; }} }}");
-    assert_eq!(children(&source), [child(true, "x/y>o")], "{literal}");
-  }
-  assert_eq!(children("mod m { #[path = \"y\"] mod n { mod o; } }"), [child(false, "m/y>o")]);
+fn the_manifest_names_files_in_its_test_tables() {
+  let manifest = "[package]\nautotests = false\npath = \"tests/no.rs\"\n\n[[test]]\nname = \"a\"\npath = \
+                  \"tests/a.rs\"\n[[bench]]\npath = \"tests/b.rs\"\n[[test]]\r\n  path = \"tests/c.rs\"  \r\n# path = \
+                  \"tests/d.rs\"\npath = \"src/e.rs\"\n";
+  assert_eq!(manifest_tests(manifest).into_iter().collect::<Vec<_>>(), ["a", "c"]);
 }
 
 #[test]
-fn the_manifest_names_its_test_targets() {
-  let manifest =
-    "[package]\nautotests = false # why\n\n[[test]]\nname = \"a\"\npath = \"tests/a.rs\"\n[[bench]]\npath = \
-                  \"b.rs\"\n[[test]]\n path=\"tests/c.rs\" \npath = \"\"\n";
-  let targets = test_targets(manifest);
-  assert!(!targets.autotests);
-  assert_eq!(targets.paths, ["tests/a.rs", "tests/c.rs"]);
-  for manifest in ["", "[package]\nautotests = true", "[features]\nautotests = false", "[package]\nautotests = falsey"]
-  {
-    assert!(test_targets(manifest).autotests, "{manifest}");
-  }
+fn the_harness_names_files_in_plain_lines_at_its_top_level() {
+  let harness = "//! Docs.\n#![allow(dead_code)]\n\nmod support {\n  mod inner;\n}\n\nmod a; // why\nmod b;\n// mod \
+                 c;\n/*\nmod d;\n*/\n#[cfg(any())]\nmod e;\n#[path = \"x.rs\"]\n\n// moved\nmod f;\nmod g;\nmod h {}\n";
+  assert_eq!(harness_modules(&chars(harness)).into_iter().collect::<Vec<_>>(), ["a", "b", "g"]);
 }
 
 #[test]
 fn verdicts_match_the_proven_rules() {
-  let value = |operator, arguments: &[CfgValue]| cfg_value(operator, arguments);
-  assert_eq!(value(CfgOperator::All, &[CfgValue::Unknown, CfgValue::False]), CfgValue::False);
-  assert_eq!(value(CfgOperator::Any, &[CfgValue::Unknown, CfgValue::False]), CfgValue::Unknown);
-  assert_eq!(value(CfgOperator::Not, &[CfgValue::False, CfgValue::False]), CfgValue::Unknown);
-
-  assert!(is_test_target(false, true, TestPlace::Elsewhere));
-  assert!(is_test_target(true, false, TestPlace::DirectoryMain));
-  assert!(!is_test_target(true, false, TestPlace::Elsewhere));
-  assert!(!is_test_target(false, false, TestPlace::TopLevel));
-
-  let (real, stub) = ((true, false), (false, true));
-  let counts = |ignored, bodies: &[(bool, bool)]| {
-    let body = |&(actor_test_kit, behavior_test_kit): &(bool, bool)| Reached { actor_test_kit, behavior_test_kit };
-    is_real_path_test(ignored, &bodies.iter().map(body).collect::<Vec<_>>())
-  };
-  assert!(counts(false, &[(false, false), real]));
-  assert!(!counts(false, &[real, stub]) && !counts(true, &[real]) && !counts(false, &[]));
+  let real = TestBody { ignored: false, actor_test_kit: true, behavior_test_kit: false };
+  let named = |in_manifest, in_harness| TestFile { in_manifest, in_harness, mentions_cfg: false };
+  assert!(is_real_path_test(named(true, false), real) && is_real_path_test(named(false, true), real));
+  assert!(!is_real_path_test(named(false, false), real));
+  assert!(!is_real_path_test(TestFile { mentions_cfg: true, ..BUILT }, real));
+  for other in [TestBody { ignored: true, ..real }, TestBody { actor_test_kit: false, ..real }, TestBody {
+    behavior_test_kit: true,
+    ..real
+  }] {
+    assert!(!is_real_path_test(BUILT, other), "{other:?}");
+  }
 
   let point = |declared, called| EntryPoint { declared, called };
   let (tested, delegated) = (point(Declared::Trait, true), point(Declared::DelegatedTrait, false));
