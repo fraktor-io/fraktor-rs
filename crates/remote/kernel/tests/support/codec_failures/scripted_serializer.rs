@@ -5,7 +5,7 @@
 use std::{
   borrow::Cow,
   panic::panic_any,
-  sync::{Arc, Mutex},
+  sync::{atomic::AtomicUsize, Arc, Mutex},
 };
 
 use fraktor_actor_kernel::kernel::message::Message;
@@ -36,6 +36,7 @@ pub struct Script {
   pub call: FailingCall,
   pub way: Way,
   pub text_panics: bool,
+  pub gives_text_once: bool,
   pub drop_panics: bool,
   pub kind: FailureKind,
 }
@@ -50,8 +51,15 @@ impl ScriptedSerializer {
 
   fn run(&self, call: FailingCall) -> Result<(), ScriptedFailure> {
     let Some(script) = self.0.lock().unwrap().take_if(|script| script.call == call) else { return Ok(()) };
-    let Script { kind, text_panics, drop_panics, .. } = script;
-    let failure = ScriptedFailure { kind, text: "the serializer failed", text_panics, drop_panics };
+    let Script { kind, text_panics, gives_text_once, drop_panics, .. } = script;
+    let failure = ScriptedFailure {
+      kind,
+      text: "the serializer failed",
+      text_panics,
+      gives_text_once,
+      texts: AtomicUsize::new(0),
+      drop_panics,
+    };
     match script.way {
       | Way::Returns => Err(failure),
       | Way::Panics => panic_any(failure),

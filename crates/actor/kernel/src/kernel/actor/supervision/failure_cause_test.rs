@@ -21,7 +21,12 @@ use alloc::{
   vec,
   vec::Vec,
 };
-use core::{any, error::Error, fmt, iter};
+use core::{
+  any,
+  error::Error,
+  fmt, iter,
+  sync::atomic::{AtomicUsize, Ordering},
+};
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
@@ -352,4 +357,45 @@ fn a_marked_error_is_otherwise_the_error_that_it_was() {
   assert!(marked.as_error().is_some() && ActorError::custom_no_stack_trace(Marked).as_error().is_none());
   let value = Some(ErrorCause::from_actor_error(marked));
   assert_eq!(FailureCause::thrown(FailureKind::MessageHandling, None, value).class_name(), None);
+}
+
+/// An error that gives its text `left` times, and panics from then on. Its drop panics always.
+#[derive(Debug)]
+struct Reluctant {
+  left: usize,
+  asked: AtomicUsize,
+}
+
+impl Reluctant {
+  const fn new(left: usize) -> Self {
+    Self { left, asked: AtomicUsize::new(0) }
+  }
+}
+
+impl fmt::Display for Reluctant {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    assert!(self.asked.fetch_add(1, Ordering::Relaxed) < self.left, "the text panics");
+    formatter.write_str("reluctant")
+  }
+}
+
+impl Error for Reluctant {}
+
+impl Drop for Reluctant {
+  fn drop(&mut self) {
+    panic!("the drop panics");
+  }
+}
+
+/// An event of Pekko keeps the `Throwable` itself, whatever its `getMessage` does (`Logging.scala:816-823`).
+#[test]
+fn an_error_that_gives_no_text_keeps_its_type_and_its_value() {
+  for (left, message) in [(1, Some("reluctant")), (0, None)] {
+    let cause = FailureCause::from_actor_error(ActorError::from(Reluctant::new(left)));
+
+    assert_eq!(cause.message(), message);
+    assert_eq!(cause.cause_type(), Some(any::type_name::<Reluctant>()));
+    assert!(cause.is::<Reluctant>());
+    assert_eq!(cause.with_ref(|error: &Reluctant| error.asked.load(Ordering::Relaxed)), Ok(Some(1)));
+  }
 }

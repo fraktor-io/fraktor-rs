@@ -5,6 +5,7 @@
 use std::{
   error::Error,
   fmt::{Debug, Display, Formatter, Result},
+  sync::atomic::{AtomicUsize, Ordering},
 };
 
 /// The class of the exception that a serializer of Pekko would throw.
@@ -19,12 +20,17 @@ pub struct ScriptedFailure {
   pub text: &'static str,
   /// `Debug` and `Display` panic.
   pub text_panics: bool,
+  /// `Debug` and `Display` panic from the second call on.
+  pub gives_text_once: bool,
+  /// The calls of `Debug` and `Display` so far.
+  pub texts: AtomicUsize,
   pub drop_panics: bool,
 }
 
 impl ScriptedFailure {
   fn write(&self, trait_name: &str, f: &mut Formatter<'_>) -> Result {
-    assert!(!self.text_panics, "{trait_name} of the failure panics");
+    let earlier = self.texts.fetch_add(1, Ordering::Relaxed);
+    assert!(!self.text_panics && !(self.gives_text_once && earlier > 0), "{trait_name} of the failure panics");
     f.write_str(self.text)
   }
 }

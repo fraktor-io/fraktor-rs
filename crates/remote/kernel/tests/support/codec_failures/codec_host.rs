@@ -5,7 +5,7 @@
 use std::{
   error::Error as StdError,
   mem,
-  sync::{Arc, Mutex},
+  sync::{atomic::Ordering, Arc, Mutex},
   time::Duration,
 };
 
@@ -51,6 +51,8 @@ pub struct Logged {
   pub text: String,
   pub cause: String,
   pub kind: Option<FailureKind>,
+  /// How often the cause was asked for its text.
+  pub texts: Option<usize>,
 }
 
 /// What became of a message.
@@ -150,8 +152,10 @@ impl CodecHost {
       let error = message.downcast_ref::<Error>().expect("an error");
       let text = error.message().unwrap_or_default().to_owned();
       let cause = error.cause_message().unwrap_or_default().to_owned();
-      let kind = error.with_cause_ref(|failure: &ScriptedFailure| failure.kind).expect("nobody else reads the cause");
-      noted.lock().unwrap().push(Logged { text, cause, kind });
+      let read = |failure: &ScriptedFailure| (failure.kind, failure.texts.load(Ordering::Relaxed));
+      let (kind, texts) = error.with_cause_ref(read).expect("nobody else reads the cause").unzip();
+      assert_eq!(error.is_cause::<ScriptedFailure>(), kind.is_some());
+      noted.lock().unwrap().push(Logged { text, cause, kind, texts });
     });
     assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<Error>()));
     let weak = system.downgrade();

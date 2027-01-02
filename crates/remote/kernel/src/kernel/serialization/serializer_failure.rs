@@ -2,7 +2,6 @@
 
 //! What a serializer of the user throws (`Codecs.scala:175-176, 693-694`).
 
-use alloc::{boxed::Box, string::ToString};
 use core::error::Error;
 
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, drop_one_by_one::DropOneByOne};
@@ -38,26 +37,15 @@ impl<E> SerializerFailure<E> {
 }
 
 impl<E: Error + Send + Sync + 'static> SerializerFailure<E> {
-  /// The value itself, with its type, as a cause that can be logged.
+  /// The value itself, with its type, which tells one failure from another (`SerializationErrorSpec.scala:57`).
   ///
-  /// Its type tells one failure from another (`SerializationErrorSpec.scala:57`), and its text does not.
+  /// It does not ask the value for its text. `FailureCause::from_actor_error` does that, once and for everybody.
   pub(crate) fn into_error(self) -> ActorError {
     match self {
-      | Self::Returned(error) => Self::described(error),
+      | Self::Returned(error) => ActorError::from(taken(error)),
       | Self::Raised(payload) => match taken(payload).downcast::<E>() {
-        | Ok(error) => Self::described(DropOneByOne(Some(*error))),
+        | Ok(error) => ActorError::from(*error),
         | Err(payload) => ActorError::from_panic_payload(payload),
-      },
-    }
-  }
-
-  /// An error that cannot give its text is kept as a payload, which nobody asks for one.
-  fn described(error: DropOneByOne<Option<E>>) -> ActorError {
-    match catch_panic(|| error.as_ref().map(ToString::to_string)) {
-      | Ok(_) => ActorError::from(taken(error)),
-      | Err(panic) => {
-        drop(DropOneByOne(Some(panic)));
-        ActorError::from_panic_payload(Box::new(taken(error)))
       },
     }
   }
