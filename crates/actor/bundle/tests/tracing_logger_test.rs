@@ -386,3 +386,26 @@ fn each_event_is_logged_with_what_slf4j_logger_hands_on() {
   }
   spec.terminate();
 }
+
+/// Logback prints the throwable that `Slf4jLogger` hands on with a line `Caused by: ` for each
+/// `getCause` below it, so the reason of a failed check is in the log (#3709).
+#[test]
+fn the_cause_is_logged_with_every_failure_below_it() {
+  const SOURCE: &str = "TracingLoggerNestedCause";
+  let (mut spec, capture) = start("TracingLoggerNestedCauses");
+  let middle = ActorError::custom(String::from("middle cause")).with_cause(ActorError::custom("root cause"));
+  let cause = FailureCause::from_actor_error(ActorError::custom("outer cause").with_cause(middle));
+  spec.system().event_stream().publish(Error::with_failure_cause(&cause, SOURCE.to_owned(), 0, "failed"));
+
+  let logged = || {
+    let events = capture.events(|event: &CapturedEvent| event.field("pekkoSource") == Some(SOURCE));
+    events.last().and_then(|event| event.field("cause").map(String::from))
+  };
+  spec.await_cond(|| logged().is_some(), Duration::from_secs(5));
+  let text = logged().expect("the error has a cause");
+  let lines: Vec<&str> = text.lines().collect();
+  let [outer, below @ ..] = lines.as_slice() else { panic!("a cause has a text") };
+  assert!(outer.ends_with("outer cause"), "{text}");
+  assert_eq!(below, ["Caused by: alloc::string::String: middle cause", "Caused by: &str: root cause"], "{text}");
+  spec.terminate();
+}
