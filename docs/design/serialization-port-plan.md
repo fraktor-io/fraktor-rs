@@ -288,7 +288,7 @@ fraktor での置き場：
 | P1 | `Props` に検査のための引数の列を足す | 原典に無い API を足すことになる。拡張の扱いでオーナーの承認が要る |
 | **P2** | **設定の欄だけを持ち、検査はしない。原典の `Props(classOf[...], args)` に当たる形が Rust に無いことを、環境の違いとして記録する候補にする** | **推す。`serialization/SerializeSpec.scala:341`・`:354` の 2 件は §6.4 の候補** |
 
-W5（#67）は P2 のとおり、`SerializationSettings::with_serialize_creators` の欄だけを足した。`SerializeSpec.scala:341`・`:354` の 2 件は、オーナーの承認（2026-12-29）で台帳に除外を記録してある。
+W5 (#67) follows option P2: it adds only the setting `SerializationSettings::with_serialize_creators`, and nothing checks creators. The ledger records the two cases `SerializeSpec.scala:341` and `:354` as excluded, with the approval of the owner (2026-12-29).
 
 ### 3.6 拡張の生成と、直列化器の生成の中からの再入
 
