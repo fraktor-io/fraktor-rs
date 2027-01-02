@@ -14,7 +14,6 @@ drop-isolated-local crates/actor-testkit-typed/bundle/src/behavior_test_kit/effe
 drop-isolated-local crates/actor-testkit-typed/bundle/src/behavior_test_kit/effect/message_adapter.rs 1 #4157
 drop-isolated-local crates/actor-testkit-typed/bundle/src/behavior_test_kit/stubbed/stubbed_actor_context.rs 3 #4157
 drop-isolated-local crates/actor-testkit-typed/bundle/src/behavior_test_kit/test_inbox.rs 1 #4157
-drop-isolated-local crates/actor-testkit-typed/bundle/src/test_probe/test_probe_impl.rs 1 #4157
 drop-isolated-local crates/actor-testkit/bundle/src/test_actor_ref/test_actor_ref_impl.rs 2 #4157
 drop-isolated-local crates/actor-testkit/bundle/src/test_fsm_ref/test_fsm_ref_impl.rs 5 #4157
 drop-isolated-local crates/actor-testkit/bundle/src/test_kit/test_kit_base.rs 4 #4157
