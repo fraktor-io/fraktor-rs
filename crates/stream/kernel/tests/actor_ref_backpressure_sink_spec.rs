@@ -45,7 +45,10 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_stream_kernel::kernel::{
-  actor_interop::ActorRefBackpressureSink, attributes::Attributes, error::StreamError, stage_actor::StreamSupervisor,
+  actor_interop::ActorRefBackpressureSink,
+  attributes::Attributes,
+  error::{AbruptStageTerminationError, StreamError},
+  stage_actor::StreamSupervisor,
 };
 use support::{ActorProbe, ActorStreamProbe, TestSystem, TestTime};
 
@@ -349,6 +352,36 @@ fn an_adapter_panic_still_sends_the_failure_message() {
   publisher.expect_request().send_next(1);
   assert!(publisher.pump_until(Duration::from_secs(3), |interpreter| interpreter.stage(1).is_finalized()));
   w.test_actor.expect_msg(FAIL_MESSAGE);
+  w.test_actor.expect_no_message(Duration::ZERO);
+}
+
+// ActorRefBackpressureSinkStage.scala:43,70-75,107-111 — `preStart` makes and watches the stage actor before it calls
+// `onInitMessage`, and `self` is the implicit sender of the message of `postStop`.
+#[test]
+fn an_init_factory_panic_sends_the_failure_message_from_the_stage() {
+  let mut w = world("ActorRefBackpressureSinkSpec-init-panic");
+  let stage = Arc::new(Mutex::new(None));
+  let given = stage.clone();
+  let sink = Box::new(ActorRefBackpressureSink::<i32>::new(
+    w.test_actor.reference(),
+    |_, element| Message::new(element),
+    move |self_ref| {
+      *given.lock().unwrap_or_else(PoisonError::into_inner) = Some(self_ref.clone());
+      panic!("the init factory panics (expected)")
+    },
+    Some(ACK_MESSAGE),
+    Message::new(COMPLETE_MESSAGE),
+    |error| {
+      assert!(error.downcast_ref::<AbruptStageTerminationError>().is_some(), "{error:?}");
+      Message::new(FAIL_MESSAGE)
+    },
+  ));
+  let mut publisher = ActorStreamProbe::<i32, ()>::sink(&w.supervisor, sink, &buffer(1));
+  assert!(publisher.pump_until(Duration::from_secs(3), |interpreter| interpreter.stage(1).is_finalized()));
+  w.test_actor.expect_msg(FAIL_MESSAGE);
+  assert!(!w.test_actor.last_had_no_sender(), "the stage hides itself from its target");
+  let stage = stage.lock().unwrap_or_else(PoisonError::into_inner).take();
+  assert_eq!(Some(w.test_actor.last_sender()), stage);
   w.test_actor.expect_no_message(Duration::ZERO);
 }
 

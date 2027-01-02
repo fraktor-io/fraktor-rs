@@ -293,11 +293,15 @@ impl<T: Any + Send + Sync> ActorRefBackpressureSink<T> {
         }
         receive_core.run(|core| core.on_message(cx, &message))
       }))?;
+      start_core.run(|core| {
+        core.set_self_ref(self_ref);
+        Ok(())
+      })?;
       if let Some(actor) = cx.stage_actor() {
         actor.watch(&target);
       }
       start_core.run(|core| {
-        core.start(self_ref);
+        core.send_init();
         Ok(())
       })?;
       cx.pull(IN).map_err(StreamError::from_protocol)
