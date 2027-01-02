@@ -2,7 +2,7 @@
 //! `drop-isolated-unwind`: a function guards the user values it takes before it clones one, throws a panic again, or
 //! hands a closure to a sender that does. The reasons, the tables and the limits are in `notes/drop-isolated-unwind.md`.
 use syn::{
-  Block, Expr, ExprAsync, ExprCall, ExprClosure, ExprMethodCall, FnArg, Ident, Item, Macro, Pat, PatType, Type,
+  Expr, ExprAsync, ExprCall, ExprClosure, ExprMethodCall, FnArg, Ident, Item, Macro, Pat, Type,
   visit::{self, Visit},
 };
 
@@ -43,7 +43,7 @@ impl Rule for DropIsolatedUnwind {
   }
 
   fn help(&self) -> &'static str {
-    "Start the body with `let value = UserValue::new(value);` or `DropOneByOne(Some(value))` (`fraktor_actor_kernel::kernel`), one guard for each value, also for a closure that is not called yet, and take it out with `into_inner()` behind what can panic."
+    "Start the body with `let value = UserValue::new(value);` or `DropOneByOne(Some(value))` (`fraktor_actor_kernel::kernel`), one guard for each value, also for a closure that is not called yet, and take it out with `into_inner()` where it is used, behind what can panic. A `let` that calls `into_inner()` wraps the value again in the same statement."
   }
 
   fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink) {
@@ -56,52 +56,37 @@ impl Rule for DropIsolatedUnwind {
 }
 
 fn check(function: &Function<'_>, sink: &mut Sink) {
-  let cloneable = cloneable_params(function);
-  let owned: Vec<&PatType> = function.user_params().collect();
-  for param in &owned {
-    if let Some(operation) = unguarded(function.block, &param_name(param), &cloneable, Held::Param) {
-      report(function, &param_name(param), ast::start(&param.pat), &operation, sink);
+  check_lets(function, sink);
+  let mut unwinds = Unwinds { cloneable: cloneable_params(function), ..Unwinds::default() };
+  unwinds.visit_block(function.block);
+  let body = Body::of(function.block);
+  let captures = Body::with_captures(function.block);
+  for param in function.user_params() {
+    let name = param_name(param);
+    // A guard that only a `move` closure or an `async move` block makes is in `body` and not in `captures`.
+    let guard = captures.guard(&name).or_else(|| body.guard(&name));
+    // What is thrown again is no longer held.
+    let holds = |unwind: &&Unwind| {
+      unwind.thrown.as_ref() != Some(&name) && !guard.is_some_and(|guard| guard.covers(unwind.end, &unwind.captures))
+    };
+    // `drop-isolated-local` takes each first use inside a guard for a guard in front of everything, so the assertions
+    // without one count here.
+    let asserts = unwinds.asserts.iter().filter(|_| body.is_guarded_first(&name));
+    if let Some(Unwind { operation, .. }) = unwinds.found.iter().chain(asserts).find(holds) {
+      let problem = "does not go into `UserValue::new` or `DropOneByOne` first";
+      let message = format!("`{name}` of `{}` {problem}, and `{}` can panic", function.sig.ident, operation);
+      sink.report(ast::start(&param.pat), message);
     }
   }
-  // A value that leaves its guard is raw again, also in a helper that got it in one (#4224).
-  let guarded: Vec<String> = owned.into_iter().chain(function.guarded_params()).map(param_name).collect();
-  out_of_guard::each(function.block, &guarded, |name, behind| {
-    if let Some(operation) = unguarded(behind, &name.to_string(), &cloneable, Held::Local) {
-      report(function, &name.to_string(), ast::start(name), &operation, sink);
-    }
-  });
 }
 
-/// What holds a value of the user without a guard.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Held {
-  Param,
-  /// A variable that took the value out of a guard. No other rule looks at one, so each assertion counts.
-  Local,
-}
-
-/// The first operation of `block` that can panic while no guard holds the value of `name`.
-fn unguarded(block: &Block, name: &str, cloneable: &[String], held: Held) -> Option<String> {
-  let mut unwinds = Unwinds { cloneable: cloneable.to_vec(), ..Unwinds::default() };
-  unwinds.visit_block(block);
-  let body = Body::of(block);
-  let captures = Body::with_captures(block);
-  // A guard that only a `move` closure or an `async move` block makes is in `body` and not in `captures`.
-  let guard = captures.guard(name).or_else(|| body.guard(name));
-  // What is thrown again is no longer held.
-  let holds = |unwind: &&Unwind| {
-    unwind.thrown.as_deref() != Some(name) && !guard.is_some_and(|guard| guard.covers(unwind.end, &unwind.captures))
-  };
-  // `drop-isolated-local` takes each first use of a parameter inside a guard for a guard in front of everything, so the
-  // assertions without one count here.
-  let asserts = unwinds.asserts.iter().filter(|_| held == Held::Local || body.is_guarded_first(name));
-  unwinds.found.iter().chain(asserts).find(holds).map(|unwind| unwind.operation.clone())
-}
-
-fn report(function: &Function<'_>, name: &str, position: Position, operation: &str, sink: &mut Sink) {
-  let problem = "does not go into `UserValue::new` or `DropOneByOne` first";
-  let message = format!("`{name}` of `{}` {problem}, and `{operation}` can panic", function.sig.ident);
-  sink.report(position, message);
+/// A `let` that opens the guard of a parameter has to be a guard itself, whatever the rest of the body does (#4224).
+fn check_lets(function: &Function<'_>, sink: &mut Sink) {
+  let guarded: Vec<String> = function.user_params().chain(function.guarded_params()).map(param_name).collect();
+  for name in out_of_guard::opening_lets(function.block, &guarded) {
+    let problem = "does not go into `UserValue::new` or `DropOneByOne` in the statement that calls `.into_inner()`";
+    sink.report(ast::start(name), format!("`{name}` of `{}` {problem}", function.sig.ident));
+  }
 }
 
 /// The parameters, by value or by reference, whose written type is a type parameter. Their `Clone` is of the user, and

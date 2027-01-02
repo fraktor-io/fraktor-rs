@@ -135,52 +135,35 @@ impl<T: Clone, K, N: Copy> Stage<T, K, N> {
     let f = DropOneByOne(Some(Box::new(move || f(value.clone())) as Box<dyn FnOnce()>));
   }
 
-  // The value stays in the guard that it came in
+  // The value stays in its guard until it is used
   fn helper_that_keeps_the_guard(message: UserValue<Message>, sender: ActorRef) {
     recipient.catch_send(&mailbox, || self.queue(message.into_inner(), sender));
   }
 
-  // The value leaves its guard, and goes into another one in front of the operation
+  // The statement that opens the guard makes the next one
   fn helper_that_wraps_again(message: UserValue<Message>) {
-    let message = if self.is_open() {
+    let message = UserValue::new(if self.is_open() {
       message.into_inner()
     } else {
       message.into_inner().without_routing_head()
-    };
-    let message = UserValue::new(message);
+    });
     recipient.catch_send(&mailbox, || self.queue(message.into_inner()));
   }
 
-  fn helper_that_wraps_in_one_go(message: UserValue<Message>) {
-    let message = UserValue::new(message.into_inner().without_routing_head());
-    recipient.catch_send(&mailbox, || self.queue(message.into_inner()));
+  fn helper_that_wraps_all_of_them(kept: DropOneByOne<Vec<K>>) {
+    let all: DropOneByOne<Vec<K>> = DropOneByOne(kept.into_inner());
+    resume_unwind(failure);
   }
 
-  // The operation comes ahead of what takes the value out
-  fn takes_it_out_behind_the_operation(value: &T, kept: UserValue<K>) {
-    let copy = value.clone();
-    let kept = kept.into_inner();
-    self.keep(kept, copy);
-  }
-
-  // The variable gets something else, and the value has gone
-  fn asks_the_value(value: &T, message: UserValue<Message>) {
+  // The variable has another name, and gets what a call returns
+  fn hands_it_to_a_call(value: &T, message: UserValue<Message>) {
     let is_taken = self.take(message.into_inner());
     let copy = value.clone();
   }
 
-  // The closure has not taken the value out yet
-  fn takes_it_out_in_a_later_closure(value: &T, kept: UserValue<K>) {
-    let kept = move || kept.into_inner();
-    let copy = value.clone();
-  }
-
-  // The operation is in a block that the variable is not in
-  fn takes_it_out_in_a_block(value: &T, kept: UserValue<K>) {
-    if self.is_open() {
-      let kept = kept.into_inner();
-      return self.keep(kept);
-    }
+  // No guard of a user value
+  fn opens_a_cell(value: &T, count: Cell<u64>) {
+    let count = count.into_inner();
     let copy = value.clone();
   }
 }

@@ -415,7 +415,7 @@ impl RoutedEndpoint {
     // What is routed is verified where it arrives. The head's own cell verifies
     // only what it handles itself (`RoutedActorCell.scala:145-150`). Each send looks at the
     // message alone, so what an earlier router gave its head is routed like any other (#3738).
-    let message = if Self::is_of_management_type(&message) {
+    let message = UserValue::new(if Self::is_of_management_type(&message) {
       match recipient.verified(&self.head_mailbox, message.into_inner()) {
         | Some(message) if Self::is_of_management_type(&message) => message,
         | Some(message) => message.for_routing_head(),
@@ -423,8 +423,7 @@ impl RoutedEndpoint {
       }
     } else {
       message.into_inner().without_routing_head()
-    };
-    let message = UserValue::new(message);
+    });
     let mut to_route = None;
     recipient.catch_send(&self.head_mailbox, || {
       let is_for_head = Self::is_management_message(&message) || self.is_head_plain();

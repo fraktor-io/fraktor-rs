@@ -127,29 +127,21 @@ impl RoutedEndpoint {
   assert_eq!(named(&after), NOTHING);
 }
 
-/// `routed_endpoint.rs` of #4224: the send is a helper that gets the message in a guard, takes it out to verify it, and has
-/// to wrap it again. Without that line the closure owns the raw message, and no parameter does.
+/// `routed_endpoint.rs` of #4224: the send is a helper that gets the message in a guard and opens it to verify it. The
+/// statement that opens the guard has to make the next one.
 #[test]
-fn the_message_of_a_split_routed_send_is_rejected_until_it_is_wrapped_again() {
+fn the_message_of_a_split_routed_send_is_rejected_until_one_statement_wraps_it_again() {
   let after = r#"
 impl RoutedEndpoint {
-  pub(crate) fn send_message(&self, recipient: &ActorRef, message: Message, sender: ActorRef) {
-    let message = UserValue::new(message);
-    if let Err(error) = self.send_started(recipient, message, sender) {
-      resume_panic(Box::new(error));
-    }
-  }
   fn send_started(&self, recipient: &ActorRef, message: UserValue<Message>, sender: ActorRef) -> Result<(), ActorError> {
-    let message = if Self::is_of_management_type(&message) {
+    let message = UserValue::new(if Self::is_of_management_type(&message) {
       match recipient.verified(&self.head_mailbox, message.into_inner()) {
-        | Some(message) if Self::is_of_management_type(&message) => message,
         | Some(message) => message.for_routing_head(),
         | None => return Ok(()),
       }
     } else {
       message.into_inner().without_routing_head()
-    };
-    let message = UserValue::new(message);
+    });
     recipient.catch_send(&self.head_mailbox, || {
       self.head_mailbox.addressed(Envelope::without_recipient(message.into_inner(), sender), recipient)
     });
@@ -158,22 +150,14 @@ impl RoutedEndpoint {
 }
 "#;
   assert_eq!(named(after), NOTHING);
-  // The wrapper goes, or it comes behind what can panic.
-  let wrapper = "    let message = UserValue::new(message);\n    recipient";
-  assert_eq!(named(&after.replace(wrapper, "    recipient")), ["message .catch_send()"]);
-  let late = after
-    .replace(wrapper, "    recipient")
-    .replace("    Ok(())", "    let message = UserValue::new(message);\n    Ok(())");
-  assert_eq!(named(&late), ["message .catch_send()"]);
-  // The helper takes the raw message, and the guard of its caller ends at the call.
-  let split = after
-    .replace(
-      "self.send_started(recipient, message, sender)",
-      "self.send_started(recipient, message.into_inner(), sender)",
-    )
-    .replace("message: UserValue<Message>", "message: Message")
-    .replace("message.into_inner().without", "message.without")
-    .replace("mailbox, message.into_inner())", "mailbox, message)");
+  let unwrapped = after.replace("UserValue::new(if", "if").replace("    });\n    recipient", "    };\n    recipient");
+  assert_eq!(named(&unwrapped), ["message .into_inner()"]);
+  let wrapped_later =
+    unwrapped.replace("    recipient.catch", "    let message = UserValue::new(message);\n    recipient.catch");
+  assert_eq!(named(&wrapped_later), ["message .into_inner()"]);
+  // A helper that takes the raw message is found by its parameter.
+  let split =
+    unwrapped.replace("message: UserValue<Message>", "message: Message").replace("message.into_inner()", "message");
   assert_eq!(named(&split), ["message .catch_send()"]);
 }
 

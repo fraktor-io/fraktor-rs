@@ -129,12 +129,12 @@ impl<T: 'static> PipeToSelfRequest<T> {
   /// Transforms the adapted message type from `T` to `U`.
   pub fn map_target<U: 'static>(self, map: impl FnOnce(T) -> U + Send + 'static) -> PipeToSelfRequest<U> {
     let (inner, map) = (self.map, UserValue::new(map));
-    let map: ErasedOutcomeMapper<U> = Box::new(move |outcome| {
+    let adapt: ErasedOutcomeMapper<U> = Box::new(move |outcome| {
       // `map` stays a `UserValue` until `inner` has returned, because a panic of `inner` drops it.
       let adapted = inner.into_inner()(outcome);
       map.into_inner()(adapted)
     });
-    PipeToSelfRequest { future: self.future, map: UserValue::new(map) }
+    PipeToSelfRequest { future: self.future, map: UserValue::new(adapt) }
   }
 
   /// Polls the future once on the caller, runs each later poll as an
