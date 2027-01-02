@@ -77,6 +77,7 @@ fraktor-actor (バンドル) ──┬──> fraktor-actor-kernel ──┬─�
 | `manifest_handling.rs` | `ManifestHandling`、`SerializerManifestKind` | W4 |
 | `nesting_depth.rs` | `NestingDepth`、`NestingDepthExceeded` | W4 |
 | `verification_verdict.rs` | `VerificationVerdict` | W5 |
+| `marker_verdict.rs` | `MarkerVerdict` | #3709 |
 | `max_decompressed_size.rs` | `MaxDecompressedSize` | W7 |
 | `decompression_budget.rs` | `DecompressionBudget`、`DecompressionStep` | W7 |
 
@@ -347,6 +348,7 @@ W5 (#67) follows option P2: it adds only the setting `SerializationSettings::wit
 | `ManifestHandling`（W4） | 直列化器の種類（文字列の manifest か、`include_manifest` の真偽）、manifest が空か | `PassString`・`NoHint`・`ResolveType` | `include_manifest` が偽なら決して `ResolveType` にならない（`serialization/WireManifestClassLoadingSpec.scala:66-71` の目的）。文字列の manifest の直列化器には必ず `PassString`（Q3） | `Serialization.scala:213-236` |
 | `NestingDepth`（W4） | 今の深さ、上限 | `enter` は `Ok(次の深さ)` か `Err(NestingDepthExceeded)`（失敗時は深さを進めない）。`exit` は 1 引いた値 | `enter` が失敗するのは「深さ+1 > 上限」のときだけで、失敗時は元の深さが保たれる。成功した `enter` と `exit` の組は深さを元に戻す。上限 32 の既定で 33 段目だけが落ちる（Q3） | `NestedDeserialization.scala:51-61` |
 | `VerificationVerdict`（W5） | 印を持つか、免除の前置きに当たるか、直列化器が `DisabledJavaSerializer` か、Java の警告を出す型か | `Deliver`（検査しない）・`Verify`・`SkipLocal`（`DisabledJavaSerializer` で警告なしの型） | 印か前置きがあれば必ず `Deliver`。`Verify` になるのは印も前置きも無いときだけ（Q4） | `actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:181-222` |
+| `MarkerVerdict` (#3709) | Whether the name is the one of the marker, whether it belongs to the type, whether the marker is abstract, and whether the marker inherits from the type | `Register`, `MarkerName`, `TakenName`, `ConcreteMarker`, or `Cycle` | `Register` exactly when a registry can keep every name and no cycle closes; otherwise the first conflict in the order of the variants. No `.qnt`: the rules are those of a table of names | None. Pekko tests the marker with a type pattern (`Dispatch.scala:190`) |
 | `MaxDecompressedSize`（W7） | 設定の値（`Unlimited` か符号つきの数） | 上限なしか、0 以上のバイト数 | 負の数は上限なしと同じ。0 以上はその値（Q5） | `Decompression.scala:42-58` |
 | `DecompressionBudget`（W7） | 今の合計、今回読んだ数、上限 | `Continue(新しい合計)`・`Exceeded` | 上限ちょうどは通る。上限+1 で落ちる。上限なしは落ちない。合計は減らない。`Exceeded` の後に読み続けない（Q5） | `Decompression.scala:60-77` |
 

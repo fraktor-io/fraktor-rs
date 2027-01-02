@@ -30,7 +30,10 @@ mod support {
 use std::{
   collections::BTreeMap,
   fmt,
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
   thread,
   time::Duration,
 };
@@ -39,12 +42,13 @@ use fraktor_actor::adaptor::TracingLogger;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
+    error::ActorKilledError,
     logging::{
       downcast_log_event, empty_mdc, marker::LogMarkerAdapter, slf4j::Slf4jRecord, Error, Info, LogClass, LogLevel,
       LogMarker, LogPublisher, LoggerInitialized, Mdc, MdcValue, Warning,
     },
-    supervision::{ActorError, FailureCause},
-    Props, UnhandledMessage,
+    supervision::{ActorError, Directive, FailureCause, SupervisorStrategy},
+    Actor, ActorContext, Props, UnhandledMessage,
   },
   event::EventClass,
   message::Message,
@@ -407,5 +411,67 @@ fn the_cause_is_logged_with_every_failure_below_it() {
   let [outer, below @ ..] = lines.as_slice() else { panic!("a cause has a text") };
   assert!(outer.ends_with("outer cause"), "{text}");
   assert_eq!(below, ["Caused by: alloc::string::String: middle cause", "Caused by: &str: root cause"], "{text}");
+  spec.terminate();
+}
+
+/// Fails in `receive` and in its first `post_restart`, and logs what its second one answers.
+struct FailsToRestart {
+  restarts: Arc<AtomicUsize>,
+}
+
+impl FailsToRestart {
+  const SOURCE: &'static str = "TracingLoggerKernelCause";
+}
+
+impl Actor for FailsToRestart {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Err(ActorError::custom("receive failed"))
+  }
+
+  fn post_restart(&mut self, context: &mut ActorContext<'_>, reason: &FailureCause) -> Result<(), ActorError> {
+    if self.restarts.fetch_add(1, Ordering::SeqCst) == 0 {
+      return Err(ActorError::custom(ActorKilledError::new("killed")));
+    }
+    let event = Error::with_failure_cause(reason, Self::SOURCE.to_owned(), 0, "restarted");
+    context.system().event_stream().expect("the system runs").publish(event);
+    Ok(())
+  }
+}
+
+/// Restarts its child whatever it fails with.
+struct AlwaysRestarts;
+
+impl Actor for AlwaysRestarts {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let restarts = Arc::new(AtomicUsize::new(0));
+    let child = context.actor_of(Props::new(move || FailsToRestart { restarts: Arc::clone(&restarts) }), "child")?;
+    context.tell(&child, "fail");
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    SupervisorStrategy::one_for_one(10).with_decider(|_child, _cause| Directive::Restart)
+  }
+}
+
+/// An exception of the kernel below another one records no type name, and a line `Caused by: `
+/// starts with its class all the same, as the one of `StdOutLogger` does.
+#[test]
+fn a_nested_exception_of_the_kernel_is_logged_with_its_class() {
+  let (mut spec, capture) = start("TracingLoggerKernelCauses");
+  let _parent = spec.system_mut().actor_of(Props::new(|| AlwaysRestarts));
+
+  let logged = || {
+    let events = capture.events(|event: &CapturedEvent| event.field("pekkoSource") == Some(FailsToRestart::SOURCE));
+    events.last().and_then(|event| event.field("cause").map(String::from))
+  };
+  spec.await_cond(|| logged().is_some(), Duration::from_secs(5));
+  let text = logged().expect("the error has a cause");
+  let below: Vec<&str> = text.lines().skip(1).collect();
+  assert_eq!(below, ["Caused by: ActorKilledException: killed"], "{text}");
   spec.terminate();
 }

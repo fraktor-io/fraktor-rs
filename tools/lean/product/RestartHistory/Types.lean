@@ -820,6 +820,15 @@ inductive dns.request_ids.question_step.QuestionStep where
 structure dns.request_ids.reserved_ids.ReservedIds where
   words : alloc.vec.Vec Std.U32
 
+/-- [fraktor_actor_domain::dns::resolution::address_scope::AddressScope]
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 29:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dns.resolution.address_scope.AddressScope where
+| LinkLocal : dns.resolution.address_scope.AddressScope
+| SiteLocal : dns.resolution.address_scope.AddressScope
+| Other : dns.resolution.address_scope.AddressScope
+
 /-- [fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache]
     Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 21:0-28:1
     Visibility: public -/
@@ -866,7 +875,7 @@ inductive dns.resolution.numeric_name.NumericName where
   Array Std.U8 16#usize →
   Option Std.U32 →
   dns.resolution.numeric_name.NumericName
-| NamedZone : dns.resolution.numeric_name.NumericName
+| NamedZone : Array Std.U8 16#usize → dns.resolution.numeric_name.NumericName
 | Malformed : dns.resolution.numeric_name.NumericName
 
 /-- [fraktor_actor_domain::dns::resolution::zone::Zone]
@@ -1031,6 +1040,31 @@ inductive event.logger_init_verdict.LoggerInitVerdict where
 | FailWithWarning : event.logger_init_verdict.LoggerInitVerdict
 | FailUnexpected : event.logger_init_verdict.LoggerInitVerdict
 | FailAsk : event.logger_init_verdict.LoggerInitVerdict
+
+/-- [fraktor_actor_domain::event::logger_name_source::LoggerNameSource]
+    Source: 'crates/actor/domain/src/event/logger_name_source.rs', lines 25:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive event.logger_name_source.LoggerNameSource where
+| Explicit : event.logger_name_source.LoggerNameSource
+| LogClass : event.logger_name_source.LoggerNameSource
+| LogSource : event.logger_name_source.LoggerNameSource
+
+/-- [fraktor_actor_domain::event::mdc_keys::MdcKeys]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 26:0-26:19
+    Visibility: public -/
+@[reducible]
+def event.mdc_keys.MdcKeys := Unit
+
+/-- [fraktor_actor_domain::event::message_source::MessageSource]
+    Source: 'crates/actor/domain/src/event/message_source.rs', lines 27:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive event.message_source.MessageSource where
+| Event : event.message_source.MessageSource
+| Throwable : event.message_source.MessageSource
+| NullArgument : event.message_source.MessageSource
+| Missing : event.message_source.MessageSource
 
 /-- [fraktor_actor_domain::event::notification_sequence::NotificationSequence]
     Source: 'crates/actor/domain/src/event/notification_sequence.rs', lines 28:0-33:1
@@ -1997,6 +2031,17 @@ inductive serialization.decompression.gzip_trailer.GzipTrailer where
 | Valid : serialization.decompression.gzip_trailer.GzipTrailer
 | Truncated : serialization.decompression.gzip_trailer.GzipTrailer
 | Mismatch : serialization.decompression.gzip_trailer.GzipTrailer
+
+/-- [fraktor_actor_domain::serialization::marker_verdict::MarkerVerdict]
+    Source: 'crates/actor/domain/src/serialization/marker_verdict.rs', lines 16:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive serialization.marker_verdict.MarkerVerdict where
+| Register : serialization.marker_verdict.MarkerVerdict
+| MarkerName : serialization.marker_verdict.MarkerVerdict
+| TakenName : serialization.marker_verdict.MarkerVerdict
+| ConcreteMarker : serialization.marker_verdict.MarkerVerdict
+| Cycle : serialization.marker_verdict.MarkerVerdict
 
 /-- [fraktor_actor_domain::serialization::serializer_id_verdict::SerializerIdVerdict]
     Source: 'crates/actor/domain/src/serialization/serializer_id_verdict.rs', lines 21:0-28:1

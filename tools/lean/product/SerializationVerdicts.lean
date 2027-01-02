@@ -1,4 +1,6 @@
 import SerializationVerdicts.DecompressionSpec
 import SerializationVerdicts.DecompressionProofs
+import SerializationVerdicts.MarkerSpec
+import SerializationVerdicts.MarkerProofs
 import SerializationVerdicts.Spec
 import SerializationVerdicts.Proofs

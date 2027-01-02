@@ -16,7 +16,7 @@
 
 //! The value a failure raised, as a supervisor sees it.
 
-use alloc::{string::String, vec::Vec};
+use alloc::{format, string::String, vec::Vec};
 use core::any::{self, Any, TypeId};
 use core::fmt;
 use core::iter::{self, Successors};
@@ -265,6 +265,21 @@ impl FailureCause {
   /// cause always names one.
   pub fn logged_name(&self) -> &str {
     self.cause_type().or_else(|| self.message()).unwrap_or("Throwable")
+  }
+
+  /// Returns the text a log event gives this cause, as `Throwable.toString`
+  /// writes it: `<class>: <message>`, or the class alone where the message is
+  /// `null`.
+  ///
+  /// A wrapper of the kernel, such as `ActorInitializationException`, records no
+  /// type name, so its [`kind`](Self::kind) gives the class. A value whose type is
+  /// not known is written as its [`logged_name`](Self::logged_name).
+  pub fn logged_text(&self) -> String {
+    match (self.class_name(), self.message()) {
+      | (Some(class), Some(message)) => format!("{class}: {message}"),
+      | (Some(class), None) => String::from(class),
+      | (None, _) => String::from(self.logged_name()),
+    }
   }
 
   /// Returns whether a log event leaves out the stack trace of this cause, as

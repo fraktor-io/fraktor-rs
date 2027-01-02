@@ -6089,6 +6089,8 @@
   },
   "serialize-messages-verification": {
     "lean": [
+      "tools/lean/product/SerializationVerdicts/MarkerProofs.lean#first_conflict_is_reported",
+      "tools/lean/product/SerializationVerdicts/MarkerProofs.lean#registers_iff_allowed",
       "tools/lean/product/SerializationVerdicts/Proofs.lean#verification_refines"
     ],
     "mbt": [
@@ -6098,7 +6100,7 @@
     "quint": [
       "crates/actor/kernel/specs/interface/serialize_messages_verification_contract.qnt#invariant"
     ],
-    "scope": "A system with serialize-messages writes and reads back each message before an actor gets it, exempts marked types, exempt names and classes that the disabled Java serializer keeps local, and logs a SerializationCheckFailed with the message and the reason when that fails. The replay compares what arrives, what is written and what is logged for each kind of message, alone, inside a DeadLetter, published to two subscribers, and as a management message to a router. A second replay does the same with typed messages, which lie in an envelope, by a known and by an erased type, and with a serializer that keeps what it read."
+    "scope": "A system with serialize-messages writes and reads back each message before an actor gets it, exempts marked types, exempt names and classes that the disabled Java serializer keeps local, and logs a SerializationCheckFailed with the message and the reason when that fails. The replay compares what arrives, what is written and what is logged for each kind of message, alone, inside a DeadLetter, published to two subscribers, and as a management message to a router. A second replay does the same with typed messages, which lie in an envelope, by a known and by an erased type, and with a serializer that keeps what it read. MarkerVerdict registers a marked type exactly when the registry can keep every name and no inheritance cycle closes, and otherwise reports the first conflict."
   },
   "serialization-nesting-bound": {
     "pbt": [
@@ -6487,9 +6489,10 @@
   },
   "failure-cause-logged-name": {
     "pbt": [
-      "crates/actor/bundle/tests/std_out_logger_property_test.rs#a_failure_cause_always_has_a_name_in_an_event"
+      "crates/actor/bundle/tests/std_out_logger_property_test.rs#a_failure_cause_always_has_a_name_in_an_event",
+      "crates/actor/kernel/src/kernel/actor/supervision/failure_cause_test.rs#the_logged_text_starts_with_the_class_also_where_no_type_is_recorded"
     ],
-    "scope": "FailureCause::logged_name is the type name that the cause recorded, or else its message, or else Throwable, and an Error event made from the cause has that name and a throwable. The causes are those that the decider of a real supervisor receives from children that fail with an ActorError, panic with a text (NoCause and Throwable among them) or panic with a value that the runtime does not know, drawn with a fixed seed."
+    "scope": "FailureCause::logged_name is the type name that the cause recorded, or else its message, or else Throwable, and an Error event made from the cause has that name and a throwable. The causes are those that the decider of a real supervisor receives from children that fail with an ActorError, panic with a text (NoCause and Throwable among them) or panic with a value that the runtime does not know, drawn with a fixed seed. FailureCause::logged_text, which both loggers write for a nested cause, starts with the class that the cause recorded or that its kind or value tells, and goes on with the message."
   },
   "std-out-logger-format": {
     "pbt": [
