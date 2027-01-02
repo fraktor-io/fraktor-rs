@@ -420,6 +420,17 @@ negative_control_runs:
     - mbt-replays/persistence-effector-early-stop-mutants.json
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:1020-1023
+  persistence_effector_contract::mutantHandledCommandSkipsTheStashTest:
+    ears_ids:
+    - EARS-PDM-016
+    breaks:
+    - persistence_effector_contract::stopWaitsForTheStash
+    mbt_replays:
+    - mbt-replays/persistence-effector-mutants.json
+    - mbt-replays/persistence-effector-host-model-stops-early-negative.json
+    pekko_sources:
+    - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:318-325
+    - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:1020-1023
   persistence_effector_contract::mutantStashWhileStoppingTest:
     ears_ids:
     - EARS-PDM-016

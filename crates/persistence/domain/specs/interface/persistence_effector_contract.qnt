@@ -206,6 +206,13 @@ module persistence_effector_contract {
     lastAction' = TakeEvent({ event: PersistCompleted }),
   }
 
+  // fraktor-added: negative control, a command that wrote nothing stops the effector although commands wait in the stash.
+  action mutantHandledCommandSkipsTheStash: bool = all {
+    state.phase == Draining and state.handling and state.stashed > 0,
+    state' = moved({ ...state, handling: false, replied: state.replied + 1 }, Stopping, false),
+    lastAction' = TakeEvent({ event: CommandHandled }),
+  }
+
   // fraktor-added: negative control, a command is stashed after a stop was requested.
   action mutantStashWhileStopping: bool = all {
     state' = answered(state, Stash),
@@ -395,6 +402,16 @@ module persistence_effector_contract {
       .then(takeEvent(StopRequested))
       .then(takeCommand).expect(invariant)
       .then(mutantStopSkipsTheStash).expect(not(stopWaitsForTheStash) and not(invariant))
+
+  // fraktor-added: negative control run violating stopWaitsForTheStash after a command that wrote nothing.
+  run mutantHandledCommandSkipsTheStashTest =
+    init
+      .then(takeCommand)
+      .then(takeCommand)
+      .then(takeEvent(StopRequested))
+      .then(takeEvent(RecoveryCompleted))
+      .then(unstash).expect(invariant)
+      .then(mutantHandledCommandSkipsTheStash).expect(not(stopWaitsForTheStash) and not(invariant))
 
   // fraktor-added: negative control run violating everyAdmittedCommandIsAccountedFor.
   run mutantStopDropsTheStashTest =

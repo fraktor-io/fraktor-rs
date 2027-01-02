@@ -270,6 +270,10 @@ fn persistence_effector_rejects_each_broken_effector() {
     ("mutantPersistWhileStoppingTest", "step 3 TakeEvent.accepted: expected true, got false"),
     ("mutantStopSkipsTheStashTest", r#"step 7 TakeEvent.phase: expected {"tag":"Stopping"}, got {"tag":"Draining"}"#),
     ("mutantStopDropsTheStashTest", r#"step 7 TakeEvent.phase: expected {"tag":"Stopping"}, got {"tag":"Draining"}"#),
+    (
+      "mutantHandledCommandSkipsTheStashTest",
+      r#"step 6 TakeEvent.phase: expected {"tag":"Stopping"}, got {"tag":"Draining"}"#,
+    ),
     ("mutantCompletionDropsStopTest", r#"step 5 TakeEvent.phase: expected {"tag":"Ready"}, got {"tag":"Stopping"}"#),
     ("mutantStashWhileStoppingTest", "step 2 TakeCommand.admitted: expected 1, got 0"),
     ("mutantStoppedTakesEventTest", "step 4 TakeEvent.accepted: expected true, got false"),
