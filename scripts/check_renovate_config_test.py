@@ -21,6 +21,14 @@ RENOVATE_JSON = ROOT / "renovate.json"
 EXPECTED_SCHEMA = "https://docs.renovatebot.com/renovate-schema.json"
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 RELEASE_AGE_RE = re.compile(r"^[1-9]\d*\s+days?$")
+FIRST_PARTY_GROUP = "fraktor-config first-party crates"
+FIRST_PARTY_CRATES = (
+    "fraktor-config",
+    "fraktor-config-adaptor-std",
+    "fraktor-config-domain",
+    "fraktor-config-kernel",
+    "fraktor-config-port",
+)
 
 
 def _check_top_level(config: dict[str, Any]) -> list[str]:
@@ -196,6 +204,21 @@ def _matches_quint(rule: dict[str, Any]) -> bool:
     return isinstance(names, list) and "@informalsystems/quint" in names
 
 
+def _check_first_party_fallback(rules: list[dict[str, Any]]) -> list[str]:
+    """Renovate takes a release whose event sync-first-party-crates.yml has lost, whatever the kind of update."""
+    wanted: dict[str, tuple[str, Callable[[Any], bool]]] = {
+        "enabled": ("true", lambda value: value is not True),
+        "groupName": (repr(FIRST_PARTY_GROUP), lambda value: value != FIRST_PARTY_GROUP),
+        "minimumReleaseAge": ("at least one day", lambda value: not RELEASE_AGE_RE.match(str(value))),
+    }
+    return [
+        f"{crate} must have a fallback rule whose {key} is {text}"
+        for crate in FIRST_PARTY_CRATES
+        for key, (text, unsafe) in wanted.items()
+        if unsafe(worst_case_setting(rules, Target("cargo", crate, "Cargo.toml"), key, unsafe))
+    ]
+
+
 def _check_package_rules(config: dict[str, Any], targets: ProtectedTargets) -> list[str]:
     errors: list[str] = []
     rules = config.get("packageRules")
@@ -234,6 +257,7 @@ def _check_package_rules(config: dict[str, Any], targets: ProtectedTargets) -> l
     ]
     if not cargo_internal:
         errors.append("internal /^fraktor-/ workspace crates must be disabled for cargo")
+    errors.extend(_check_first_party_fallback(dict_rules))
 
     for target in targets.quint:
         if _enabled(worst_case_setting(dict_rules, target, "enabled", _enabled)):
@@ -381,12 +405,58 @@ class RenovateConfigNegativeControlTest(unittest.TestCase):
                     "matchUpdateTypes": ["minor", "patch"],
                     "groupName": "python-minor-patch",
                 },
+                {
+                    "description": "Fallback for the first-party crates",
+                    "matchManagers": ["cargo"],
+                    "matchPackageNames": ["/^fraktor-config(-.*)?$/"],
+                    "enabled": True,
+                    "groupName": FIRST_PARTY_GROUP,
+                    "minimumReleaseAge": "1 day",
+                },
             ],
         }
 
     def test_baseline_fixture_is_valid(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(validate_renovate_config(self._valid_config(), Path(tmp), FIXTURE_TARGETS), [])
+
+    def _errors_after(self, edit: Callable[[list[dict[str, Any]]], Any]) -> list[str]:
+        """The violations after `edit` changed the package rules, whose last one is the fallback."""
+        cfg = self._valid_config()
+        edit(cfg["packageRules"])
+        with tempfile.TemporaryDirectory() as tmp:
+            return validate_renovate_config(cfg, Path(tmp), FIXTURE_TARGETS)
+
+    def test_rejects_a_first_party_fallback_that_does_not_apply(self) -> None:
+        def fallback(key: str, text: str) -> list[str]:
+            return [f"{crate} must have a fallback rule whose {key} is {text}" for crate in FIRST_PARTY_CRATES]
+
+        enabled, group = fallback("enabled", "true"), fallback("groupName", repr(FIRST_PARTY_GROUP))
+        age = fallback("minimumReleaseAge", "at least one day")
+        cases: dict[str, tuple[Callable[[list[dict[str, Any]]], Any], list[str]]] = {
+            "missing": (lambda rules: rules.pop(), [*enabled, *group, *age]),
+            "disabled": (lambda rules: rules[-1].update(enabled=False), enabled),
+            "silent about enabled": (lambda rules: rules[-1].pop("enabled"), enabled),
+            "before the disabling rule": (lambda rules: rules.insert(0, rules.pop()), [*enabled, *group]),
+            "before the group of every crate": (lambda rules: rules.insert(3, rules.pop()), group),
+            "without a release age": (lambda rules: rules[-1].pop("minimumReleaseAge"), age),
+            "for patches alone": (lambda rules: rules[-1].update(matchUpdateTypes=["patch"]), [*enabled, *group, *age]),
+        }
+        for name, (edit, expected) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(sorted(self._errors_after(edit)), sorted(expected))
+
+    def test_rejects_a_first_party_fallback_that_leaves_one_crate_out(self) -> None:
+        for left_out in FIRST_PARTY_CRATES:
+            with self.subTest(left_out):
+                names = [crate for crate in FIRST_PARTY_CRATES if crate != left_out]
+                errors = self._errors_after(lambda rules: rules[-1].update(matchPackageNames=names))
+                self.assertEqual(len(errors), 3, errors)
+                self.assertTrue(all(error.startswith(f"{left_out} must have a fallback rule") for error in errors))
+
+    def test_rejects_a_first_party_fallback_that_takes_internal_crates_along(self) -> None:
+        errors = self._errors_after(lambda rules: rules[-1].update(matchPackageNames=["/^fraktor-/"]))
+        self.assertIn("a later packageRule re-enables internal crate fraktor-actor in Cargo.toml", errors)
 
     def test_rejects_pr_concurrent_limit_above_two(self) -> None:
         cfg = copy.deepcopy(self._valid_config())

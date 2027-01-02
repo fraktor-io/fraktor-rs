@@ -1,0 +1,92 @@
+# Takes the releases of first-party crates. `fraktor-io/config-rs` sends the event after crates.io serves
+# every crate of a release (fraktor-io/config-rs#29). Renovate has a fallback rule for a lost event.
+#
+# A release that is resumed sends its event again. A second run finds what the first one left and changes
+# nothing. `xtask sync-first-party-crates` judges the request, and `xtask check-workflows` judges this file.
+name: Sync first-party crates
+
+on:
+  repository_dispatch:
+    types: [first-party-crate-released]
+  # Repeats a lost event by hand.
+  workflow_dispatch:
+    inputs:
+      source_repo:
+        description: Repository that released the crates
+        required: true
+        type: string
+        default: fraktor-io/config-rs
+      version:
+        description: Released version, such as 0.5.0
+        required: true
+        type: string
+      crates:
+        description: Released crates, as a JSON array
+        required: true
+        type: string
+        default: '["fraktor-config-domain","fraktor-config-port","fraktor-config-kernel","fraktor-config-adaptor-std","fraktor-config"]'
+
+permissions: {}
+
+concurrency:
+  group: sync-first-party-crates-${{ github.event.client_payload.source_repo || inputs.source_repo || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Open the pull request
+    if: github.repository == 'fraktor-io/fraktor-rs' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Look for the GitHub App
+        id: config
+        env:
+          APP_ID: ${{ vars.FRAKTOR_RELEASE_SYNC_APP_ID }}
+        run: |
+          if [ -n "$APP_ID" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Skipped the sync, because the variable FRAKTOR_RELEASE_SYNC_APP_ID is not set."
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: ${{ steps.config.outputs.configured == 'true' }}
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - name: Install Rust toolchain
+        if: ${{ steps.config.outputs.configured == 'true' }}
+        run: rustup toolchain install --no-self-update --profile minimal
+      # Compiled before the job has a credential.
+      - name: Build xtask
+        if: ${{ steps.config.outputs.configured == 'true' }}
+        run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
+      - name: Check the request and raise the versions
+        id: prepare
+        if: ${{ steps.config.outputs.configured == 'true' }}
+        env:
+          SOURCE_REPO: ${{ github.event.client_payload.source_repo || inputs.source_repo }}
+          VERSION: ${{ github.event.client_payload.version || inputs.version }}
+          CRATES: ${{ github.event_name == 'workflow_dispatch' && inputs.crates || toJSON(github.event.client_payload.crates) }}
+        run: tools/xtask/target/debug/xtask sync-first-party-crates prepare
+      # Checks do not start for a pull request that `GITHUB_TOKEN` opens.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        if: ${{ steps.prepare.outputs.changed == 'true' }}
+        with:
+          app-id: ${{ vars.FRAKTOR_RELEASE_SYNC_APP_ID }}
+          private-key: ${{ secrets.FRAKTOR_RELEASE_SYNC_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Push the branch and open the Draft pull request
+        if: ${{ steps.prepare.outputs.changed == 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SOURCE_REPO: ${{ github.event.client_payload.source_repo || inputs.source_repo }}
+          VERSION: ${{ github.event.client_payload.version || inputs.version }}
+          CRATES: ${{ github.event_name == 'workflow_dispatch' && inputs.crates || toJSON(github.event.client_payload.crates) }}
+        run: tools/xtask/target/debug/xtask sync-first-party-crates propose

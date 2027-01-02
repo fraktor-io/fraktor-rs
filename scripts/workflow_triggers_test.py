@@ -52,6 +52,9 @@ fingerprint precondition, is replayed as the negative control.
 The mirror job of itf-cache-publish.yml runs against a stand-in `gh` (#4112). It
 sends no asset twice, deletes all but the newest 300, and the jobs that know the
 address of the bucket mask it with its bare host.
+
+sync-first-party-crates.yml reads the event of a first-party release and a run by hand
+alike, one run at a time for each source, and stops with a warning without its App.
 """
 
 from __future__ import annotations
@@ -5393,6 +5396,81 @@ class ItfCacheFetch(unittest.TestCase):
         for name in self.SECRETS:
             self.assertEqual(declared[name], {"required": False})
             self.assertEqual(passed[name], f"${{{{ secrets.{name} }}}}")
+
+
+class SyncFirstPartyCrates(unittest.TestCase):
+    """sync-first-party-crates.yml. `xtask check-workflows` pins its steps, and its tests weaken each of them."""
+
+    # The payload that fraktor-io/config-rs#29 sends.
+    RELEASE = {
+        "source_repo": "fraktor-io/config-rs",
+        "version": "0.5.0",
+        "crates": [
+            "fraktor-config-domain",
+            "fraktor-config-port",
+            "fraktor-config-kernel",
+            "fraktor-config-adaptor-std",
+            "fraktor-config",
+        ],
+    }
+
+    def setUp(self):
+        self.workflow = load("sync-first-party-crates.yml")
+        self.steps = self.workflow["jobs"]["sync"]["steps"]
+
+    def runs(self) -> dict[str, dict]:
+        """The contexts of a run for the event and of a run by hand, for the same release."""
+        action = self.workflow["on"]["repository_dispatch"]["types"][0]
+        # `evaluate` has no toJSON, so the payload carries its result.
+        payload = {**self.RELEASE, "crates_json": json.dumps(self.RELEASE["crates"])}
+        event = context("repository_dispatch", {"action": action, "client_payload": payload}, 1)
+        by_hand = context("workflow_dispatch", {}, 2)
+        by_hand["inputs"] = {**self.RELEASE, "crates": json.dumps(self.RELEASE["crates"])}
+        return {"event": event, "by hand": by_hand}
+
+    def test_the_event_and_a_run_by_hand_give_the_same_request(self):
+        readers = [step for step in self.steps if "SOURCE_REPO" in step.get("env", {})]
+        self.assertEqual([step["run"].split()[-1] for step in readers], ["prepare", "propose"])
+        for name, ctx in self.runs().items():
+            for step in readers:
+                with self.subTest(name, step=step["run"].split()[-1]):
+                    payload_crates = "github.event.client_payload.crates"
+                    crates = step["env"]["CRATES"].replace(f"toJSON({payload_crates})", f"{payload_crates}_json")
+                    expressions = {**step["env"], "CRATES": crates}
+                    env = {key: evaluate(expressions[key], ctx) for key in ("SOURCE_REPO", "VERSION", "CRATES")}
+                    self.assertEqual({**env, "CRATES": json.loads(env["CRATES"])}, {
+                        "SOURCE_REPO": self.RELEASE["source_repo"],
+                        "VERSION": self.RELEASE["version"],
+                        "CRATES": self.RELEASE["crates"],
+                    })
+
+    def test_the_form_offers_the_crates_of_a_release(self):
+        inputs = self.workflow["on"]["workflow_dispatch"]["inputs"]
+        self.assertEqual(json.loads(inputs["crates"]["default"]), self.RELEASE["crates"])
+        self.assertEqual(inputs["source_repo"]["default"], self.RELEASE["source_repo"])
+
+    def test_runs_for_one_source_wait_for_each_other(self):
+        concurrency = self.workflow["concurrency"]
+        self.assertIs(concurrency["cancel-in-progress"], False)
+        prefix, source = re.fullmatch(r"([a-z-]+)(\$\{\{.*\}\})", concurrency["group"]).groups()
+        self.assertEqual(prefix, "sync-first-party-crates-")
+        self.assertEqual({evaluate(source, ctx) for ctx in self.runs().values()}, {self.RELEASE["source_repo"]})
+        self.assertEqual(evaluate(source, context("workflow_dispatch", {}, 3)), "manual")
+
+    def test_without_its_app_it_warns_and_does_nothing(self):
+        for app, configured in (("", False), ("12345", True)):
+            with self.subTest(app=app), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "output"
+                output.touch()
+                env = {**os.environ, "APP_ID": app, "GITHUB_OUTPUT": str(output)}
+                run = subprocess.run(["bash", "-e", "-c", self.steps[0]["run"]], env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(output.read_text(), "configured=true\n" if configured else "")
+                self.assertEqual(run.stdout.startswith("::warning::"), not configured)
+        # A step that is skipped has no outputs, so the last two are skipped as well.
+        skipped = {"steps": {"config": {"outputs": {}}, "prepare": {"outputs": {}}}}
+        for step in self.steps[1:]:
+            self.assertFalse(evaluate(step["if"], {**context("workflow_dispatch", {}, 4), **skipped}))
 
 
 if __name__ == "__main__":

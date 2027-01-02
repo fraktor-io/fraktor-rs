@@ -945,6 +945,352 @@ def check_tests_setup.setup_fault
 @[global_simps, irreducible]
 def contract.CI_SUCCESS_APP_ID : Std.I64 := 6226862#i64
 
+/-- [workflows_domain::first_party_sync::request_fault]:
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 53:0-65:1
+    Visibility: public -/
+def first_party_sync.request_fault
+  (request : first_party_sync.RequestFacts) :
+  Result (Option first_party_sync.RequestFault)
+  := do
+  if request.known_source
+  then
+    if request.valid_version
+    then
+      if request.names_a_crate
+      then
+        if request.names_a_foreign
+        then ok (some first_party_sync.RequestFault.ForeignCrate)
+        else ok none
+      else ok (some first_party_sync.RequestFault.NoCrate)
+    else ok (some first_party_sync.RequestFault.Version)
+  else ok (some first_party_sync.RequestFault.Source)
+
+/-- [workflows_domain::first_party_sync::classify_branch]:
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 99:0-111:1
+    Visibility: public -/
+def first_party_sync.classify_branch
+  (branch : Option first_party_sync.BranchFacts) :
+  Result first_party_sync.SyncBranch
+  := do
+  match branch with
+  | none => ok first_party_sync.SyncBranch.Absent
+  | some facts =>
+    if facts.carries_request
+    then ok first_party_sync.SyncBranch.Synced
+    else
+      let is_own_commit ←
+        if facts.own_author
+        then
+          if facts.own_committer
+          then
+            if facts.own_subject
+            then
+              if facts.parents = 1#usize
+              then ok facts.only_managed_files
+              else ok false
+            else ok false
+          else ok false
+        else ok false
+      if is_own_commit
+      then
+        if facts.preserves_existing_bumps
+        then ok first_party_sync.SyncBranch.Behind
+        else ok first_party_sync.SyncBranch.BehindWithWork
+      else ok first_party_sync.SyncBranch.BehindWithWork
+
+/-- [workflows_domain::first_party_sync::next_step]:
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 127:0-138:1
+    Visibility: public -/
+def first_party_sync.next_step
+  (needed : Bool) (branch : first_party_sync.SyncBranch) (is_open : Bool) :
+  Result first_party_sync.NextStep
+  := do
+  if needed
+  then
+    match branch with
+    | first_party_sync.SyncBranch.Absent =>
+      if is_open
+      then ok first_party_sync.NextStep.PushBranch
+      else ok first_party_sync.NextStep.PushAndOpen
+    | first_party_sync.SyncBranch.Synced =>
+      if is_open
+      then ok first_party_sync.NextStep.Nothing
+      else ok first_party_sync.NextStep.OpenPullRequest
+    | first_party_sync.SyncBranch.Behind =>
+      if is_open
+      then ok first_party_sync.NextStep.PushBranch
+      else ok first_party_sync.NextStep.PushAndOpen
+    | first_party_sync.SyncBranch.BehindWithWork =>
+      ok first_party_sync.NextStep.Refuse
+  else ok first_party_sync.NextStep.Nothing
+
+/-- [workflows_domain::first_party_sync::STEPS]
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 212:0-212:27
+    Visibility: public -/
+@[global_simps, irreducible] def first_party_sync.STEPS : Std.Usize := 7#usize
+
+/-- [workflows_domain::first_party_sync::stands_at]:
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 215:0-226:1 -/
+def first_party_sync.stands_at
+  (role : first_party_sync.StepRole) (index : Std.Usize) : Result Bool := do
+  match role with
+  | first_party_sync.StepRole.CheckConfiguration => ok (index = 0#usize)
+  | first_party_sync.StepRole.Checkout => ok (index = 1#usize)
+  | first_party_sync.StepRole.InstallRust => ok (index = 2#usize)
+  | first_party_sync.StepRole.BuildXtask => ok (index = 3#usize)
+  | first_party_sync.StepRole.Prepare => ok (index = 4#usize)
+  | first_party_sync.StepRole.MintToken => ok (index = 5#usize)
+  | first_party_sync.StepRole.Propose => ok (index = 6#usize)
+  | first_party_sync.StepRole.Other => ok false
+
+/-- [workflows_domain::first_party_sync::may_read_request]:
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 228:0-230:1 -/
+def first_party_sync.may_read_request
+  (role : first_party_sync.StepRole) : Result Bool := do
+  match role with
+  | first_party_sync.StepRole.CheckConfiguration => ok false
+  | first_party_sync.StepRole.Checkout => ok false
+  | first_party_sync.StepRole.InstallRust => ok false
+  | first_party_sync.StepRole.BuildXtask => ok false
+  | first_party_sync.StepRole.Prepare => ok true
+  | first_party_sync.StepRole.MintToken => ok false
+  | first_party_sync.StepRole.Propose => ok true
+  | first_party_sync.StepRole.Other => ok false
+
+/-- [workflows_domain::first_party_sync::may_read_secret]:
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 232:0-234:1 -/
+def first_party_sync.may_read_secret
+  (role : first_party_sync.StepRole) : Result Bool := do
+  match role with
+  | first_party_sync.StepRole.CheckConfiguration => ok false
+  | first_party_sync.StepRole.Checkout => ok false
+  | first_party_sync.StepRole.InstallRust => ok false
+  | first_party_sync.StepRole.BuildXtask => ok false
+  | first_party_sync.StepRole.Prepare => ok false
+  | first_party_sync.StepRole.MintToken => ok true
+  | first_party_sync.StepRole.Propose => ok false
+  | first_party_sync.StepRole.Other => ok false
+
+/-- [workflows_domain::first_party_sync::may_read_token]:
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 236:0-238:1 -/
+def first_party_sync.may_read_token
+  (role : first_party_sync.StepRole) : Result Bool := do
+  match role with
+  | first_party_sync.StepRole.CheckConfiguration => ok false
+  | first_party_sync.StepRole.Checkout => ok false
+  | first_party_sync.StepRole.InstallRust => ok false
+  | first_party_sync.StepRole.BuildXtask => ok false
+  | first_party_sync.StepRole.Prepare => ok false
+  | first_party_sync.StepRole.MintToken => ok false
+  | first_party_sync.StepRole.Propose => ok true
+  | first_party_sync.StepRole.Other => ok false
+
+/-- [workflows_domain::first_party_sync::step_fault]:
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 240:0-258:1 -/
+def first_party_sync.step_fault
+  (step : first_party_sync.SyncStep) (index : Std.Usize) :
+  Result (Option first_party_sync.SyncFault)
+  := do
+  if step.expands_in_script
+  then ok (some first_party_sync.SyncFault.ExpansionInScript)
+  else
+    if step.reads_request
+    then
+      let b ← first_party_sync.may_read_request step.role
+      if b
+      then
+        if step.reads_secret
+        then
+          let b1 ← first_party_sync.may_read_secret step.role
+          if b1
+          then
+            if step.reads_token
+            then
+              let b2 ← first_party_sync.may_read_token step.role
+              if b2
+              then
+                if step.ignores_failure
+                then ok (some first_party_sync.SyncFault.IgnoredFailure)
+                else
+                  if step.reviewed_condition
+                  then
+                    let b3 ← first_party_sync.stands_at step.role index
+                    if b3
+                    then ok none
+                    else ok (some first_party_sync.SyncFault.Steps)
+                  else ok (some first_party_sync.SyncFault.Condition)
+              else ok (some first_party_sync.SyncFault.TokenOutsidePropose)
+            else
+              if step.ignores_failure
+              then ok (some first_party_sync.SyncFault.IgnoredFailure)
+              else
+                if step.reviewed_condition
+                then
+                  let b2 ← first_party_sync.stands_at step.role index
+                  if b2
+                  then ok none
+                  else ok (some first_party_sync.SyncFault.Steps)
+                else ok (some first_party_sync.SyncFault.Condition)
+          else ok (some first_party_sync.SyncFault.SecretOutsideMint)
+        else
+          if step.reads_token
+          then
+            let b1 ← first_party_sync.may_read_token step.role
+            if b1
+            then
+              if step.ignores_failure
+              then ok (some first_party_sync.SyncFault.IgnoredFailure)
+              else
+                if step.reviewed_condition
+                then
+                  let b2 ← first_party_sync.stands_at step.role index
+                  if b2
+                  then ok none
+                  else ok (some first_party_sync.SyncFault.Steps)
+                else ok (some first_party_sync.SyncFault.Condition)
+            else ok (some first_party_sync.SyncFault.TokenOutsidePropose)
+          else
+            if step.ignores_failure
+            then ok (some first_party_sync.SyncFault.IgnoredFailure)
+            else
+              if step.reviewed_condition
+              then
+                let b1 ← first_party_sync.stands_at step.role index
+                if b1
+                then ok none
+                else ok (some first_party_sync.SyncFault.Steps)
+              else ok (some first_party_sync.SyncFault.Condition)
+      else ok (some first_party_sync.SyncFault.RequestOutsideItsSteps)
+    else
+      if step.reads_secret
+      then
+        let b ← first_party_sync.may_read_secret step.role
+        if b
+        then
+          if step.reads_token
+          then
+            let b1 ← first_party_sync.may_read_token step.role
+            if b1
+            then
+              if step.ignores_failure
+              then ok (some first_party_sync.SyncFault.IgnoredFailure)
+              else
+                if step.reviewed_condition
+                then
+                  let b2 ← first_party_sync.stands_at step.role index
+                  if b2
+                  then ok none
+                  else ok (some first_party_sync.SyncFault.Steps)
+                else ok (some first_party_sync.SyncFault.Condition)
+            else ok (some first_party_sync.SyncFault.TokenOutsidePropose)
+          else
+            if step.ignores_failure
+            then ok (some first_party_sync.SyncFault.IgnoredFailure)
+            else
+              if step.reviewed_condition
+              then
+                let b1 ← first_party_sync.stands_at step.role index
+                if b1
+                then ok none
+                else ok (some first_party_sync.SyncFault.Steps)
+              else ok (some first_party_sync.SyncFault.Condition)
+        else ok (some first_party_sync.SyncFault.SecretOutsideMint)
+      else
+        if step.reads_token
+        then
+          let b ← first_party_sync.may_read_token step.role
+          if b
+          then
+            if step.ignores_failure
+            then ok (some first_party_sync.SyncFault.IgnoredFailure)
+            else
+              if step.reviewed_condition
+              then
+                let b1 ← first_party_sync.stands_at step.role index
+                if b1
+                then ok none
+                else ok (some first_party_sync.SyncFault.Steps)
+              else ok (some first_party_sync.SyncFault.Condition)
+          else ok (some first_party_sync.SyncFault.TokenOutsidePropose)
+        else
+          if step.ignores_failure
+          then ok (some first_party_sync.SyncFault.IgnoredFailure)
+          else
+            if step.reviewed_condition
+            then
+              let b ← first_party_sync.stands_at step.role index
+              if b
+              then ok none
+              else ok (some first_party_sync.SyncFault.Steps)
+            else ok (some first_party_sync.SyncFault.Condition)
+
+/-- [workflows_domain::first_party_sync::steps_fault]: loop 0:
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 262:2-274:1 -/
+@[rust_loop]
+def first_party_sync.steps_fault_loop
+  (steps : Slice first_party_sync.SyncStep) (index : Std.Usize) :
+  Result (Option first_party_sync.SyncFault)
+  := do
+  let i := Slice.len steps
+  if index < i
+  then
+    let ss ← Slice.index_usize steps index
+    let fault ← first_party_sync.step_fault ss index
+    let b := core.option.Option.is_some fault
+    if b
+    then ok fault
+    else
+      let index1 ← index + 1#usize
+      first_party_sync.steps_fault_loop steps index1
+  else
+    let i1 := Slice.len steps
+    if i1 = first_party_sync.STEPS
+    then ok none
+    else ok (some first_party_sync.SyncFault.Steps)
+partial_fixpoint
+
+/-- [workflows_domain::first_party_sync::steps_fault]:
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 260:0-274:1 -/
+@[reducible]
+def first_party_sync.steps_fault
+  (steps : Slice first_party_sync.SyncStep) :
+  Result (Option first_party_sync.SyncFault)
+  := do
+  first_party_sync.steps_fault_loop steps 0#usize
+
+/-- [workflows_domain::first_party_sync::sync_workflow_fault]:
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 277:0-285:1
+    Visibility: public -/
+def first_party_sync.sync_workflow_fault
+  (frame : first_party_sync.SyncFrame)
+  (steps : Slice first_party_sync.SyncStep) :
+  Result (Option first_party_sync.SyncFault)
+  := do
+  if frame.reviewed_triggers
+  then
+    if frame.no_permissions
+    then
+      if frame.reviewed_group
+      then
+        if frame.unknown_key
+        then ok (some first_party_sync.SyncFault.Workflow)
+        else
+          if frame.only_job
+          then
+            if frame.guarded
+            then
+              if frame.hosted
+              then
+                if frame.reads_contents
+                then first_party_sync.steps_fault steps
+                else ok (some first_party_sync.SyncFault.Job)
+              else ok (some first_party_sync.SyncFault.Job)
+            else ok (some first_party_sync.SyncFault.Job)
+          else ok (some first_party_sync.SyncFault.Job)
+      else ok (some first_party_sync.SyncFault.Workflow)
+    else ok (some first_party_sync.SyncFault.Workflow)
+  else ok (some first_party_sync.SyncFault.Workflow)
+
 /-- [workflows_domain::heavy::hourly_runs::running]:
     Source: 'workflows-domain/src/heavy/hourly_runs.rs', lines 14:0-22:1 -/
 def heavy.hourly_runs.running
@@ -2389,7 +2735,7 @@ def itf_cache_publish.mirror_fault
     else ok (some itf_cache_publish.MirrorFault.Prerelease)
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 52:0-61:1
+    Source: 'workflows-domain/src/lib.rs', lines 53:0-62:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -2450,7 +2796,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 95:0-100:1
+    Source: 'workflows-domain/src/lib.rs', lines 96:0-101:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -2462,7 +2808,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 103:0-105:1
+    Source: 'workflows-domain/src/lib.rs', lines 104:0-106:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -2479,7 +2825,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 131:0-143:1
+    Source: 'workflows-domain/src/lib.rs', lines 132:0-144:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -2497,7 +2843,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 166:0-176:1
+    Source: 'workflows-domain/src/lib.rs', lines 167:0-177:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -2512,7 +2858,7 @@ def main_cadence_fault
     else ok (some MainCadenceFault.NoHourlySchedule)
 
 /-- [workflows_domain::lean_queue_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 189:0-199:1
+    Source: 'workflows-domain/src/lib.rs', lines 190:0-200:1
     Visibility: public -/
 def lean_queue_fault
   (isolated : Bool) (serial : Bool) (queued : Bool) :
@@ -2528,7 +2874,7 @@ def lean_queue_fault
   else ok (some LeanQueueFault.Workflow)
 
 /-- [workflows_domain::base_syn_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 212:0-220:1
+    Source: 'workflows-domain/src/lib.rs', lines 213:0-221:1
     Visibility: public -/
 def base_syn_fault
   (schedule_pinned : Bool) (other_events_preserved : Bool) :
@@ -2542,7 +2888,7 @@ def base_syn_fault
   else ok (some BaseSynFault.ScheduleUnpinned)
 
 /-- [workflows_domain::job_with_continue_on_error]: loop 0:
-    Source: 'workflows-domain/src/lib.rs', lines 225:2-233:1
+    Source: 'workflows-domain/src/lib.rs', lines 226:2-234:1
     Visibility: public -/
 @[rust_loop]
 def job_with_continue_on_error_loop
@@ -2562,7 +2908,7 @@ def job_with_continue_on_error_loop
 partial_fixpoint
 
 /-- [workflows_domain::job_with_continue_on_error]:
-    Source: 'workflows-domain/src/lib.rs', lines 223:0-233:1
+    Source: 'workflows-domain/src/lib.rs', lines 224:0-234:1
     Visibility: public -/
 @[reducible]
 def job_with_continue_on_error

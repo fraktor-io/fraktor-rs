@@ -726,6 +726,11 @@ mod step_script;
 #[path = "workflows_policy/check_needs.rs"]
 mod check_needs;
 
+/// `xtask sync-first-party-crates` leaves one pull request for a release, whoever acts in between.
+#[cfg(unix)]
+#[path = "workflows_policy/first_party_sync.rs"]
+mod first_party_sync;
+
 /// Replays `itf_cache_fetch_policy_boundary.qnt` (#4112). The edits of the model are made in the real
 /// action and the real workflows, and `xtask check-workflows` judges each of the files that they leave. In a negative control the command does not see one edit, so that it answers as it would
 /// without the rule.
