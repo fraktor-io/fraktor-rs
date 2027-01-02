@@ -59,24 +59,26 @@ inductive effector.command_decision.CommandDecision where
 | Discard : effector.command_decision.CommandDecision
 
 /-- [fraktor_persistence_domain::effector::effector_event::EffectorEvent]
-    Source: 'crates/persistence/domain/src/effector/effector_event.rs', lines 13:0-24:1
+    Source: 'crates/persistence/domain/src/effector/effector_event.rs', lines 13:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive effector.effector_event.EffectorEvent where
 | RecoveryCompleted : effector.effector_event.EffectorEvent
 | PersistStarted : effector.effector_event.EffectorEvent
 | PersistCompleted : effector.effector_event.EffectorEvent
+| CommandHandled : effector.effector_event.EffectorEvent
 | StopRequested : effector.effector_event.EffectorEvent
 | Terminated : effector.effector_event.EffectorEvent
 
 /-- [fraktor_persistence_domain::effector::effector_phase::EffectorPhase]
-    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 16:0-33:1
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 16:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive effector.effector_phase.EffectorPhase where
 | Recovering : Bool → effector.effector_phase.EffectorPhase
 | Ready : effector.effector_phase.EffectorPhase
 | Persisting : Bool → effector.effector_phase.EffectorPhase
+| Draining : effector.effector_phase.EffectorPhase
 | Stopping : effector.effector_phase.EffectorPhase
 | Stopped : effector.effector_phase.EffectorPhase
 

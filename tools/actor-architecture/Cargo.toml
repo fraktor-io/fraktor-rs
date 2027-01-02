@@ -10,14 +10,23 @@ publish = false
 # fraktor-actor-typed-domain (#431), which may not have dependencies of their own. In the root
 # workspace only the crates of the cluster may depend on the first three. The registered replays are
 # ignored tests, as in every `quint_replays` target: `xtask replay-pool` runs them.
+#
+# The contract of fraktor-persistence-domain also runs on the event sourced actor of
+# fraktor-persistence-typed-kernel. The classic persistence crates may not use a typed one (#3410).
 [dev-dependencies]
 anyhow = "1.0"
 archunit = "=0.0.4"
+fraktor-actor-kernel = { path = "../../crates/actor/kernel" }
 fraktor-actor-typed-domain = { path = "../../crates/actor-typed/domain" }
+fraktor-actor-typed-kernel = { path = "../../crates/actor-typed/kernel" }
 fraktor-cluster-domain = { path = "../../crates/cluster/domain" }
 fraktor-cluster-sharding-domain = { path = "../../crates/cluster-sharding/domain" }
 fraktor-distributed-data-domain = { path = "../../crates/distributed-data/domain" }
+fraktor-persistence-kernel = { path = "../../crates/persistence/kernel" }
+fraktor-persistence-testkit = { path = "../../crates/persistence-testkit/bundle" }
+fraktor-persistence-typed-kernel = { path = "../../crates/persistence-typed/kernel" }
 fraktor-testkit-itf = { path = "../fraktor-testkit-itf" }
+fraktor-testkit-typed = { path = "../../crates/actor-testkit-typed/bundle" }
 quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }
 syn = { version = "2", features = ["extra-traits", "full"] }

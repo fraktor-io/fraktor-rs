@@ -17,6 +17,8 @@ pub enum EffectorEvent {
   PersistStarted,
   /// The store confirmed the in-flight write.
   PersistCompleted,
+  /// A command handler finished without a write.
+  CommandHandled,
   /// The effector was asked to stop.
   StopRequested,
   /// The stopping effector terminated.

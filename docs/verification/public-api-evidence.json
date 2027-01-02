@@ -1008,7 +1008,8 @@
   "cluster-member-age": {
     "lean": [
       "tools/lean/product/ClusterDomain/Proofs.lean#compare_rise_refines",
-      "tools/lean/product/ClusterDomain/Proofs.lean#rise_is_the_order_of_up_numbers",
+      "tools/lean/product/ClusterDomain/Proofs.lean#highest_number_ties_with_not_up",
+      "tools/lean/product/ClusterDomain/Proofs.lean#lower_number_is_older_than_not_up",
       "tools/lean/product/ClusterDomain/Proofs.lean#is_older_refines",
       "tools/lean/product/ClusterDomain/Proofs.lean#older_is_asymmetric",
       "tools/lean/product/ClusterDomain/Proofs.lean#older_is_total"
@@ -1087,7 +1088,7 @@
     "quint": [
       "crates/cluster/domain/specs/interface/member_status_contract.qnt#invariant"
     ],
-    "scope": "Exactly the numbers below the one that stands for a member that is not up are numbers of a member."
+    "scope": "Every 32-bit integer is a number of a member, also the one that stands for a member that is not up."
   },
   "ddata-lww-clock": {
     "lean": [
@@ -3159,6 +3160,8 @@
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#persist_starts_only_from_ready",
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#stopped_is_terminal",
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#stop_request_is_kept",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#stop_waits_for_the_stash",
+      "tools/lean/product/PersistenceKernelDomain/Proofs.lean#completed_work_drains_the_stash",
       "tools/lean/product/PersistenceKernelDomain/Proofs.lean#command_gate_spec"
     ],
     "mbt": [
@@ -3167,7 +3170,7 @@
     "quint": [
       "crates/persistence/domain/specs/interface/persistence_effector_contract.qnt#invariant"
     ],
-    "scope": "Move the effector through recovery, ready, persisting and stopping phases and gate commands into handle, stash, overflow or discard, in the persistence domain value object and Lean 4."
+    "scope": "Move the effector through recovery, ready, persisting, draining and stopping phases, let a stop wait for the stashed commands, and gate commands into handle, stash, overflow or discard, in the persistence domain value object and Lean 4. A running event sourced actor replays the runs that end with a stop."
   },
   "persistence-event-adapters": {
     "mbt": [

@@ -49,15 +49,10 @@ def upNumber : Option I32 → Int
   | none => notUpNumber
   | some number => number.val
 
-/-- When a member came up: later than every number for a member that is not up. -/
-def rise : Option I32 → WithTop Int
-  | none => ⊤
-  | some number => (number.val : WithTop Int)
-
-/-- `olderInOneDataCenter`: the member that came up earlier is older, and the lower address decides
-between two that came up together (`Member.scala:88-91`). -/
+/-- `olderInOneDataCenter`: the lower number is older, and the lower address decides between equal
+numbers, also when one of them is the one of a member that is not up (`Member.scala:88-91`). -/
 def Older (mine theirs : Option I32) (address : Ordering) : Prop :=
-  rise mine < rise theirs ∨ (rise mine = rise theirs ∧ address = .lt)
+  upNumber mine < upNumber theirs ∨ (upNumber mine = upNumber theirs ∧ address = .lt)
 
 /-- `ordered`: the address decides, and then the uid as a signed integer (`Member.scala:352-356`). -/
 def nodeOrder (address : Ordering) (mine theirs : Int) : Ordering :=

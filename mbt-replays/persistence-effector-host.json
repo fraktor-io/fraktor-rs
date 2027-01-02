@@ -1,0 +1,21 @@
+{
+  "spec": "crates/persistence/domain/specs/interface/persistence_effector_contract.qnt",
+  "source": "tools/actor-architecture/tests/quint_replays/persistence_effector_host_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-typed-kernel",
+  "target_files": [
+    "crates/persistence-typed/kernel/src/internal/effector_cell.rs",
+    "crates/persistence-typed/kernel/src/internal/effector_host.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-effector-host-model-stops-early-negative",
+    "persistence-effector-host-stops-early-negative"
+  ],
+  "manifest": "tools/actor-architecture/Cargo.toml",
+  "target": "quint_replays",
+  "test": "persistence_effector_host_mbt::a_stop_waits_for_the_write_and_every_stashed_command",
+  "job": "quint",
+  "step": "Cluster domain MBT"
+}

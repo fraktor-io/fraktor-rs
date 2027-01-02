@@ -373,34 +373,55 @@ theorem redelivery_policy_spec (p : RedeliveryPolicy) (sent_at now n : U64) :
 def StopPending : EffectorPhase → Prop
   | .Recovering s | .Persisting s => s = true
   | .Ready => False
-  | .Stopping | .Stopped => True
+  | .Draining | .Stopping | .Stopped => True
 
-/- A write starts only from `Ready`, never during recovery or after a stop request. -/
-theorem persist_starts_only_from_ready (p : EffectorPhase) :
-    EffectorPhase.on_event p EffectorEvent.PersistStarted ⦃ r =>
-      ∀ q, r = some q → p = EffectorPhase.Ready ∧ q = EffectorPhase.Persisting false ⦄ := by
+/- A write starts only where commands are handled, never during a recovery or another write, and it
+keeps a requested stop (`Running.scala:719-728,882-890`). -/
+theorem persist_starts_only_from_ready (p : EffectorPhase) (n : U64) :
+    EffectorPhase.on_event p EffectorEvent.PersistStarted n ⦃ r =>
+      ∀ q, r = some q →
+        (p = EffectorPhase.Ready ∧ q = EffectorPhase.Persisting false) ∨
+        (p = EffectorPhase.Draining ∧ q = EffectorPhase.Persisting true) ⦄ := by
   cases p <;> simp [EffectorPhase.on_event]
 
 /- `Stopped` is terminal, and `Stopped` is reached only from `Stopping`. -/
-theorem stopped_is_terminal (p : EffectorPhase) (e : EffectorEvent) :
-    EffectorPhase.on_event EffectorPhase.Stopped e = ok none ∧
-    EffectorPhase.on_event p e ⦃ r =>
+theorem stopped_is_terminal (p : EffectorPhase) (e : EffectorEvent) (n : U64) :
+    EffectorPhase.on_event EffectorPhase.Stopped e n = ok none ∧
+    EffectorPhase.on_event p e n ⦃ r =>
       r = some EffectorPhase.Stopped → p = EffectorPhase.Stopping ∧ e = EffectorEvent.Terminated ⦄ := by
   cases p <;> cases e <;> simp [EffectorPhase.on_event] <;> split_ifs <;> simp
 
-/- A requested stop is never forgotten: no event returns the effector to `Ready` or a new write. -/
-theorem stop_request_is_kept (p : EffectorPhase) (e : EffectorEvent) (hp : StopPending p) :
-    EffectorPhase.on_event p e ⦃ r => ∀ q, r = some q → StopPending q ⦄ := by
-  cases p <;> cases e <;> simp_all [StopPending, EffectorPhase.on_event]
+/- A requested stop is never forgotten: no event returns the effector to `Ready`. -/
+theorem stop_request_is_kept (p : EffectorPhase) (e : EffectorEvent) (n : U64) (hp : StopPending p) :
+    EffectorPhase.on_event p e n ⦃ r => ∀ q, r = some q → StopPending q ⦄ := by
+  cases p <;> cases e <;> simp_all [StopPending, EffectorPhase.on_event] <;> split_ifs <;> simp
 
-/- Only `Ready` handles commands; recovery and writes stash below the capacity and overflow at it;
-a pending stop discards (`StashManagement.scala:43-72`, `Running.scala:758-765`). -/
+/- The effector begins to stop only while no command waits in the stash
+(`Running.scala:287-290,1020-1023`, `ReplayingEvents.scala:307-331`). -/
+theorem stop_waits_for_the_stash (p : EffectorPhase) (e : EffectorEvent) (n : U64)
+    (running : p ≠ EffectorPhase.Stopping) :
+    EffectorPhase.on_event p e n ⦃ r => r = some EffectorPhase.Stopping → n.val = 0 ⦄ := by
+  cases p <;> cases e <;> simp_all [EffectorPhase.on_event] <;> split_ifs <;> simp_all
+
+/- Work that completes with a stop pending ends in the stop exactly when the stash is empty, and
+otherwise goes on with the stash (`Running.scala:1020-1023`, `StashManagement.scala:75-88`). -/
+theorem completed_work_drains_the_stash (n : U64) :
+    let next := if n.val = 0 then EffectorPhase.Stopping else EffectorPhase.Draining
+    EffectorPhase.on_event (EffectorPhase.Recovering true) EffectorEvent.RecoveryCompleted n = ok (some next) ∧
+    EffectorPhase.on_event (EffectorPhase.Persisting true) EffectorEvent.PersistCompleted n = ok (some next) ∧
+    EffectorPhase.on_event EffectorPhase.Draining EffectorEvent.CommandHandled n = ok (some next) := by
+  have zero : n = 0#u64 ↔ n.val = 0 := ⟨fun h => by simp [h], fun h => UScalar.eq_of_val_eq (h.trans (by simp))⟩
+  by_cases h : n.val = 0 <;> simp [EffectorPhase.on_event, zero, h]
+
+/- `Ready` and `Draining` handle commands; recovery and writes stash below the capacity and overflow at
+it; every other phase with a pending stop discards (`StashManagement.scala:43-88`,
+`Running.scala:758-765`). -/
 theorem command_gate_spec (p : EffectorPhase) (n c : U64) :
     EffectorPhase.on_command p n c ⦃ d =>
-      (d = CommandDecision.Handle ↔ p = EffectorPhase.Ready) ∧
+      (d = CommandDecision.Handle ↔ p = EffectorPhase.Ready ∨ p = EffectorPhase.Draining) ∧
       (d = CommandDecision.Stash → n.val < c.val) ∧
       (d = CommandDecision.Overflow → c.val ≤ n.val) ∧
-      (d = CommandDecision.Discard ↔ StopPending p) ⦄ := by
+      (d = CommandDecision.Discard ↔ StopPending p ∧ p ≠ EffectorPhase.Draining) ⦄ := by
   cases p <;> simp only [EffectorPhase.on_command, StopPending] <;> (try split_ifs) <;> simp_all
 
 /- Classic FIFO command admission (`Eventsourced.scala:280-313`, `Stash.scala:148-186`):
@@ -483,6 +504,8 @@ theorem command_with_backlog_gate_spec (p : EffectorPhase) (n : U64) (cap : Opti
         · simp only [WP.spec_ok, reduceCtorEq, false_and, iff_false, false_iff, true_iff, not_false_eq_true,
             Option.some.injEq, forall_eq', exists_eq_left', or_true, true_and]
           exact ⟨fun hlt' => by scalar_tac, by scalar_tac⟩
+  | Draining =>
+    simp [EffectorPhase.on_command_with_backlog, StopPending]
   | Stopping =>
     simp [EffectorPhase.on_command_with_backlog, StopPending]
   | Stopped =>

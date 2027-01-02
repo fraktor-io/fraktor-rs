@@ -262,7 +262,7 @@ def durable_state_revision.DurableStateRevision.accepts
   | some expected => ok (proposed.raw = expected)
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::INITIAL]
-    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 37:2-37:71
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 39:2-39:71
     Visibility: public -/
 @[global_simps, irreducible]
 def effector.effector_phase.EffectorPhase.INITIAL
@@ -270,22 +270,26 @@ def effector.effector_phase.EffectorPhase.INITIAL
   effector.effector_phase.EffectorPhase.Recovering false
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::on_event]:
-    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 41:2-54:3
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 47:2-66:3
     Visibility: public -/
 def effector.effector_phase.EffectorPhase.on_event
   (self : effector.effector_phase.EffectorPhase)
-  (event : effector.effector_event.EffectorEvent) :
+  (event : effector.effector_event.EffectorEvent) (stashed : Std.U64) :
   Result (Option effector.effector_phase.EffectorPhase)
   := do
   match self with
-  | effector.effector_phase.EffectorPhase.Recovering stop_requested =>
+  | effector.effector_phase.EffectorPhase.Recovering b =>
     match event with
     | effector.effector_event.EffectorEvent.RecoveryCompleted =>
-      if stop_requested
-      then ok (some effector.effector_phase.EffectorPhase.Stopping)
+      if b
+      then
+        if stashed = 0#u64
+        then ok (some effector.effector_phase.EffectorPhase.Stopping)
+        else ok (some effector.effector_phase.EffectorPhase.Draining)
       else ok (some effector.effector_phase.EffectorPhase.Ready)
     | effector.effector_event.EffectorEvent.PersistStarted => ok none
     | effector.effector_event.EffectorEvent.PersistCompleted => ok none
+    | effector.effector_event.EffectorEvent.CommandHandled => ok none
     | effector.effector_event.EffectorEvent.StopRequested =>
       ok (some (effector.effector_phase.EffectorPhase.Recovering true))
     | effector.effector_event.EffectorEvent.Terminated => ok none
@@ -295,25 +299,49 @@ def effector.effector_phase.EffectorPhase.on_event
     | effector.effector_event.EffectorEvent.PersistStarted =>
       ok (some (effector.effector_phase.EffectorPhase.Persisting false))
     | effector.effector_event.EffectorEvent.PersistCompleted => ok none
+    | effector.effector_event.EffectorEvent.CommandHandled =>
+      ok (some effector.effector_phase.EffectorPhase.Ready)
     | effector.effector_event.EffectorEvent.StopRequested =>
-      ok (some effector.effector_phase.EffectorPhase.Stopping)
+      if stashed = 0#u64
+      then ok (some effector.effector_phase.EffectorPhase.Stopping)
+      else ok (some effector.effector_phase.EffectorPhase.Draining)
     | effector.effector_event.EffectorEvent.Terminated => ok none
-  | effector.effector_phase.EffectorPhase.Persisting stop_requested =>
+  | effector.effector_phase.EffectorPhase.Persisting b =>
     match event with
     | effector.effector_event.EffectorEvent.RecoveryCompleted => ok none
     | effector.effector_event.EffectorEvent.PersistStarted => ok none
     | effector.effector_event.EffectorEvent.PersistCompleted =>
-      if stop_requested
-      then ok (some effector.effector_phase.EffectorPhase.Stopping)
+      if b
+      then
+        if stashed = 0#u64
+        then ok (some effector.effector_phase.EffectorPhase.Stopping)
+        else ok (some effector.effector_phase.EffectorPhase.Draining)
       else ok (some effector.effector_phase.EffectorPhase.Ready)
+    | effector.effector_event.EffectorEvent.CommandHandled => ok none
     | effector.effector_event.EffectorEvent.StopRequested =>
       ok (some (effector.effector_phase.EffectorPhase.Persisting true))
+    | effector.effector_event.EffectorEvent.Terminated => ok none
+  | effector.effector_phase.EffectorPhase.Draining =>
+    match event with
+    | effector.effector_event.EffectorEvent.RecoveryCompleted => ok none
+    | effector.effector_event.EffectorEvent.PersistStarted =>
+      ok (some (effector.effector_phase.EffectorPhase.Persisting true))
+    | effector.effector_event.EffectorEvent.PersistCompleted => ok none
+    | effector.effector_event.EffectorEvent.CommandHandled =>
+      if stashed = 0#u64
+      then ok (some effector.effector_phase.EffectorPhase.Stopping)
+      else ok (some effector.effector_phase.EffectorPhase.Draining)
+    | effector.effector_event.EffectorEvent.StopRequested =>
+      if stashed = 0#u64
+      then ok (some effector.effector_phase.EffectorPhase.Stopping)
+      else ok (some effector.effector_phase.EffectorPhase.Draining)
     | effector.effector_event.EffectorEvent.Terminated => ok none
   | effector.effector_phase.EffectorPhase.Stopping =>
     match event with
     | effector.effector_event.EffectorEvent.RecoveryCompleted => ok none
     | effector.effector_event.EffectorEvent.PersistStarted => ok none
     | effector.effector_event.EffectorEvent.PersistCompleted => ok none
+    | effector.effector_event.EffectorEvent.CommandHandled => ok none
     | effector.effector_event.EffectorEvent.StopRequested =>
       ok (some effector.effector_phase.EffectorPhase.Stopping)
     | effector.effector_event.EffectorEvent.Terminated =>
@@ -323,11 +351,12 @@ def effector.effector_phase.EffectorPhase.on_event
     | effector.effector_event.EffectorEvent.RecoveryCompleted => ok none
     | effector.effector_event.EffectorEvent.PersistStarted => ok none
     | effector.effector_event.EffectorEvent.PersistCompleted => ok none
+    | effector.effector_event.EffectorEvent.CommandHandled => ok none
     | effector.effector_event.EffectorEvent.StopRequested => ok none
     | effector.effector_event.EffectorEvent.Terminated => ok none
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::on_command]:
-    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 59:2-71:3
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 71:2-83:3
     Visibility: public -/
 def effector.effector_phase.EffectorPhase.on_command
   (self : effector.effector_phase.EffectorPhase) (stashed : Std.U64)
@@ -351,13 +380,15 @@ def effector.effector_phase.EffectorPhase.on_command
       if stashed < stash_capacity
       then ok effector.command_decision.CommandDecision.Stash
       else ok effector.command_decision.CommandDecision.Overflow
+  | effector.effector_phase.EffectorPhase.Draining =>
+    ok effector.command_decision.CommandDecision.Handle
   | effector.effector_phase.EffectorPhase.Stopping =>
     ok effector.command_decision.CommandDecision.Discard
   | effector.effector_phase.EffectorPhase.Stopped =>
     ok effector.command_decision.CommandDecision.Discard
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::on_command_with_backlog]:
-    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 79:2-110:3
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 91:2-122:3
     Visibility: public -/
 def effector.effector_phase.EffectorPhase.on_command_with_backlog
   (self : effector.effector_phase.EffectorPhase) (stashed : Std.U64)
@@ -395,6 +426,8 @@ def effector.effector_phase.EffectorPhase.on_command_with_backlog
         if stashed < capacity
         then ok effector.command_decision.CommandDecision.Stash
         else ok effector.command_decision.CommandDecision.Overflow
+  | effector.effector_phase.EffectorPhase.Draining =>
+    ok effector.command_decision.CommandDecision.Discard
   | effector.effector_phase.EffectorPhase.Stopping =>
     ok effector.command_decision.CommandDecision.Discard
   | effector.effector_phase.EffectorPhase.Stopped =>
@@ -413,7 +446,7 @@ def effector.stash_overflow_strategy.StashOverflowStrategy.stops_actor
   | effector.stash_overflow_strategy.StashOverflowStrategy.Reply => ok false
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::on_stash_overflow]:
-    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 115:2-121:3
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 127:2-133:3
     Visibility: public -/
 def effector.effector_phase.EffectorPhase.on_stash_overflow
   (self : effector.effector_phase.EffectorPhase)
@@ -427,7 +460,7 @@ def effector.effector_phase.EffectorPhase.on_stash_overflow
   else ok self
 
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::classic_stash_capacity]:
-    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 126:2-132:3
+    Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 138:2-144:3
     Visibility: public -/
 def effector.effector_phase.EffectorPhase.classic_stash_capacity
   (limit : Std.I64) : Result (Option Std.U64) := do

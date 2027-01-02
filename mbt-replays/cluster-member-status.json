@@ -16,6 +16,7 @@
   "negative_controls": [
     "cluster-member-status-removed-rises-negative",
     "cluster-member-status-not-up-is-oldest-negative",
+    "cluster-member-status-not-up-is-youngest-negative",
     "cluster-member-status-merge-forgets-down-negative",
     "cluster-member-status-merge-goes-back-negative",
     "cluster-member-status-age-by-uid-negative",

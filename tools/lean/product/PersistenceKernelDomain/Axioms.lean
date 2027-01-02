@@ -26,6 +26,8 @@ import PersistenceKernelDomain
 #print axioms PersistenceKernelDomain.Proofs.persist_starts_only_from_ready
 #print axioms PersistenceKernelDomain.Proofs.stopped_is_terminal
 #print axioms PersistenceKernelDomain.Proofs.stop_request_is_kept
+#print axioms PersistenceKernelDomain.Proofs.stop_waits_for_the_stash
+#print axioms PersistenceKernelDomain.Proofs.completed_work_drains_the_stash
 #print axioms PersistenceKernelDomain.Proofs.command_gate_spec
 #print axioms PersistenceKernelDomain.Proofs.command_with_backlog_gate_spec
 #print axioms PersistenceKernelDomain.Proofs.command_with_backlog_unbounded_never_overflows

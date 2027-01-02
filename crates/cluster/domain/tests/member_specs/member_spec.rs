@@ -30,10 +30,6 @@ use crate::support::{joining, node, with_status, Node};
 const ALL: [MemberStatus; 9] =
   [Joining, WeaklyUp, Up, Leaving, Exiting, Down, Removed, PreparingForShutdown, ReadyForShutdown];
 
-fn number(value: i32) -> UpNumber {
-  UpNumber::new(value).expect("a number of a member")
-}
-
 fn member(port: u16) -> Member<Node> {
   joining(node("host", port, 0), "default")
 }
@@ -73,31 +69,36 @@ fn a_status_changes_only_as_the_table_allows() {
 /// Lines 103-105.
 #[test]
 fn a_member_comes_up_with_its_number() {
-  let up = member(1).copy_up(number(3)).unwrap();
-  assert_eq!((up.status(), up.up_number()), (Up, Some(number(3))));
-  let again = up.copy_up(number(4)).unwrap();
-  assert_eq!((again.status(), again.up_number()), (Up, Some(number(4))), "a member that is up takes the new number");
-  let refused = with_status(&member(1), Down).copy_up(number(3)).unwrap_err();
+  let up = member(1).copy_up(UpNumber::new(3)).unwrap();
+  assert_eq!((up.status(), up.up_number()), (Up, Some(UpNumber::new(3))));
+  let again = up.copy_up(UpNumber::new(4)).unwrap();
+  assert_eq!(
+    (again.status(), again.up_number()),
+    (Up, Some(UpNumber::new(4))),
+    "a member that is up takes the new number"
+  );
+  let refused = with_status(&member(1), Down).copy_up(UpNumber::new(3)).unwrap_err();
   assert_eq!((refused.from(), refused.to()), (Down, Up));
   assert_eq!(refused.to_string(), "Invalid member status transition [ Down -> Up]");
 }
 
-/// Line 121: `Int.MaxValue` is the number of a member that is not up.
+/// Lines 103-105: `copyUp` takes every `Int`, also the one of a member that is not up (line 121). A leader
+/// reaches it with `1 + youngest.upNumber` (`ClusterDaemon.scala:1500-1501`).
 #[test]
-fn the_number_of_a_member_that_is_not_up_is_no_number() {
-  assert_eq!(UpNumber::new(i32::MAX), None);
-  assert_eq!(UpNumber::new(i32::MAX - 1), Some(UpNumber::MAX));
-  for value in [i32::MIN, -1, 0, 1] {
-    assert_eq!(UpNumber::new(value).map(UpNumber::get), Some(value));
+fn a_member_comes_up_with_every_number() {
+  for value in [i32::MIN, -1, 0, 1, i32::MAX - 1, i32::MAX] {
+    let up = member(1).copy_up(UpNumber::new(value)).unwrap();
+    assert_eq!((up.status(), up.up_number().map(UpNumber::get)), (Up, Some(value)));
   }
+  assert_eq!(UpNumber::new(i32::MAX), UpNumber::MAX);
 }
 
 /// Lines 83-92.
 #[test]
 fn the_older_member_has_the_lower_number_and_then_the_lower_address() {
   let (first, second) = (member(1), member(2));
-  let up = |member: &Member<Node>, value| member.copy_up(number(value)).unwrap();
-  let last = UpNumber::MAX.get();
+  let up = |member: &Member<Node>, value| member.copy_up(UpNumber::new(value)).unwrap();
+  let last = i32::MAX - 1;
   let cases = [
     (up(&second, 1), up(&first, 2), true),
     (up(&second, 2), up(&first, 1), false),
@@ -110,6 +111,28 @@ fn the_older_member_has_the_lower_number_and_then_the_lower_address() {
     (first.clone(), up(&second, last), false),
     (first.clone(), second.clone(), true),
     (second, first, false),
+  ];
+  for (a, b, older) in cases {
+    assert_eq!(a.is_older_than(&b), Ok(older), "{a:?} and {b:?}");
+  }
+}
+
+/// Lines 88-91 and 121: a member that came up with `Int.MaxValue` ties with one that is not up, and the
+/// address decides.
+#[test]
+fn the_highest_number_ties_with_a_member_that_is_not_up() {
+  let (first, second) = (member(1), member(2));
+  let up = |member: &Member<Node>, value| member.copy_up(UpNumber::new(value)).unwrap();
+  let cases = [
+    (up(&second, i32::MAX), first.clone(), false),
+    (first.clone(), up(&second, i32::MAX), true),
+    (up(&first, i32::MAX), second.clone(), true),
+    (second.clone(), up(&first, i32::MAX), false),
+    (up(&first, i32::MAX), up(&second, i32::MAX), true),
+    (up(&second, i32::MAX), up(&first, i32::MAX), false),
+    (up(&second, i32::MAX - 1), up(&first, i32::MAX), true),
+    (up(&first, i32::MAX), up(&second, i32::MAX - 1), false),
+    (up(&first, i32::MAX), first.clone(), false),
   ];
   for (a, b, older) in cases {
     assert_eq!(a.is_older_than(&b), Ok(older), "{a:?} and {b:?}");
@@ -149,9 +172,9 @@ fn a_merge_keeps_the_status_that_is_further_along() {
 /// Lines 206-208.
 #[test]
 fn a_merge_keeps_the_older_view_of_one_status() {
-  let (older, younger) = (member(1).copy_up(number(1)).unwrap(), member(1).copy_up(number(2)).unwrap());
+  let (older, younger) = (member(1).copy_up(UpNumber::new(1)).unwrap(), member(1).copy_up(UpNumber::new(2)).unwrap());
   for (a, b) in [(&older, &younger), (&younger, &older)] {
-    assert_eq!(Member::highest_priority(a.clone(), b.clone()).unwrap().up_number(), Some(number(1)));
+    assert_eq!(Member::highest_priority(a.clone(), b.clone()).unwrap().up_number(), Some(UpNumber::new(1)));
   }
 }
 
