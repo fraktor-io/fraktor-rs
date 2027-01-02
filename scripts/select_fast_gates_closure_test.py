@@ -47,7 +47,6 @@ GATE_DIRECT_SCRIPTS = {
         "ledger/tools/relocate_nodes.py",
         "ledger/tools/report_ledger_1to1.py",
         "ledger/tools/spec_port_gaps_guard.py",
-        "scripts/check_pekko_differences.py",
     ),
     "license": ("tools/license-headers/license_headers.py", "tools/license-headers/check_changed_origins.py"),
     "hygiene": (

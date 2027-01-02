@@ -65,7 +65,6 @@ GATE_AUDIT_COMMANDS = (
     ("ledger", True, ("ledger/tools/relocate_nodes.py", "check")),
     ("ledger", True, ("ledger/tools/report_ledger_1to1.py", "check")),
     ("ledger", False, ("ledger/tools/spec_port_gaps_guard.py",)),
-    ("ledger", True, ("scripts/check_pekko_differences.py",)),
     ("hygiene", False, ("scripts/check_ignored_tests.py",)),
     ("hygiene", False, ("scripts/check_direct_spin_mutex.py",)),
 )

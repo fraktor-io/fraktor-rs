@@ -51,6 +51,7 @@ mod merge_group_split;
 mod merge_line;
 mod mq_concurrency;
 mod non_xtask_report;
+mod pekko_differences;
 mod per_crate_check;
 mod protection_pin;
 mod public_api_coverage;
@@ -346,6 +347,9 @@ fn main() -> ExitCode {
   }
   if args.first().is_some_and(|s| s == "typed-actor-context-tests") {
     return typed_actor_context_tests::execute(&args[1..]);
+  }
+  if args.first().is_some_and(|s| s == "pekko-differences") {
+    return pekko_differences::execute(&args[1..]);
   }
   if matches!(args.first().map(String::as_str), Some("audit" | "capture" | "verify")) {
     return match evidence_audit::execute(&args) {

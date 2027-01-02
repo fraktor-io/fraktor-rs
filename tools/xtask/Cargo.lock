@@ -1587,6 +1587,7 @@ dependencies = [
  "crate-boundary-domain",
  "domain-primitives-domain",
  "forward-trace-domain",
+ "granit-parser",
  "issue-labeler-domain",
  "itf-cache-domain",
  "lean-layer1",
