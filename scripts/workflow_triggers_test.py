@@ -5339,20 +5339,42 @@ class ItfCacheFetch(unittest.TestCase):
             self.fail("round-trip-s3 masks nothing")
 
     def test_only_the_trace_jobs_fetch_and_only_with_the_read_only_secrets(self):
-        jobs = load("ci.yml")["jobs"]
-        calls = {
-            name: [
-                step.get("with", {}) for step in job.get("steps", []) if step.get("uses", "").endswith("/itf-cache-fetch")
-            ]
-            for name, job in jobs.items()
-        }
-        secrets = [f"${{{{ secrets.{name} }}}}" for name in self.SECRETS]
-        expected = [dict(zip(("endpoint", "access-key-id", "secret-access-key"), secrets, strict=True))]
-        found = {name: call for name, call in calls.items() if call}
-        trace_jobs = ("check-tests-workspace", "merge-group-tests", "itf-mbt", "kernel-no-std")
+        secrets = [f"${{{{ runner.environment == 'self-hosted' && secrets.{name} || '' }}}}" for name in self.SECRETS]
+        keys = dict(zip(("endpoint", "access-key-id", "secret-access-key"), secrets, strict=True))
+        routed = ("check-tests-workspace", "merge-group-tests", "itf-mbt", "kernel-no-std", "check-lints", "check-tools", "quint")
         # A runner of GitHub gets no secret and asks the public mirror alone (#4205).
-        self.assertEqual(found, {**{name: expected for name in trace_jobs}, "itf-cache-verify": [{}]})
-        self.assertEqual(jobs["itf-cache-verify"]["runs-on"], "ubuntu-latest")
+        hosted = {
+            ("ci.yml", "itf-cache-verify"),
+            ("linux-coverage.yml", "coverage"),
+            ("cargo-mutants.yml", "baseline"),
+            ("cargo-mutants.yml", "shards"),
+            ("ignored-tests.yml", "run"),
+        }
+        found = {}
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            # Its own tests are in the class above.
+            if path.name == "itf-cache-publish.yml":
+                continue
+            for name, job in load(path.name)["jobs"].items():
+                calls = [step for step in job.get("steps", []) if "itf-cache-fetch" in step.get("uses", "")]
+                if calls:
+                    found[path.name, name] = [step.get("with", {}) for step in calls]
+                    self.assertEqual({step["uses"] for step in calls}, {"./.github/actions/itf-cache-fetch"})
+                    self.assertEqual("self-hosted" in json.dumps(job["runs-on"]), (path.name, name) not in hosted)
+        self.assertEqual(found, {**{("ci.yml", name): [keys] for name in routed}, **{job: [{}] for job in hosted}})
+
+    def test_the_fetch_of_quint_runs_with_its_replays_and_before_code_of_packages(self):
+        steps = load("ci.yml")["jobs"]["quint"]["steps"]
+        at = next(at for at, step in enumerate(steps) if "itf-cache-fetch" in step.get("uses", ""))
+        replay = next(step for step in steps if step.get("name") == "quint-connect MBT")
+        self.assertEqual(steps[at]["if"], replay["if"])
+        self.assertNotIn("npm", json.dumps(steps[:at]))
+
+    def test_the_fetch_of_check_tools_runs_on_every_shard_and_before_code_of_packages(self):
+        steps = load("ci.yml")["jobs"]["check-tools"]["steps"]
+        at = next(at for at, step in enumerate(steps) if "itf-cache-fetch" in step.get("uses", ""))
+        self.assertNotIn("if", steps[at])
+        self.assertNotIn("npm", json.dumps(steps[:at]))
 
     def test_quint_is_installed_only_for_a_missing_trace_and_without_a_secret(self):
         fetch = next(at for at, step in enumerate(self.steps) if step.get("id") == "fetch")

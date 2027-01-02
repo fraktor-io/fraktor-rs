@@ -5,7 +5,8 @@ import WorkflowsPolicy.ItfCachePublish
 
 The logs are public, a fork has no secret, and a build runs code of its dependencies. So the action masks
 every form of the address before a step gets a secret, gives the keys to the fetch alone, and fetches in
-every run. Quint and its packages, which write what no source has (#4205), come last and get no secret. A job reads no trace before it has called the action, and no workflow names a write key. The
+every run. Quint and its packages, which write what no source has (#4205), come last and get no secret. A job reads no trace before it has called the action, and on a runner of
+GitHub it passes no secret to it. No workflow but the publishing one names a write key. The
 definitions are propositions about lists of steps of any length, and the theorems range over every
 combination of facts, with no hypothesis about what a workflow looks like. They do not speak about the text
 of the YAML: how `xtask` reads it is tested with weakened files in
@@ -61,7 +62,18 @@ def TraceKeeps (steps : List TraceStep) : TraceJobFault → Prop
   | .ReadBeforeFetch => ∀ at_ step, steps[at_]? = some step → RunsTests step → Before (· = .Fetch) steps at_
   | .NoRead => TraceStep.Read ∈ steps
 
-/-- One rule of `ci.yml` and its caller, by the fault that breaking it gives. -/
+/-- What a job has to pass to the action. Others than the project operate the runners of GitHub, so a job
+there passes nothing, and elsewhere the bucket asks for the address and the two read-only keys. -/
+def due : TraceRunner → CallSecrets
+  | .GitHub => .Nothing
+  | .Routed => .ReadOnly
+
+/-- The one call that a job may make: it passes what is due, under the condition of the step that reads the
+traces, and has no other key. -/
+def reviewedCall (runner : TraceRunner) : FetchCall :=
+  { secrets := due runner, other_condition := false, unknown_key := false }
+
+/-- One rule of the workflows, by the fault that breaking it gives. -/
 def WiringKeeps (wiring : FetchWiring) : FetchWiringFault → Prop
   | .WriteKey => wiring.names_write_key = false
   | .OtherUser => wiring.other_user = false
@@ -559,7 +571,46 @@ theorem trace_job_can_be_accepted : ∃ steps, trace_job_fault steps = ok none :
     · exact ⟨1, .Fetch, by simp, by simp, rfl⟩
   all_goals simp [TraceKeeps]
 
-/-! ### `ci.yml` and its caller -/
+/-! ### The call of the action -/
+
+/-- Every call on every runner is the reviewed one or a changed one, and a changed one is never taken for a
+fetch. -/
+theorem call_spec (runner : TraceRunner) (call : FetchCall) :
+    (call = reviewedCall runner ∧ fetch_call_step runner call = ok .Fetch) ∨
+      (call ≠ reviewedCall runner ∧ fetch_call_step runner call = ok .ChangedFetch) := by
+  obtain ⟨secrets, condition, key⟩ := call
+  cases runner <;> cases secrets <;> cases condition <;> cases key <;>
+    simp [fetch_call_step, reviewedCall, due]
+
+/-- A call counts as a fetch exactly when it is the reviewed one for the runner. -/
+theorem call_fetches_iff (runner : TraceRunner) (call : FetchCall) :
+    fetch_call_step runner call = ok .Fetch ↔ call = reviewedCall runner := by
+  rcases call_spec runner call with ⟨same, answer⟩ | ⟨other, answer⟩
+  · exact ⟨fun _ => same, fun _ => answer⟩
+  · rw [answer]
+    exact ⟨fun fetches => by simp at fetches, fun same => absurd same other⟩
+
+/-- A call that passes any secret on a runner of GitHub is a changed one. -/
+theorem secret_on_github_is_changed (call : FetchCall) (secret : call.secrets ≠ .Nothing) :
+    fetch_call_step .GitHub call = ok .ChangedFetch := by
+  rcases call_spec .GitHub call with ⟨same, _⟩ | ⟨_, answer⟩
+  · exact absurd (by rw [same]; rfl) secret
+  · exact answer
+
+/-- A job on a runner of GitHub that passes a secret to the action is rejected, whatever else it does and
+however many reviewed calls stand beside that one. -/
+theorem job_with_secret_on_github_rejected (steps : Slice TraceStep) (call : FetchCall) (step : TraceStep)
+    (secret : call.secrets ≠ .Nothing) (made : fetch_call_step .GitHub call = ok step)
+    (member : step ∈ steps.val) : trace_job_fault steps = ok (some .ChangedFetch) := by
+  have same : TraceStep.ChangedFetch = step := by
+    simpa [secret_on_github_is_changed call secret] using made
+  exact changed_call_rejected steps (same ▸ member)
+
+/-- On each kind of runner there is a call that is accepted. -/
+theorem call_can_be_reviewed (runner : TraceRunner) : ∃ call, fetch_call_step runner call = ok .Fetch :=
+  ⟨reviewedCall runner, (call_fetches_iff runner _).mpr rfl⟩
+
+/-! ### The secrets in the workflows -/
 
 /-- Every combination of facts gets an answer, and it means what `Answer` says. -/
 theorem wiring_spec (wiring : FetchWiring) :
@@ -572,12 +623,12 @@ theorem wiring_spec (wiring : FetchWiring) :
       | (refine ⟨by simp [WiringKeeps], fun earlier low => ?_⟩
          cases earlier <;> simp_all [WiringKeeps, wiringRank])
 
-/-- The answer about the two workflows is the one that `Answer` describes, and no other one. -/
+/-- The answer about the workflows is the one that `Answer` describes, and no other one. -/
 theorem wiring_iff (wiring : FetchWiring) (answer : Option FetchWiringFault) :
     fetch_wiring_fault wiring = ok answer ↔ Answer (WiringKeeps wiring) wiringRank answer :=
   iff_of_spec (by intro a b; cases a <;> cases b <;> simp [wiringRank]) (wiring_spec wiring) answer
 
-/-- The two workflows are accepted exactly when they name no write key, give the bucket to no other job,
+/-- The workflows are accepted exactly when they name no write key, give the bucket to no other job,
 keep the secrets optional, and pass them. -/
 theorem wiring_accepted_iff (wiring : FetchWiring) :
     fetch_wiring_fault wiring = ok none ↔ wiring.names_write_key = false ∧ wiring.other_user = false ∧

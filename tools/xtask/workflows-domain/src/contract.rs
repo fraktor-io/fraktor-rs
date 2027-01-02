@@ -168,7 +168,7 @@ pub const CI_ONLY: &[&str] = &[
 ];
 /// The manual cargo-mutants workflow, pinned as one reviewed document.
 pub const CARGO_MUTANTS_FILE: &str = "cargo-mutants.yml";
-pub const CARGO_MUTANTS_WORKFLOW: &str = "01b8e3ee955e8597ef04486dbee63fb0fd12de9db7d7896db9cb97f8995bacb6";
+pub const CARGO_MUTANTS_WORKFLOW: &str = "890a764f49cb4669047ac600273032d3bcdc40b036e44c14b6b93c9de2b249ae";
 pub const SINGLE: &[(&str, &str)] = &[
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
@@ -514,6 +514,7 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
     .map(|(file, _)| *file)
     .chain([
       "ignored-tests.yml",
+      "linux-coverage.yml",
       "heavy-dispatch.yml",
       "quint-net.yml",
       "ci-success.yml",

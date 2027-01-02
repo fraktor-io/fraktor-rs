@@ -281,8 +281,33 @@ structure heavy.hourly_verdicts.HourlyVerdicts where
   lean : Bool
   quint : Bool
 
+/-- [workflows_domain::itf_cache_fetch::TraceRunner]
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 111:0-116:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_fetch.TraceRunner where
+| GitHub : itf_cache_fetch.TraceRunner
+| Routed : itf_cache_fetch.TraceRunner
+
+/-- [workflows_domain::itf_cache_fetch::CallSecrets]
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 120:0-126:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_fetch.CallSecrets where
+| Nothing : itf_cache_fetch.CallSecrets
+| ReadOnly : itf_cache_fetch.CallSecrets
+| Other : itf_cache_fetch.CallSecrets
+
+/-- [workflows_domain::itf_cache_fetch::FetchCall]
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 130:0-136:1
+    Visibility: public -/
+structure itf_cache_fetch.FetchCall where
+  secrets : itf_cache_fetch.CallSecrets
+  other_condition : Bool
+  unknown_key : Bool
+
 /-- [workflows_domain::itf_cache_fetch::FetchCommand]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 49:0-63:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 140:0-154:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_fetch.FetchCommand where
@@ -294,7 +319,7 @@ inductive itf_cache_fetch.FetchCommand where
 | Other : itf_cache_fetch.FetchCommand
 
 /-- [workflows_domain::itf_cache_fetch::InputUse]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 67:0-73:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 158:0-164:1
     Visibility: public -/
 structure itf_cache_fetch.InputUse where
   endpoint : Bool
@@ -303,7 +328,7 @@ structure itf_cache_fetch.InputUse where
   other : Bool
 
 /-- [workflows_domain::itf_cache_fetch::MaskForms]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 77:0-83:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 168:0-174:1
     Visibility: public -/
 structure itf_cache_fetch.MaskForms where
   url : Bool
@@ -312,7 +337,7 @@ structure itf_cache_fetch.MaskForms where
   lower_case : Bool
 
 /-- [workflows_domain::itf_cache_fetch::FetchStep]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 87:0-98:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 178:0-189:1
     Visibility: public -/
 structure itf_cache_fetch.FetchStep where
   command : itf_cache_fetch.FetchCommand
@@ -324,14 +349,14 @@ structure itf_cache_fetch.FetchStep where
   unknown_key : Bool
 
 /-- [workflows_domain::itf_cache_fetch::FetchAction]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 102:0-106:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 193:0-197:1
     Visibility: public -/
 structure itf_cache_fetch.FetchAction where
   reviewed_inputs : Bool
   steps : Slice itf_cache_fetch.FetchStep
 
 /-- [workflows_domain::itf_cache_fetch::FetchActionFault]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 110:0-120:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 201:0-211:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_fetch.FetchActionFault where
@@ -342,7 +367,7 @@ inductive itf_cache_fetch.FetchActionFault where
 | UnsafeStep : itf_cache_fetch.FetchActionFault
 
 /-- [workflows_domain::itf_cache_fetch::TraceStep]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 124:0-135:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 215:0-225:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_fetch.TraceStep where
@@ -353,7 +378,7 @@ inductive itf_cache_fetch.TraceStep where
 | Other : itf_cache_fetch.TraceStep
 
 /-- [workflows_domain::itf_cache_fetch::TraceJobFault]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 139:0-145:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 229:0-235:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_fetch.TraceJobFault where
@@ -362,7 +387,7 @@ inductive itf_cache_fetch.TraceJobFault where
 | NoRead : itf_cache_fetch.TraceJobFault
 
 /-- [workflows_domain::itf_cache_fetch::FetchWiring]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 149:0-158:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 240:0-249:1
     Visibility: public -/
 structure itf_cache_fetch.FetchWiring where
   names_write_key : Bool
@@ -371,7 +396,7 @@ structure itf_cache_fetch.FetchWiring where
   passed_secrets : Bool
 
 /-- [workflows_domain::itf_cache_fetch::FetchWiringFault]
-    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 162:0-167:1
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 253:0-258:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_fetch.FetchWiringFault where

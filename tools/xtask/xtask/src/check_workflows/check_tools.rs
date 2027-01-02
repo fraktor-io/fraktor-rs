@@ -298,6 +298,11 @@ pub(super) fn check_tools_job(job: &Value) -> bool {
       && s.get("if").is_none()
       && s["with"]["targets"].as_str().is_some_and(|t| t.split_whitespace().any(|t| t == "wasm32-unknown-unknown"))
   });
+  // `itf_cache_fetch::check` judges the form of the call. Here it stands before every step that
+  // runs code of a package, because it has the keys of the bucket (#4205).
+  let fetch_at = every_shard_uses("./.github/actions/itf-cache-fetch");
+  let fetch_before_packages =
+    fetch_at.is_some_and(|at| every_shard_uses("actions/setup-node").is_some_and(|node| at < node));
   let prereqs_before_replays = [
     every_shard_uses("actions/setup-node"),
     wasm_rust,
@@ -334,6 +339,7 @@ pub(super) fn check_tools_job(job: &Value) -> bool {
     && job["strategy"] == json!({ "fail-fast": false, "matrix": matrix_plan::matrix("check-tools") })
     && job["outputs"] == json!(receipts)
     && prereqs_before_replays
+    && fetch_before_packages
     && job_uses_cargo_build_jobs("check-tools", job, None, None)
     && SHARD_STEPS.iter().all(|step| has_shard_step(steps, step))
     && steps.iter().any(|s| s["name"] == "quint shards differential (#2620)" && s["if"] == step_if("Shards"))

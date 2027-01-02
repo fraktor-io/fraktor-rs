@@ -315,6 +315,19 @@ fn the_job_contract_names_what_each_shard_runs() {
   assert!(!check_tools_job(&late_cache), "the cache after cargo-build-jobs");
 
   let setup = at(&|step| step["name"] == "npm ci");
+  let fetch = at(&|step| step["uses"] == "./.github/actions/itf-cache-fetch");
+  let moved_fetch = |to: Option<usize>| {
+    let mut changed = job.clone();
+    let steps = changed["steps"].as_array_mut().unwrap();
+    let step = steps.remove(fetch);
+    if let Some(to) = to {
+      steps.insert(to, step);
+    }
+    changed
+  };
+  assert!(check_tools_job(&moved_fetch(Some(fetch))));
+  assert!(!check_tools_job(&moved_fetch(Some(setup))), "code of packages before the keys of the bucket");
+  assert!(!check_tools_job(&moved_fetch(None)), "no fetch");
   for late in ["Shards", "SynTests"] {
     let mut early = job.clone();
     let steps = early["steps"].as_array_mut().unwrap();
