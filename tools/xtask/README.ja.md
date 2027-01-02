@@ -91,6 +91,11 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 - `xtask lean-omega [--root DIR] [--baseline FILE] [PATH...]`: `PATH...`（省略時は `tools/lean`）の `.lean` ファイルで、コメントとリテラルの外にある修飾なしの `omega` を数えます。`.lake` と `.aeneas` は読みません。ファイルごとの上限は `scripts/lean-omega-baseline.json` で決まり、記載のないファイルの上限は 0 です。上限を超えた箇所を 1 行ずつ出力し、終了コード 1 で終わります。パスが存在しない場合や上限のファイルが不正な場合は終了コード 2 です（#199, #2164）。`scripts/check_fast_gates.sh` の `hygiene` ゲートで実行され、`xtask lean-lint` も対象のファイルに対して実行します。
 - ファイルの `omega` が上限を超えるかどうかと、許される個数は、`check-domain::lean_omega` が判定します。この判定は、すべての個数と上限について `tools/lean/tooling/LeanOmega.lean` で証明しています。本文から名前を探す処理、上限のファイルを読む処理、許された個数を飛ばす処理、メッセージは、証明ではなくテストで確かめます。
 
+## Lean の対象の登録
+
+- `xtask lean-targets [--root DIR]`: `tools/lean/targets/` のファイルが、リポジトリのほかの部分と食い違っていないかを調べます（#2142, #2426, #2164）。各ファイルは既知のキーと読めるリストだけを持ち、`depends_on` はほかの対象を指し、挙げたパス・ルートモジュール・生成ファイル・`extract` のキーが実在しなければなりません。`tools/lean/lakefile.lean` は対象のライブラリを宣言せず、廃止した `tools/lean/targets.json` も置けません。ほかの対象のモジュールを import する Lean ファイルがあれば、その対象を `depends_on` に書く必要があります。`.github/workflows/lean-verify.yml` は、すべてのプルリクエストとマージグループで動き、各ジョブが決められた手順を実行しなければなりません。食い違いを 1 行ずつ出力し、終了コード 1 で終わります。引数が不正な場合は終了コード 2 です。`scripts/check_fast_gates.sh` が毎回の差分で実行し、`xtask lean-lint` も実行します。
+- 判定は `check-domain::lean_targets` が持ちます。対象のファイル、パス、`extract`、import、ワークフローの判定は、すべての入力について `tools/lean/tooling/LeanTargets.lean` で証明しています。本文からライブラリと import を探す処理、`src_dir` を解決する処理、ファイルを読む処理、メッセージは、証明ではなくテストで確かめます。
+
 ## マージグループのテストの分割
 
 - `xtask merge-group-split`: `merge-group-tests` の全シャードの合計が、`cargo test --workspace` の組み立てとちょうど同じかを調べます（#2177）。マージグループが使えるシャード数 2、4、8、16 のそれぞれについて調べます。`check-tests-workspace` も同じ分け方を使います。Cargo に聞く unit graph は、いまの組み立て、全ライブラリの単体テスト、ライブラリと例、各シャードの分です。コンパイルはしません。unit ごとに package、target、mode、platform、profile、features、依存先を比べます。欠けた unit や余った unit がある場合、2 つのシャードが同じテスト実行ファイルを作る場合、テストが binary・benchmark・example の中にある場合、テストが 1 つも無い場合は、種類ごとに最大 20 個の名前を出して終了コード 1 で終わります。`scripts/check_fast_gates.sh` が毎回の差分で実行します。

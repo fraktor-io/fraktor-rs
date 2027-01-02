@@ -94,7 +94,6 @@ GATE_INPUTS = {
         "scripts/lean_verify_ci*.py",
         "scripts/lean_clean_check*.py",
         "scripts/fetch_aeneas_release*.py",
-        "scripts/check_lean_targets*.py",
         "scripts/check_lean_axioms_isolation*.py",
         "scripts/lean_axioms_parse.py",
         "scripts/lean_proof_source.py",
@@ -322,7 +321,6 @@ EXTRA_TESTS = (
     "ledger/tools/verify_green_test_aislop.py",
     "ledger/tools/verify_green_test_crate.py",
     "scripts/check_crate_packaging.py",
-    "scripts/check_lean_targets.py",
     "scripts/check_test_files_run.py",
     "scripts/check_workflows.py",
 )

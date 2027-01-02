@@ -62,7 +62,7 @@ fn check_source(path: &str, text: &str, limit: Option<usize>) -> Vec<Violation> 
   }
 }
 
-fn read_text(path: &Path) -> Result<String, String> {
+pub(crate) fn read_text(path: &Path) -> Result<String, String> {
   fs::read_to_string(path).map_err(|err| format!("failed to read {}: {err}", path.display()))
 }
 
@@ -104,7 +104,7 @@ fn collect_lean_files(dir: &Path, out: &mut BTreeSet<PathBuf>) -> Result<(), Str
   Ok(())
 }
 
-fn discover_lean_files(root: &Path, paths: &[String]) -> Result<BTreeSet<PathBuf>, String> {
+pub(crate) fn discover_lean_files(root: &Path, paths: &[String]) -> Result<BTreeSet<PathBuf>, String> {
   let bases: Vec<PathBuf> = if paths.is_empty() {
     Some(root.join(LEAN_DIR)).filter(|dir| dir.is_dir()).into_iter().collect()
   } else {
@@ -128,7 +128,7 @@ fn discover_lean_files(root: &Path, paths: &[String]) -> Result<BTreeSet<PathBuf
   Ok(files)
 }
 
-fn relative_name(root: &Path, file: &Path) -> Result<String, String> {
+pub(crate) fn relative_name(root: &Path, file: &Path) -> Result<String, String> {
   let rel = file.strip_prefix(root).map_err(|_| format!("{} is outside {}", file.display(), root.display()))?;
   Ok(rel.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/"))
 }

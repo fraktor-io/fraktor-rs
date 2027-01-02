@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/check-domain/src/lean_targets.rs",
+    "tools/xtask/xtask/src/lean_targets.rs"
+  ],
+  "src_dir": "tooling",
+  "lean_paths": [
+    "tools/lean/tooling/LeanTargets.lean",
+    "tools/lean/tooling/LeanTargets/*"
+  ],
+  "axioms_file": "tooling/LeanTargets/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/check-domain",
+    "start_from": "crate::lean_targets::registration_verdict,crate::lean_targets::may_depend_on,crate::lean_targets::is_path_fault,crate::lean_targets::is_extract_fault,crate::lean_targets::import_verdict,crate::lean_targets::is_workflow_fault,crate::lean_targets::WorkflowRule::ALL",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "LeanTargets.llbc",
+    "aeneas_flags": ["-loops-to-rec", "-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/LeanTargets/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/LeanTargets/Funs.lean"}
+    ]
+  }
+}

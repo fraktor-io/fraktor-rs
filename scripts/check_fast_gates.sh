@@ -49,6 +49,7 @@ if [ -z "$gates" ]; then
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-layout
+  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-targets
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-split
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind .
@@ -186,6 +187,8 @@ queue_task "veil" "xtask veil check" cargo run --locked --manifest-path tools/xt
 queue_task "domain-primitives" "xtask domain-primitives check" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check
 # A deleted target file or a moved proof can leave a Lean file that no change selects, in any diff (#2224).
 queue_task "lean-layout" "xtask lean-layout" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-layout
+# A target file names Rust and Lean files, so a deleted or renamed one can break it in any diff (#2142).
+queue_task "lean-targets" "xtask lean-targets" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-targets
 # A new crate, test or feature can make the parts of merge-group-tests differ from the workspace build, in any diff (#2177).
 queue_task "merge-group-split" "xtask merge-group-split" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-split
 # Enforce quint-connect standardization, non-increasing frozen fixtures, migrate-on-touch, and exception inventory (#2158).

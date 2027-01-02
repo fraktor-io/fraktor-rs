@@ -83,6 +83,7 @@ impl MockRepo {
 }
 "#,
     );
+    write_file(&root.join("crates/demo/src/lib.rs"), "");
     write_file(&root.join("tools/lean/Demo/Types.lean"), "-- SPDX-License-Identifier: Apache-2.0\nimport Aeneas\n");
     write_file(
       &root.join("tools/lean/Demo/Funs.lean"),
@@ -205,6 +206,23 @@ fn lint_rejects_an_omega_above_the_baseline_of_the_repository() {
   assert!(stderr.contains("error: invalid baseline "), "{stderr}");
   // The other checks still run.
   assert!(String::from_utf8_lossy(&malformed.stdout).contains("build.sh seed-layer1"));
+}
+
+#[test]
+fn lint_rejects_a_fault_in_the_targets_of_the_repository() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  fs::remove_file(repo.root.join("crates/demo/src/lib.rs")).unwrap();
+  let out = repo.build(&["lint", "Demo"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  let fault = "tools/lean/targets/Demo.json: missing rust_paths path 'crates/demo/src/lib.rs'\n";
+  assert_eq!((out.status.code(), stderr.as_ref()), (Some(1), fault));
+  let stdout = String::from_utf8_lossy(&out.stdout);
+  assert!(stdout.contains("lean targets check: 1 violations\n"), "{stdout}");
+  // The other checks still run.
+  assert!(stdout.contains("lean omega check: checked ") && stdout.contains("build.sh seed-layer1"), "{stdout}");
+
+  let static_only = repo.build(&["lint", "--static-only", "Demo"]);
+  assert_eq!(static_only.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&static_only.stderr));
 }
 
 #[test]
@@ -557,70 +575,12 @@ fn seal_rejects_a_linked_root_entry_and_names_it() {
 }
 
 #[test]
-fn lint_hygiene_uses_uv_pyyaml_when_system_python_lacks_yaml() {
-  for offline_cached in [true, false] {
-    let repo = MockRepo::new(CLEAN_PROOF);
-    write_file(&repo.root.join("scripts/check_lean_targets.py"), "# dummy\n");
-    let call_log = repo.root.join("python-hygiene.log");
-
-    write_file(&repo.root.join("uv-offline-exit"), if offline_cached { "0" } else { "1" });
-
-    let path_env = format!("{STUBS}/without-yaml:{}", std::env::var("PATH").unwrap_or_default());
-    let out = Command::new("bash")
-      .arg(repo.root.join("tools/lean/scripts/build.sh"))
-      .args(["lint", "--no-layer1", "Demo"])
-      .env_remove("GITHUB_ACTIONS")
-      .env_remove("FRAKTOR_LEAN_LOCK_HELD")
-      .env("PATH", path_env)
-      .env("MOCK", &repo.root)
-      .env("FRAKTOR_LEAN_LOCK_FILE", &repo.lock)
-      .env("FRAKTOR_LEAN_XTASK_BIN", &repo.xtask)
-      .env("FRAKTOR_LEAN_LAYER1_STORE", &repo.store)
-      .output()
-      .unwrap();
-    assert_eq!(
-      out.status.code(),
-      Some(0),
-      "offline_cached={offline_cached}\nstdout: {}\nstderr: {}",
-      String::from_utf8_lossy(&out.stdout),
-      String::from_utf8_lossy(&out.stderr)
-    );
-    let logged = fs::read_to_string(&call_log).unwrap();
-    let expected_prefix =
-      if offline_cached { "run --offline --with pyyaml python3 " } else { "run --with pyyaml python3 " };
-    assert!(logged.contains(expected_prefix), "offline_cached={offline_cached}, logged: {logged}");
-    assert!(logged.contains("scripts/check_lean_targets.py"), "logged: {logged}");
-  }
-}
-
-#[test]
-fn lint_hygiene_uses_system_python_when_yaml_is_available() {
+fn lint_runs_the_isolation_check_of_the_repository() {
   let repo = MockRepo::new(CLEAN_PROOF);
-  write_file(&repo.root.join("scripts/check_lean_targets.py"), "# dummy\n");
-  let call_log = repo.root.join("python-direct.log");
-
-  let path_env = format!("{STUBS}/with-yaml:{}", std::env::var("PATH").unwrap_or_default());
-  let out = Command::new("bash")
-    .arg(repo.root.join("tools/lean/scripts/build.sh"))
-    .args(["lint", "--no-layer1", "Demo"])
-    .env_remove("GITHUB_ACTIONS")
-    .env_remove("FRAKTOR_LEAN_LOCK_HELD")
-    .env("PATH", path_env)
-    .env("MOCK", &repo.root)
-    .env("FRAKTOR_LEAN_LOCK_FILE", &repo.lock)
-    .env("FRAKTOR_LEAN_XTASK_BIN", &repo.xtask)
-    .env("FRAKTOR_LEAN_LAYER1_STORE", &repo.store)
-    .output()
-    .unwrap();
-  assert_eq!(
-    out.status.code(),
-    Some(0),
-    "stdout: {}\nstderr: {}",
-    String::from_utf8_lossy(&out.stdout),
-    String::from_utf8_lossy(&out.stderr)
-  );
-  let logged = fs::read_to_string(&call_log).unwrap();
-  assert!(logged.contains("scripts/check_lean_targets.py"), "logged: {logged}");
+  write_file(&repo.root.join("scripts/check_lean_axioms_isolation.py"), "raise SystemExit('isolation fault')\n");
+  let out = repo.build(&["lint", "--no-layer1", "Demo"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!((out.status.code(), stderr.as_ref()), (Some(1), "isolation fault\n"));
 }
 
 #[test]
