@@ -7,7 +7,7 @@ use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::{
   Expr, ExprAsync, ExprCall, ExprClosure, ExprLit, Field, Fields, File, Generics, Ident, Item, ItemEnum, ItemImpl,
-  ItemStruct, ItemType, Lit, PatType, Type,
+  ItemStruct, ItemType, Lit, Type,
   visit::{self, Visit},
 };
 
@@ -142,9 +142,18 @@ impl FunctionNames {
   }
 
   /// The same for the written type of a parameter, which may be an `impl Trait`.
-  fn values_of_param(&self, param: &PatType, scope: &TypeParams<'_>) -> Vec<bool> {
-    let values = self.values(&param.ty, scope);
-    if values.is_empty() && is_owned(param, scope) { vec![false] } else { values }
+  fn values_of_param(&self, ty: &Type, scope: &TypeParams<'_>) -> Vec<bool> {
+    let values = self.values(ty, scope);
+    if values.is_empty() && is_owned(ty, scope) { vec![false] } else { values }
+  }
+
+  /// The same for what `into_inner` takes out of a parameter: what is in the guard that its written type is, or else
+  /// the parameter itself, which the body put into a guard.
+  fn values_taken_out(&self, ty: &Type, scope: &TypeParams<'_>) -> Vec<bool> {
+    if !is_one_of(ty, &GUARDS) {
+      return self.values_of_param(ty, scope);
+    }
+    held_types(ty).into_iter().flat_map(|held| self.values_of_param(held, scope)).collect()
   }
 }
 
@@ -247,10 +256,11 @@ fn is_side_by_side(are_functions: &[bool]) -> bool {
 fn check_captures(function: &Function<'_>, names: &FunctionNames, sink: &mut Sink) {
   let names = names.within(function);
   let scope = function.scope();
-  let held = function.typed_params().map(|param| (param, names.values_of_param(param, &scope)));
-  let held = held.filter(|(_, values)| !values.is_empty());
   // The future takes every parameter before the body runs, so no guard in the body counts.
-  if function.sig.asyncness.is_some() {
+  let is_async = function.sig.asyncness.is_some();
+  if is_async {
+    let held = function.typed_params().map(|param| (param, names.values_of_param(&param.ty, &scope)));
+    let held = held.filter(|(_, values)| !values.is_empty());
     let receiver = function.owned_receiver().map(|receiver| {
       let holds_function = function.self_ty.is_some_and(|ty| names.holds_function(ty));
       (ast::start(receiver), "self".to_string(), vec![holds_function])
@@ -263,26 +273,44 @@ fn check_captures(function: &Function<'_>, names: &FunctionNames, sink: &mut Sin
         sink.report(position, message);
       }
     }
-    return;
   }
   let body = Body::with_captures(function.block);
-  let params = held.map(|(param, values)| (param_name(param), values)).collect();
-  Captures { function: &function.sig.ident, params, body, sink }.visit_block(function.block);
+  let params = function.typed_params().map(|param| Param {
+    name: param_name(param),
+    values: names.values_of_param(&param.ty, &scope),
+    taken_out: names.values_taken_out(&param.ty, &scope),
+  });
+  let params = params.collect();
+  Captures { function: &function.sig.ident, is_async, params, body, sink }.visit_block(function.block);
+}
+
+/// A parameter and its user values, each as whether it is a function.
+struct Param {
+  name: String,
+  /// Those outside a guard. A parameter whose written type is a guard has none.
+  values: Vec<bool>,
+  /// Those that `into_inner` takes out.
+  taken_out: Vec<bool>,
 }
 
 struct Captures<'a> {
   function: &'a Ident,
-  /// The parameters that own user values, and whether each value is a function.
-  params: Vec<(String, Vec<bool>)>,
+  /// Whether the function is an `async fn`, whose future took the parameters before a closure in the body does.
+  is_async: bool,
+  params: Vec<Param>,
   body: Body,
   sink: &'a mut Sink,
 }
 
 impl Captures<'_> {
-  /// The `owner` at `position` takes each parameter that `is_taken` names.
-  fn check(&mut self, position: Position, owner: &str, problem: &str, is_taken: impl Fn(&Body, &str) -> bool) {
-    let taken: Vec<_> = self.params.iter().filter(|(name, _)| is_taken(&self.body, name)).collect();
-    if is_side_by_side(&taken.iter().flat_map(|(_, values)| values).copied().collect::<Vec<_>>()) {
+  /// The `owner` at `position` takes the user values of each parameter that `taken` gives.
+  fn check<F>(&mut self, position: Position, owner: &str, problem: &str, taken: F)
+  where
+    F: for<'p> Fn(&Body, &'p Param) -> &'p [bool],
+  {
+    let taken = self.params.iter().map(|param| (&param.name, taken(&self.body, param)));
+    let taken: Vec<_> = taken.filter(|(_, values)| !values.is_empty()).collect();
+    if is_side_by_side(&taken.iter().flat_map(|(_, values)| *values).copied().collect::<Vec<_>>()) {
       for (name, _) in taken {
         self.sink.report(position, format!("`{name}` in {owner} of `{}` {problem}", self.function));
       }
@@ -291,9 +319,14 @@ impl Captures<'_> {
 
   /// The same for what the `body` of a closure or a block names, unless it went into a guard first.
   fn check_body(&mut self, position: Position, owner: &str, body: TokenStream) {
+    if self.is_async {
+      return;
+    }
     let mut names = BTreeSet::new();
     read_names(body, &mut names);
-    self.check(position, owner, PROBLEM, |body, name| names.contains(name) && !body.is_kept_first(name));
+    self.check(position, owner, PROBLEM, |body, param| {
+      if names.contains(&param.name) && !body.is_kept_first(&param.name) { &param.values } else { &[] }
+    });
   }
 }
 
@@ -301,13 +334,18 @@ impl<'ast> Visit<'ast> for Captures<'_> {
   /// A nested item is no part of the body. Its functions are checked by themselves.
   fn visit_item(&mut self, _: &'ast Item) {}
 
-  /// A guard drops what it gets in one go. What already has a guard may go into another one.
+  /// A guard drops what it gets in one go. What already has a guard may go into another one, unless it is taken out.
   fn visit_expr_call(&mut self, call: &'ast ExprCall) {
     let end = ast::end(call);
     for taken in dropped_in_one_go(call) {
-      self.check(ast::start(call), "one guard", SHARED, |body, name| {
-        let is_guarded = body.guard(name).is_some_and(|guard| guard.covers(end, &[]));
-        taken.iter().any(|taken| taken.name == name && (taken.is_taken_out || !is_guarded))
+      self.check(ast::start(call), "one guard", SHARED, |body, param| {
+        let named = taken.iter().filter(|taken| taken.name == param.name);
+        let is_guarded = body.guard(&param.name).is_some_and(|guard| guard.covers(end, &[]));
+        match named.map(|taken| taken.is_taken_out).max() {
+          | Some(true) => &param.taken_out,
+          | Some(false) if !is_guarded => &param.values,
+          | _ => &[],
+        }
       });
     }
     visit::visit_expr_call(self, call);

@@ -14,8 +14,8 @@ The same files as `drop-isolated-field`: `crates/<group>/<role>/src/**` without 
 |---|---|---|
 | The fields of a `struct` or of one `enum` variant | Each field whose written type owns a user value outside `UserValue` and `DropOneByOne` | Each of them, when there are two or more and one is a function |
 | The body of a `move` closure or an `async move` block | Each parameter of the function around it that owns a user value, is named in there, and did not go into a guard at its first use, outside of any `move` closure and `async move` block | Each of them, when there are two or more and one is a function |
-| The parameters of an `async fn` | Each parameter that owns a user value, and a `self` by value. Its future takes all of them before the body runs, so a guard in the body does not count | Each of them, when there are two or more and one is a function |
-| The argument of one guard, outside of any `move` closure and `async move` block | Each parameter that owns a user value and goes into the guard as it is, without a guard of its own in front | Each of them, when there are two or more and one is a function |
+| The parameters of an `async fn` | Each parameter that owns a user value, and a `self` by value. Its future takes all of them before the body runs, so a guard in the body does not count, and a closure in the body is no other finding | Each of them, when there are two or more and one is a function |
+| The argument of one guard, also in the body of an `async fn`, outside of any `move` closure and `async move` block | Each parameter that owns a user value and goes into the guard as it is, without a guard of its own in front, and each one that `into_inner()` takes out of its guard there | Each of them, when there are two or more and one is a function |
 
 **A function** is one of these, also inside `Box`, `Arc`, `Option` and the like:
 
@@ -28,7 +28,7 @@ The same files as `drop-isolated-field`: `crates/<group>/<role>/src/**` without 
 
 **`self`** counts in an `async fn` when it is taken by value, also as `Box<Self>` or `Pin<Box<Self>>`. The rule does not know what the type holds, so any such `self` is a user value. It is a function when the type behind `impl` holds one, as in `impl<F: Fn()> Stage<F>`.
 
-**One guard is there for one value.** `UserValue::new((f, g))` drops both functions in one go. The rule reads what the guard gets as it is: a name, a part of a tuple, an array, `vec![..]`, `Box::new(..)` and its relatives, a constructor such as `Some(..)`, or the receiver of a method whose name starts with `into_`. `DropOneByOne` drops each element of an array and of `vec![..]` by itself, so these do not count together. A parameter that went into a guard first may go into another one, unless `into_inner()` takes it out again. A guard in a type is judged in the same way: `UserValue<(F, T)>` is a finding, and `(UserValue<F>, UserValue<T>)` is not.
+**One guard is there for one value.** `UserValue::new((f, g))` drops both functions in one go. The rule reads what the guard gets as it is: a name, a part of a tuple, an array, `vec![..]`, `Box::new(..)` and its relatives, a constructor such as `Some(..)`, or the receiver of a method whose name starts with `into_`. `DropOneByOne` drops each element of an array and of `vec![..]` by itself, so these do not count together. A parameter that went into a guard first, or whose written type is a guard, such as `f: UserValue<F>`, may go into another one, unless `into_inner()` takes it out again. A guard in a type is judged in the same way: `UserValue<(F, T)>` is a finding, and `(UserValue<F>, UserValue<T>)` is not.
 
 **A guard inside a `move` closure or an `async move` block** ends no finding. The closure owns the raw values until somebody calls it, and the future until somebody polls it. When nobody does, they drop in one go. A guard around the closure or the future does not help either.
 
@@ -49,6 +49,8 @@ A guard counts for the value that it gets. `UserValue::new(f.clone())`, `UserVal
 | `async fn owner<F: FnOnce()>(&self, f: F)` | Clean |
 | `let both = UserValue::new((f, g));` | Two findings |
 | `let both = (UserValue::new(f), UserValue::new(g));` | Clean |
+| `UserValue::new((f.into_inner(), g.into_inner()))` with `f: UserValue<F>` and `g: UserValue<G>` | Two findings |
+| `UserValue::new((f, g))` with the same parameters | Clean |
 | `fn run<F: Fn(), M>(f: Box<F>, m: M) { spawn(move \|\| send(f, m)) }` | Two findings |
 | `move \|\| { let f = UserValue::new(f); let g = UserValue::new(g); .. }` | Two findings |
 | `let f = UserValue::new(f); let g = UserValue::new(g); move \|\| ..` | Clean |
@@ -85,6 +87,7 @@ The rule has a name of its own, and is no part of `drop-isolated-field`, because
 - A parameter that only a format string in the closure names, such as `"{value}"`.
 - Two values without a function between them, also in one tuple or one guard. Review covers them outside the `GUARDED` types.
 - A `self` that a `move` closure or an `async move` block takes.
+- One guard around several values inside a `move` closure or an `async move` block.
 - A `move` closure that lies next to another value in one guard, as in `UserValue::new((move || f(), g))`, and a guard around the result of a function that takes several values, as in `UserValue::new(Both::of(f, g))`.
 
 It also finds harmless code: a function that only this workspace passes in, a function of the same file whose type parameter has the same name as one with a bound, and a `self` whose type holds no user value. A guard is correct and cheap there as well, and there is no suppression comment (#1044).
