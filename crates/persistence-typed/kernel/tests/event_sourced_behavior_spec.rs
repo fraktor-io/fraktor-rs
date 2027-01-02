@@ -505,6 +505,42 @@ fn failed_writes_double_the_backoff_up_to_its_maximum_and_stop_the_actor_at_the_
   assert!(!journal.is_waiting(), "a stopped actor does not recover");
 }
 
+/// A failed recovery backs off like a failed write (`ReplayingEvents.scala:291`, `EventSourcedBehaviorImpl.scala:253`).
+/// The supervisor stashes the commands that come during the backoff (`Supervision.scala:286-289`) and hands them to the
+/// next incarnation (`Supervision.scala:407-416`), behind those that the behavior had stashed before.
+#[test]
+fn commands_wait_through_the_backoff_of_either_failure_and_are_handled_in_order() {
+  for write_fails in [false, true] {
+    let (kit, journal) = system();
+    let (to, log) = probe(&kit);
+    let delay = Duration::from_secs(1);
+    let behavior = EventSourcedBehavior::new(
+      "waiting-commands",
+      String::new(),
+      move |_, command: &u8| Effect::persist(command.to_string()).then_reply(to.clone(), String::clone),
+      APPEND,
+    );
+    let strategy = SupervisorStrategy::restart_with_backoff(delay, delay, 0.0);
+    let actor = kit.spawn(behavior.on_persist_failure(strategy).into_behavior());
+    if write_fails {
+      answer(&kit, &journal, Answer::Accept);
+      actor.tell(0);
+    }
+    actor.tell(1);
+    answer(&kit, &journal, Answer::Fail);
+    actor.tell(2);
+    actor.tell(3);
+    pass(&kit, delay - MARGIN);
+    assert!(!journal.is_waiting(), "no recovery before the backoff ends, write fails: {write_fails}");
+    pass(&kit, MARGIN * 2);
+    for _ in 0..4 {
+      answer(&kit, &journal, Answer::Accept);
+    }
+    assert_eq!(*log.lock().unwrap(), ["1", "12", "123"], "write fails: {write_fails}");
+    assert!(!is_terminated(&kit, &actor), "write fails: {write_fails}");
+  }
+}
+
 /// A failed write runs no side effect (`Running.scala:859-867,873-875`), and takes the `PoisonPill` that
 /// waited for it along: the pill is part of the state that failed (`Running.scala:883-886`), and the
 /// next incarnation starts without one (`RequestingRecoveryPermit.scala:78`).
