@@ -22,11 +22,13 @@ extern crate fraktor_actor;
 mod support {
   mod actor_probe;
   mod actor_stream_probe;
+  mod log_probe;
   mod test_system;
   mod test_time;
 
   pub(super) use actor_probe::ActorProbe;
   pub(super) use actor_stream_probe::ActorStreamProbe;
+  pub(super) use log_probe::{CapturedLog, LogProbe};
   pub(super) use test_system::TestSystem;
   pub(super) use test_time::TestTime;
 }
@@ -34,7 +36,7 @@ mod support {
 use std::{any::Any, fmt, panic::catch_unwind, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, dead_letter::DeadLetter, Kill, PoisonPill, Status},
+  actor::{actor_ref::ActorRef, dead_letter::DeadLetter, logging::LogLevel, Kill, PoisonPill, Status},
   event::EventClass,
   message::Message,
 };
@@ -45,7 +47,7 @@ use fraktor_stream_kernel::kernel::{
   operators::OverflowStrategy,
   stage_actor::StreamSupervisor,
 };
-use support::{ActorProbe, ActorStreamProbe, TestSystem, TestTime};
+use support::{ActorProbe, ActorStreamProbe, CapturedLog, LogProbe, TestSystem, TestTime};
 
 fn ok_drains() -> CompletionMatcher {
   CompletionMatcher::new(|message: &Message| (message == "ok").then_some(CompletionStrategy::Draining))
@@ -378,4 +380,39 @@ fn a_matching_failure_skips_the_completion_matcher() {
   let (actor, mut probe) = materialize(&supervisor, source);
   actor.tell("failure", actor.no_sender());
   assert_eq!(probe.expect_error().to_string(), "matched failure");
+}
+
+/// The logs of the source about an element that it drops.
+fn dropping(logs: Vec<CapturedLog>) -> Vec<(LogLevel, String)> {
+  let of_the_source = logs.into_iter().filter(|log| log.message.starts_with("Dropping element"));
+  of_the_source.map(|log| (log.level, log.message)).collect()
+}
+
+/// `ActorRefSource.scala:114-119`
+#[test]
+fn name_the_late_element_and_the_pending_ones_while_draining() {
+  let (mut system, supervisor) = TestSystem::start("ActorRefSourceSpec-late-log");
+  let (actor, mut s) = materialize(&supervisor, int_source(ok_drains(), 3, OverflowStrategy::Fail));
+  let logs = LogProbe::attach(&mut system);
+  for element in [1_i32, 2] {
+    actor.tell(element, actor.no_sender());
+  }
+  actor.tell("ok", actor.no_sender());
+  actor.tell(3_i32, actor.no_sender());
+  s.expect_no_message(Duration::ZERO);
+  let text = "Dropping element because Status.Success received already, only draining already buffered elements: [3] \
+              (pending: [2] in stream [actorRefSource])";
+  assert_eq!(dropping(logs.wait_for(1)), [(LogLevel::Warning, text.to_owned())]);
+}
+
+/// `ActorRefSource.scala:173-176`
+#[test]
+fn name_the_element_that_finds_neither_demand_nor_a_buffer() {
+  let (mut system, supervisor) = TestSystem::start("ActorRefSourceSpec-no-demand-log");
+  let (actor, mut s) = materialize(&supervisor, int_source(ok_drains(), 0, OverflowStrategy::Fail));
+  let logs = LogProbe::attach(&mut system);
+  actor.tell(7_i32, actor.no_sender());
+  s.expect_no_message(Duration::ZERO);
+  let text = "Dropping element because there is no downstream demand and no buffer: [7] in stream [actorRefSource]";
+  assert_eq!(dropping(logs.wait_for(1)), [(LogLevel::Debug, text.to_owned())]);
 }

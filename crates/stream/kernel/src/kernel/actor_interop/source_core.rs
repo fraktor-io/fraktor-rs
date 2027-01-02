@@ -16,7 +16,7 @@
 
 //! The state of `Source.actorRef` (`ActorRefSource.scala:57-194`).
 
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::{
@@ -97,7 +97,8 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
     }
   }
 
-  // ActorRefSource.scala:110-178
+  // ActorRefSource.scala:110-178. A log runs the subscribers of the event stream, and the text of the element is code
+  // of the user. Either may panic, so the element stays guarded until the buffer has it.
   fn on_element(&mut self, cx: &mut StageContext<'_>, message: UserValue<Message>) -> Result<(), StreamError> {
     let used = u32::try_from(self.buffer.len()).unwrap_or(u32::MAX);
     let decision = ActorRefElementDecision::decide(
@@ -109,11 +110,14 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
     );
     match decision {
       | ActorRefElementDecision::DropWhileCompleting => {
-        self.log.log(
-          LogLevel::Warning,
-          "Dropping element because Status.Success received already, only draining already buffered elements in stream [{}]",
-          &[self.name.as_str()],
-        );
+        if self.log.is_enabled(LogLevel::Warning) {
+          self.log.log(
+            LogLevel::Warning,
+            "Dropping element because Status.Success received already, only draining already buffered elements: [{}] \
+             (pending: [{}] in stream [{}])",
+            &[message.display_text(), used.to_string(), self.name.clone()],
+          );
+        }
         drop(message);
         Ok(())
       },
@@ -125,30 +129,30 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
         self.try_push(cx)
       },
       | ActorRefElementDecision::DropHeadAndEnqueue => {
-        let element = SourceElement::of_message(message);
+        let element = UserValue::new(SourceElement::of_message(message));
         self.log_overflow(
           "Dropping the head element because buffer is full and overflowStrategy is: [DropHead] in stream [{}]",
         );
         self.buffer.release_front(1);
-        self.buffer.push_back(element);
+        self.buffer.push_back(element.into_inner());
         self.try_push(cx)
       },
       | ActorRefElementDecision::DropTailAndEnqueue => {
-        let element = SourceElement::of_message(message);
+        let element = UserValue::new(SourceElement::of_message(message));
         self.log_overflow(
           "Dropping the tail element because buffer is full and overflowStrategy is: [DropTail] in stream [{}]",
         );
         release(self.buffer.pop_back());
-        self.buffer.push_back(element);
+        self.buffer.push_back(element.into_inner());
         self.try_push(cx)
       },
       | ActorRefElementDecision::DropBufferAndEnqueue => {
-        let element = SourceElement::of_message(message);
+        let element = UserValue::new(SourceElement::of_message(message));
         self.log_overflow(
           "Dropping all the buffered elements because buffer is full and overflowStrategy is: [DropBuffer] in stream [{}]",
         );
         self.buffer.clear();
-        self.buffer.push_back(element);
+        self.buffer.push_back(element.into_inner());
         self.try_push(cx)
       },
       | ActorRefElementDecision::FailOverflow => {
@@ -161,11 +165,13 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
         Ok(())
       },
       | ActorRefElementDecision::DropWithoutDemand => {
-        self.log.log(
-          LogLevel::Debug,
-          "Dropping element because there is no downstream demand and no buffer in stream [{}]",
-          &[self.name.as_str()],
-        );
+        if self.log.is_enabled(LogLevel::Debug) {
+          self.log.log(
+            LogLevel::Debug,
+            "Dropping element because there is no downstream demand and no buffer: [{}] in stream [{}]",
+            &[message.display_text(), self.name.clone()],
+          );
+        }
         drop(message);
         Ok(())
       },

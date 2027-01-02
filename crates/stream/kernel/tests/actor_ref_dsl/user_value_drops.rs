@@ -32,6 +32,12 @@ use std::{
   },
 };
 
+use fraktor_actor_kernel::kernel::{
+  actor::logging::{Debug, LogEvent, LogLevel},
+  event::EventClass,
+};
+use fraktor_stream_kernel::kernel::traversal::Keep;
+
 use super::{
   start, ActorProbe, ActorRef, CompletionMatcher, CompletionStrategy, FailureMatcher, Message, NotUsed,
   OverflowStrategy, Sink, Source, StageTarget, StreamError,
@@ -307,6 +313,55 @@ fn a_panicking_failure_function_ends_the_stream() {
       actor.tell("fail", actor.no_sender());
       system.run_until_idle();
       bombs.assert_all_dropped(expected);
+    }
+  });
+}
+
+/// An element whose copy panics in its `Drop`. The one in the message goes quietly.
+#[derive(Debug)]
+struct Copied {
+  brittle: bool,
+  drops: Arc<AtomicUsize>,
+}
+
+impl Clone for Copied {
+  fn clone(&self) -> Self {
+    Self { brittle: true, drops: Arc::clone(&self.drops) }
+  }
+}
+
+impl Drop for Copied {
+  fn drop(&mut self) {
+    let drops = usize::from(self.brittle);
+    self.drops.fetch_add(drops, Ordering::SeqCst);
+    assert!(!self.brittle, "the drop of a copy panics (expected)");
+  }
+}
+
+/// A subscriber of the event stream runs inside the call that logs the overflow (`ActorRefSource.scala:128-152`), while
+/// the source holds the copy of the new element.
+#[test]
+fn a_panicking_log_subscriber_does_not_meet_the_drop_of_the_new_element() {
+  in_a_child_process("a_panicking_log_subscriber_does_not_meet_the_drop_of_the_new_element", || {
+    let (mut system, _supervisor, materializer) = start("ActorRefDsl-overflow-log");
+    let subscriber = system.function_ref("panics-on-an-overflow", |_sender, message| {
+      let log = message.downcast_ref::<Debug>().and_then(Debug::message);
+      assert!(!log.is_some_and(|text| text.contains("buffer is full")), "the subscriber panics (expected)");
+    });
+    system.event_stream().set_log_level(LogLevel::Debug);
+    system.event_stream().subscribe(Some(subscriber), EventClass::of::<Debug>());
+    for overflow in [OverflowStrategy::DropHead, OverflowStrategy::DropTail, OverflowStrategy::DropBuffer] {
+      let drops = Arc::new(AtomicUsize::new(0));
+      let source = Source::<Copied>::actor_ref(super::completion(), super::failure(), 1, overflow);
+      // Nobody subscribes, so there is no demand.
+      let (actor, _publisher) =
+        source.to_mat(Sink::as_publisher(false), Keep::both).run(&materializer).expect("the stream runs");
+      for _ in 0..2 {
+        actor.tell(Copied { brittle: false, drops: Arc::clone(&drops) }, actor.no_sender());
+      }
+      system.run_until_idle();
+      assert!(system.is_actor_terminated(&actor), "{overflow:?}: the panic fails the stage");
+      assert_eq!(drops.load(Ordering::SeqCst), 2, "{overflow:?}: the buffered copy and the new one have gone");
     }
   });
 }
