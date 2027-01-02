@@ -151,6 +151,7 @@ impl TailChoppingRoutees {
         routees: Arc::clone(&self.routees),
         order,
         message: DropOneByOne(Some(message)),
+        within: self.within,
         interval: self.interval,
         context: Arc::clone(&context),
       };
@@ -178,6 +179,7 @@ struct Rounds {
   order: Arc<Vec<usize>>,
   /// The message, which is there as long as its rounds. It may go while the failure of a routee unwinds.
   message: DropOneByOne<Option<Message>>,
+  within: Duration,
   interval: Duration,
   context: Arc<dyn TaskExecutor>,
 }
@@ -214,6 +216,12 @@ impl Rounds {
     let TailChoppingStep::SendTo(index) = step else {
       return;
     };
+    // `TailChopping.scala:84,96` asks with `Timeout(within)`, which checks `within` against the
+    // scheduler before sending to the routee (`AskSupport.scala:728`).
+    if let Err(cause) = system.check_router_delay(self.within) {
+      self.request.complete(Message::new(Status::failure(cause)));
+      return;
+    }
     let routee = self.order.get(index).and_then(|&position| self.routees.get(position)).map(|routee| &**routee);
     if let (Some(routee @ (Routee::ActorRef(_) | Routee::ActorSelection(_))), Some(message)) =
       (routee, self.message.as_ref())
