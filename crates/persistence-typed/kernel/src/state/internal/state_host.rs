@@ -54,7 +54,7 @@ type OnRecovered<S, M> = dyn Fn(&mut dyn ActorContext<M>, &S, StateSourcedEffect
 pub(crate) struct StateHost<S, M: 'static> {
   cell: Arc<StateCell<S, M>>,
   effector: StateSourcedEffector<S, M>,
-  on_recovered: Arc<OnRecovered<S, M>>,
+  on_recovered: UserValue<Arc<OnRecovered<S, M>>>,
 }
 
 impl<S, M> StateHost<S, M>
@@ -67,7 +67,7 @@ where
     effector: StateSourcedEffector<S, M>,
     on_recovered: Arc<OnRecovered<S, M>>,
   ) -> Self {
-    Self { cell, effector, on_recovered }
+    Self { cell, effector, on_recovered: UserValue::new(on_recovered) }
   }
 
   /// Handles an answer of the store or the timer. One that the phase does not wait for is unhandled

@@ -18,6 +18,7 @@
 
 use std::{future::Future, panic::resume_unwind, sync::Arc};
 
+use fraktor_actor_kernel::kernel::UserValue;
 use tokio::runtime::Handle;
 
 use crate::{entered::Entered, plugin_workers::PluginWorkers, TokioPortFuture};
@@ -49,13 +50,15 @@ impl<T: Send + Sync + 'static> Plugin<T> {
     R: Send + 'static,
     E: Send + 'static,
   {
+    let (args, inline, owned) = (UserValue::new(args), UserValue::new(inline), UserValue::new(owned));
     match self {
       | Self::External(plugin) => {
         let _entered = plugin.handle.enter();
-        TokioPortFuture::new(plugin.handle.clone(), inline(plugin, args))
+        TokioPortFuture::new(plugin.handle.clone(), inline.into_inner()(plugin, args.into_inner()))
       },
       | Self::Owned(plugin, executor) => {
-        let accepted = executor.acquire().map(|lease| (lease, owned(Arc::clone(plugin), args)));
+        let accepted =
+          executor.acquire().map(|lease| (lease, owned.into_inner()(Arc::clone(plugin), args.into_inner())));
         let handle = executor.handle.clone();
         TokioPortFuture::owned(handle.clone(), async move {
           let Some((lease, call)) = accepted else {

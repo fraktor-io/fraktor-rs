@@ -155,8 +155,9 @@ where
   where
     R: Clone + Debug + PartialEq + Send + Sync + 'static,
   {
+    let make = UserValue::new(make);
     let replies = self.actors.create_test_probe();
-    let command = UserValue::new(make(replies.actor_ref().clone()));
+    let command = UserValue::new(make.into_inner()(replies.actor_ref().clone()));
     self.check_before(&command);
     self.actor.tell((*command).clone());
     let reply = receive_last(&replies)

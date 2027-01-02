@@ -1,0 +1,18 @@
+{
+  "issue": 4157,
+  "behavior": "A query stream that is cancelled, or whose materializer shuts down, during a read drops that read and its copy of the plugin one by one. Each goes once, the plugin only with its last owner, a panic of their drops is no error of the stage, and the process goes on. Pekko asks the journal by a message and leaves the rest to the garbage collector (Pekko v2.0.0 journal/leveldb/EventsByPersistenceIdStage.scala:64-99, stage/GraphStage.scala:2154-2157, impl/fusing/GraphInterpreter.scala:859-868, impl/PhasedFusingActorMaterializer.scala:447-448)",
+  "spec": "crates/persistence-query/bundle/specs/boundary/pending_read_drop_boundary.qnt",
+  "module": "pending_read_drop_boundary",
+  "run": "cancelEndsTheLastOwnerTest",
+  "replay": "persistence-pending-read-drop",
+  "evidence": {
+    "operation": "In a child process, an actor system on the channel boundary runs the five queries of PortReadJournal over a plugin whose reads never end. Each read and each plugin panics as it is dropped. The test requests a row, drops its journal before or after the end of the stream, cancels or shuts the materializer down, and wakes the read late",
+    "observation": "The counters of the reads and of the plugins, the Errors on the event stream, the streams that the materializer retains, and the element of another stream. The eight broken models differ at their own step, action and field",
+    "pending": {
+      "quint": "Locally, quint test passes all 13 runs, and the invariant holds in 5,000 random walks of 20 steps. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, pending_reads_go_like_the_model passes live with Quint 0.35.0 and pending_reads_go_like_the_cached_runs on the registered traces, at time factor 3. The 20 random walks take every action. The URL of the CI job of the live replay is filled in after the merge.",
+      "rust": "Locally, pending_reads_leave_each_broken_model and pending_reads_leave_each_broken_cached_run name the step, the action and the field of each broken model. The URL of the CI job of the live replay is filled in after the merge.",
+      "before_fix": "Locally, without the guards of read_journal.rs the child process of the replay ends with SIGABRT, panic in a destructor during cleanup. Without those of query_cursor_stage.rs alone the replay differs in errors. The URL of a CI job is not available for that state."
+    }
+  }
+}

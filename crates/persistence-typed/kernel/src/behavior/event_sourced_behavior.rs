@@ -40,7 +40,7 @@ type Handler<M, E, S> = dyn Fn(&S, &M, &EventSourcedEffector<S, E, M>) -> Effect
 #[must_use]
 pub struct EventSourcedBehavior<M: 'static, E, S> {
   config: EventSourcedEffectorConfig<S, E>,
-  handler: Arc<Handler<M, E, S>>,
+  handler: UserValue<Arc<Handler<M, E, S>>>,
 }
 
 impl<M, E, S> EventSourcedBehavior<M, E, S>
@@ -62,9 +62,10 @@ where
   where
     E: Clone + Sync,
   {
-    // It comes before the check of the ID, whose panic would drop the handler.
+    // They come before the check of the ID, whose panic drops all three.
+    let (empty, command, event) = (UserValue::new(empty), UserValue::new(command), UserValue::new(event));
     let handler = Self::handler(move |s, m, _| command(s, m));
-    let config = EventSourcedEffectorConfig::new(id, move || empty.clone(), event, IdentityAdapter);
+    let config = EventSourcedEffectorConfig::new(id, move || S::clone(&empty), event.into_inner(), IdentityAdapter);
     Self { config, handler }
   }
 
@@ -102,9 +103,9 @@ where
   /// Keeps `command` in a form whose drop keeps a panic inside, whoever holds it last.
   fn handler<R: Into<Effect<E, S>>>(
     command: impl Fn(&S, &M, &EventSourcedEffector<S, E, M>) -> R + Send + Sync + 'static,
-  ) -> Arc<Handler<M, E, S>> {
+  ) -> UserValue<Arc<Handler<M, E, S>>> {
     let command = UserValue::new(command);
-    Arc::new(move |s, m, handle| command(s, m, handle).into())
+    UserValue::new(Arc::new(move |s, m, handle| command(s, m, handle).into()))
   }
 
   /// The journal identity shared by writes and recovery.
@@ -203,12 +204,12 @@ where
       let capacity = usize::try_from(config.settings.stash_capacity.get()).unwrap_or(usize::MAX);
       let stash = Arc::new(UserStash::new(capacity));
       let fail = config.settings.stash_overflow_strategy.stops_actor();
-      let handler = self.handler.clone();
+      let handler = UserValue::new(Arc::clone(&self.handler));
       let behavior = EventSourcedEffector::behavior_with_shared_config(
         Arc::clone(&config),
         Some(stash.clone()),
         move |ctx, _, effector| {
-          let handler = handler.clone();
+          let handler = UserValue::new(Arc::clone(&handler));
           let commands = stash.clone();
           let behavior = Behaviors::try_receive(move |ctx: &mut dyn ActorContext<M>, command: M| {
             // The handler may panic, and a second panic would end the process.

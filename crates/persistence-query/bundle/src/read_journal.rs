@@ -18,7 +18,7 @@
 
 use alloc::{collections::VecDeque, string::String, vec::Vec};
 
-use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, UserValue};
 use fraktor_persistence_domain::{PersistenceIdScan, QueryCursor};
 use fraktor_persistence_port::{
   read_journal::{QueryPage, ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset},
@@ -95,12 +95,18 @@ fn capture<T>(bound: Bound, page: &QueryPage<T, ReadJournalOffset>, live: bool) 
   Ok(if QueryCursor::captures_bound(bound.is_some(), live) { Some(page.highest.clone()) } else { bound })
 }
 
+/// Copies the plugin for one read. The future of the read borrows the copy, and one drop takes both.
+fn again<P: Pages>(port: &UserValue<P>) -> UserValue<P> {
+  UserValue::new(P::clone(port))
+}
+
 fn by_id<P: Pages>(port: P, live: bool, id: PersistenceId, from: u64, to: u64) -> Source<EventEnvelope> {
+  let port = UserValue::new(port);
   if !QueryCursor::in_range(from, to, to) {
     return Source::from_vec(Vec::new());
   }
   source((from, to), live, port.settings(), move |(mut next, to), limit| {
-    let (p, id) = (port.clone(), id.clone());
+    let (p, id) = (again(&port), id.clone());
     async move {
       let page = p.by_id(id.as_str(), next, to, limit).await?;
       let to = QueryCursor::upper_bound(to, page.highest, live);
@@ -124,17 +130,19 @@ fn by_id<P: Pages>(port: P, live: bool, id: PersistenceId, from: u64, to: u64) -
 }
 
 fn by_tag<P: Pages>(port: P, live: bool, tag: String, offset: Offset) -> Source<EventEnvelope> {
+  let port = UserValue::new(port);
   let settings = port.settings();
   after_offset(settings, live, offset, move |offset, bound, limit| {
-    let (p, tag) = (port.clone(), tag.clone());
+    let (p, tag) = (again(&port), tag.clone());
     async move { p.by_tag(&tag, &offset, bound.as_ref(), limit).await }
   })
 }
 
 pub(crate) fn changes<P: Pages>(port: P, live: bool, tag: String, offset: Offset) -> Source<DurableStateChange> {
+  let port = UserValue::new(port);
   let settings = port.settings();
   after_offset(settings, live, offset, move |offset, bound, limit| {
-    let (p, tag) = (port.clone(), tag.clone());
+    let (p, tag) = (again(&port), tag.clone());
     async move { p.changes(&tag, &offset, bound.as_ref(), limit).await }
   })
 }
@@ -205,8 +213,9 @@ where
 /// Lexical pagination, for the finite query only. A live query must also find a name
 /// created below the last one.
 fn current_ids<P: Pages>(port: P) -> Source<PersistenceId> {
+  let port = UserValue::new(port);
   source((None::<PersistenceId>, None), false, port.settings(), move |(mut cursor, bound), limit| {
-    let p = port.clone();
+    let p = again(&port);
     async move {
       let page = p.ids(cursor.as_ref().map(PersistenceId::as_str), bound.as_ref(), limit).await?;
       let bound = capture(bound, &page, false)?;
@@ -235,13 +244,18 @@ fn current_ids<P: Pages>(port: P) -> Source<PersistenceId> {
 
 /// Follows names in whatever order they are created.
 fn live_ids<P: Pages>(port: P) -> Source<PersistenceId> {
+  let port = UserValue::new(port);
   let settings = port.settings();
-  source(DeliveredIds::default(), true, settings, move |delivered, limit| discover(port.clone(), delivered, limit))
+  source(DeliveredIds::default(), true, settings, move |delivered, limit| discover(again(&port), delivered, limit))
 }
 
 /// Reads from the last delivered name to the end and then from the first one, a page
 /// at a time, until a page holds an undelivered name or the whole catalogue is read.
-async fn discover<P: Pages>(port: P, delivered: DeliveredIds, limit: usize) -> Page<PersistenceId, PersistenceId> {
+async fn discover<P: Pages>(
+  port: UserValue<P>,
+  delivered: DeliveredIds,
+  limit: usize,
+) -> Page<PersistenceId, PersistenceId> {
   let DeliveredIds { last: origin, seen } = delivered;
   let mut wrapped = origin.is_none();
   let mut scan = origin.clone();

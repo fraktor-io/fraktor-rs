@@ -31,6 +31,7 @@ use fraktor_actor_kernel::kernel::{
   pattern::circuit_breaker::CircuitBreaker,
   serialization::{Serialization, SerializationExtension, SerializerId, Serializers},
   sync::Arc,
+  UserValue,
 };
 use fraktor_actor_port::execution_host;
 use fraktor_persistence_port::{
@@ -98,6 +99,7 @@ impl SnapshotStore {
     take: impl Fn() -> T + Send + Sync + 'static,
     create: impl Fn(&mut ActorContext<'_>, T) -> Result<S, ExtensionError> + Send + Sync + 'static,
   ) -> Props {
+    let (take, create) = (UserValue::new(take), UserValue::new(create));
     Props::with_context(move |context| {
       let storage = take();
       let started = Self::start_with_context(context, |ctx| {
@@ -115,7 +117,8 @@ impl SnapshotStore {
     create: impl Fn() -> S + Send + Sync + 'static,
     receive: impl Fn(&S, &mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send + Sync + 'static,
   ) -> Props {
-    let receive = Arc::new(receive);
+    // The actor shares `receive`, so the guard goes with the last owner.
+    let (create, receive) = (UserValue::new(create), Arc::new(UserValue::new(receive)));
     Props::with_context(move |context| {
       let started = Self::start_with_context(context, |_| {
         let store = Arc::new(create());

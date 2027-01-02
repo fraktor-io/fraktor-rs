@@ -170,11 +170,12 @@ where
   where
     F: FnOnce(&mut dyn ActorContext<M>, E) -> Result<Behavior<M>, ActorError> + Send + 'static,
   {
-    let on_persisted: PersistContinuation<E, M> = Box::new(move |ctx, events| match events.into_iter().next() {
-      | Some(event) => on_persisted(ctx, event),
+    let on_persisted = UserValue::new(on_persisted);
+    let continuation: PersistContinuation<E, M> = Box::new(move |ctx, events| match events.into_iter().next() {
+      | Some(event) => on_persisted.into_inner()(ctx, event),
       | None => Err(EffectorError::NotReady.into()),
     });
-    self.write(ctx, vec![event], PredicateState::AfterEvent, on_persisted)
+    self.write(ctx, vec![event], PredicateState::AfterEvent, continuation)
   }
 
   /// Persists `events` as one atomic batch, updates state via `apply_event` before writing, and

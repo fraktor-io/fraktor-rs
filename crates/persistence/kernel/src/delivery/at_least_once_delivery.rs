@@ -18,18 +18,28 @@
 
 use alloc::{collections::BTreeMap, vec::Vec};
 
-use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, UserValue};
 use fraktor_persistence_domain::at_least_once_delivery::{DeliveryWindow, RedeliveryPolicy};
 
 use super::{DeliveryError, DeliverySnapshot, RedeliveryTick, UnconfirmedDelivery};
 
+/// What the sender keeps of a delivery. The destination and the message go one by one.
 struct PendingDelivery<D, M> {
-  destination: D,
-  message: M,
+  destination: UserValue<D>,
+  message: UserValue<M>,
   /// Time of the last send, or `None` if this sender has not sent the message yet.
   sent_at: Option<u64>,
   /// How often this sender has sent the message.
   sent_times: u64,
+}
+
+impl<D: Clone, M: Clone> PendingDelivery<D, M> {
+  /// Copies the delivery. The copy of one value waits in a guard while the other one is copied.
+  fn to_unconfirmed(&self, delivery_id: u64) -> UnconfirmedDelivery<D, M> {
+    let destination = UserValue::new((*self.destination).clone());
+    let message = UserValue::new((*self.message).clone());
+    UnconfirmedDelivery { delivery_id, destination: destination.into_inner(), message: message.into_inner() }
+  }
 }
 
 /// Tracks unconfirmed deliveries, enforces max-unconfirmed caps, schedules redeliveries,
@@ -114,6 +124,7 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
     D: Clone,
     M: Clone,
   {
+    let (destination, build_message) = (UserValue::new(destination), UserValue::new(build_message));
     let replaces = self.window.last_delivery_id().checked_add(1).is_some_and(|id| self.unconfirmed.contains_key(&id));
     let Some(next_window) = self.window.deliver_with_existing(replaces) else {
       if self.window.unconfirmed() >= self.window.max_unconfirmed() {
@@ -122,12 +133,13 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
       return Err(DeliveryError::DeliveryIdExhausted);
     };
     let delivery_id = next_window.last_delivery_id();
-    let message = build_message(delivery_id);
+    let message = UserValue::new(build_message.into_inner()(delivery_id));
     self.window = next_window;
     let (sent_at, sent_times) = if self.recovering { (None, 0) } else { (Some(now), 1) };
-    let entry = PendingDelivery { destination: destination.clone(), message: message.clone(), sent_at, sent_times };
+    let entry = PendingDelivery { destination, message, sent_at, sent_times };
+    let sent = (!self.recovering).then(|| entry.to_unconfirmed(delivery_id));
     drop(DropOneByOne(self.unconfirmed.insert(delivery_id, entry)));
-    Ok((!self.recovering).then_some(UnconfirmedDelivery { delivery_id, destination, message }))
+    Ok(sent)
   }
 
   /// Confirms `delivery_id` idempotently.
@@ -186,12 +198,10 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
       let sent_before = entry.sent_times;
       entry.sent_at = Some(now);
       entry.sent_times = sent_before.saturating_add(1);
-      let item =
-        UnconfirmedDelivery { delivery_id, destination: entry.destination.clone(), message: entry.message.clone() };
+      redeliveries.push(entry.to_unconfirmed(delivery_id));
       if policy.warns_at(sent_before) {
-        warnings.push(item.clone());
+        warnings.push(entry.to_unconfirmed(delivery_id));
       }
-      redeliveries.push(item);
       redelivered = redelivered.saturating_add(1);
     }
     RedeliveryTick { redeliveries, warnings }
@@ -204,19 +214,11 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
     D: Clone,
     M: Clone,
   {
-    let unconfirmed_deliveries = self
-      .unconfirmed
-      .iter()
-      .map(|(&delivery_id, entry)| UnconfirmedDelivery {
-        delivery_id,
-        destination: entry.destination.clone(),
-        message: entry.message.clone(),
-      })
-      .collect();
-    DeliverySnapshot {
-      current_delivery_id: self.window.last_delivery_id(),
-      unconfirmed_deliveries: DropOneByOne(unconfirmed_deliveries),
+    let mut unconfirmed_deliveries = DropOneByOne(Vec::with_capacity(self.unconfirmed.len()));
+    for (&delivery_id, entry) in self.unconfirmed.iter() {
+      unconfirmed_deliveries.push(entry.to_unconfirmed(delivery_id));
     }
+    DeliverySnapshot { current_delivery_id: self.window.last_delivery_id(), unconfirmed_deliveries }
   }
 
   /// Restores delivery state from `snapshot`, preserving monotonic delivery IDs and unconfirmed
@@ -229,6 +231,7 @@ impl<D, M> AtLeastOnceDelivery<D, M> {
   pub fn set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<D, M>) {
     let mut restored_table = DropOneByOne(BTreeMap::new());
     for UnconfirmedDelivery { delivery_id, destination, message } in snapshot.unconfirmed_deliveries {
+      let (destination, message) = (UserValue::new(destination), UserValue::new(message));
       let entry = PendingDelivery { destination, message, sent_at: None, sent_times: 0 };
       drop(DropOneByOne(restored_table.insert(delivery_id, entry)));
     }

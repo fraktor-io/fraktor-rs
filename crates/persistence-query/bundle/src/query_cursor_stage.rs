@@ -25,7 +25,7 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
-use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+use fraktor_actor_kernel::kernel::{drop_one_by_one::DropOneByOne, UserValue};
 use fraktor_persistence_domain::QueryCursor;
 use fraktor_persistence_port::{read_journal::ReadJournalError, PortFuture};
 use fraktor_stream_kernel::kernel::{
@@ -46,11 +46,14 @@ const OUT: OutletId = OutletId::new(0);
 /// Each row carries its resume token and whether it is the last one of the query.
 pub(crate) type Page<T, K> = Result<DropOneByOne<VecDeque<(T, K, bool)>>, ReadJournalError>;
 
+/// Reads the page after a cursor. The last copy owns the plugin.
+type ReadPage<C, F> = Arc<dyn Fn(C, usize) -> F + Send + Sync>;
+
 struct QueryCursorStage<T, C, F> {
   start: C,
   live: bool,
   settings: ReadJournalSettings,
-  read: Arc<dyn Fn(C, usize) -> F + Send + Sync>,
+  read: UserValue<ReadPage<C, F>>,
   output: PhantomData<fn() -> T>,
 }
 
@@ -65,7 +68,8 @@ where
   C: Resume,
   F: PortFuture<Output = Page<T, C::Token>> + 'static,
 {
-  let stage = QueryCursorStage { start, live, settings, read: Arc::new(read), output: PhantomData };
+  let read: UserValue<ReadPage<C, F>> = UserValue::new(Arc::new(read));
+  let stage = QueryCursorStage { start, live, settings, read, output: PhantomData };
   Source::from_graph(GraphFragment::from_stage::<QueryCursorStage<T, C, F>>(stage))
 }
 
@@ -77,8 +81,11 @@ impl Wake for PageWake {
   }
 }
 
+/// An open read, what wakes it, and the callback that goes on with the query.
+type PendingPage<F> = (PageCall<F>, Waker, AsyncCallback<u64>);
+
 struct Driver<T, C: Resume, F> {
-  read: Arc<dyn Fn(C, usize) -> F + Send + Sync>,
+  read: UserValue<ReadPage<C, F>>,
   settings: ReadJournalSettings,
   live: bool,
   phase: QueryCursor,
@@ -86,7 +93,7 @@ struct Driver<T, C: Resume, F> {
   delivered: u64,
   generation: u64,
   rows: DropOneByOne<VecDeque<(T, C::Token, bool)>>,
-  pending: Option<(PageCall<F>, Waker, AsyncCallback<u64>)>,
+  pending: DropOneByOne<Option<PendingPage<F>>>,
   timers: Option<StageTimers>,
 }
 
@@ -114,7 +121,8 @@ where
     if let QueryCursor::Fetching(generation) = self.phase {
       let limit = QueryCursor::limit(self.settings.page_size.get());
       let wake = Waker::from(Arc::new(PageWake(callback.clone(), generation)));
-      self.pending = Some((PageCall::new((self.read)(self.cursor.clone(), limit)), wake, callback.clone()));
+      let call = PageCall::new((self.read)(self.cursor.clone(), limit));
+      self.pending = DropOneByOne(Some((call, wake, callback.clone())));
     }
   }
 
@@ -129,7 +137,7 @@ where
       return Ok(());
     };
     let callback = callback.clone();
-    self.pending = None;
+    self.pending.clear();
     self.rows = page.map_err(StreamError::from_error)?;
     self.phase = self.phase.on_page_received(generation, self.rows.len(), self.settings.page_size.get(), self.live);
     match self.phase {
@@ -160,7 +168,7 @@ where
       } else if self.phase.reads_ahead(self.rows.len(), self.live) {
         self.advance(callback);
         // Poll in a later turn, so that a failed read cannot discard the row pushed in this one.
-        if let Some((_, waker, _)) = &self.pending {
+        if let Some((_, waker, _)) = &*self.pending {
           waker.wake_by_ref();
         }
       }
@@ -241,13 +249,13 @@ where
     let driver = Driver {
       live: self.live,
       settings: self.settings,
-      read: self.read.clone(),
+      read: UserValue::new(Arc::clone(&self.read)),
       phase: QueryCursor::Idle,
       cursor: self.start.clone(),
       delivered: 0,
       generation: 0,
       rows: DropOneByOne::default(),
-      pending: None,
+      pending: DropOneByOne::default(),
       timers: timers.clone(),
     };
     let slot = Arc::new(LockCell::new(Some(driver)));

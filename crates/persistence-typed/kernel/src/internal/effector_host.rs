@@ -65,7 +65,7 @@ type OnRecovered<S, E, M> =
 pub(crate) struct EffectorHost<S, E, M: 'static> {
   cell: Arc<EffectorCell<S, E, M>>,
   effector: EventSourcedEffector<S, E, M>,
-  on_recovered: Arc<OnRecovered<S, E, M>>,
+  on_recovered: UserValue<Arc<OnRecovered<S, E, M>>>,
 }
 
 impl<S, E, M> EffectorHost<S, E, M>
@@ -79,7 +79,7 @@ where
     effector: EventSourcedEffector<S, E, M>,
     on_recovered: Arc<OnRecovered<S, E, M>>,
   ) -> Self {
-    Self { cell, effector, on_recovered }
+    Self { cell, effector, on_recovered: UserValue::new(on_recovered) }
   }
 
   fn is_protocol_message(message: &Message) -> bool {

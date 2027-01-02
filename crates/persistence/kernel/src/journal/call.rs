@@ -32,12 +32,14 @@ use fraktor_actor_kernel::kernel::{
     scheduler::{ScheduleError, Scheduler, TaskExecutor},
     supervision::ActorError,
   },
+  drop_one_by_one::DropOneByOne,
   pattern::{
     circuit_breaker::{error::CircuitBreakerError, CircuitBreaker},
     detached::DetachedFuture,
   },
   routing::TimeoutError,
   sync::Arc,
+  UserValue,
 };
 
 use fraktor_persistence_port::PortFuture;
@@ -45,6 +47,10 @@ use fraktor_persistence_port::PortFuture;
 use crate::extension::termination_drain::AcceptedCallGuard;
 use call_timer::CallTimer;
 use plugin_call::PluginCall;
+
+#[cfg(test)]
+#[path = "call_test.rs"]
+mod tests;
 
 type Outcome<T> = Result<T, ActorError>;
 
@@ -124,14 +130,22 @@ pub(crate) fn complete_on<T: Send + 'static>(
   call: impl Future<Output = Outcome<T>> + Send + 'static,
   complete: impl FnOnce(Outcome<T>) + Send + 'static,
 ) {
-  let mut call: Pin<Box<dyn Future<Output = Outcome<T>> + Send>> = Box::pin(call);
-  let begun = call.as_mut().poll(&mut Context::from_waker(Waker::noop()));
+  // A dispatcher that drops the completion lets go of all three at once.
+  let complete = UserValue::new(complete);
+  let call: Pin<Box<dyn Future<Output = Outcome<T>> + Send>> = Box::pin(call);
+  let mut call = DropOneByOne(Some(call));
+  let mut go_on = move |context: &mut Context<'_>| match call.as_mut() {
+    | Some(call) => call.as_mut().poll(context),
+    | None => Poll::Pending,
+  };
+  let begun = UserValue::new(go_on(&mut Context::from_waker(Waker::noop())));
   let completion = async move {
     next_turn().await;
-    complete(match begun {
+    let outcome = match begun.into_inner() {
       | Poll::Ready(outcome) => outcome,
-      | Poll::Pending => call.await,
-    });
+      | Poll::Pending => poll_fn(go_on).await,
+    };
+    complete.into_inner()(outcome);
   };
   drop(DetachedFuture::start(completion, dispatcher));
 }
