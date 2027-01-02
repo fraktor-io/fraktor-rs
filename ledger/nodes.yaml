@@ -25830,6 +25830,9 @@ nodes:
     - test: a_stop_during_the_backoff_of_a_failed_write_ends_the_actor
       kind: auxiliary
       reason: 'Covers on_persist_failure stop during backoff after removing JournalFailureRestart (#3677).'
+    - test: commands_wait_through_the_backoff_of_either_failure_and_are_handled_in_order
+      kind: auxiliary
+      reason: 'Covers commands that come before and during the backoff of a failed recovery and a failed write (#2434).'
   goal: null
   verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorRetentionSpec.scala

@@ -35,6 +35,7 @@ use effector as mbt_support_test;
 use effector as threadless_boundary;
 
 mod event_sourced_behavior {
+  mod backoff_commands_replay;
   mod drain;
   mod gated_replay_journal;
   mod journal_failure_replay;
