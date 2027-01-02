@@ -72,3 +72,4 @@ pub mod pekko_spec_decisions;
 pub mod proof_part;
 pub mod qnt_coverage;
 pub mod license_origin;
+pub mod typed_actor_context_tests;

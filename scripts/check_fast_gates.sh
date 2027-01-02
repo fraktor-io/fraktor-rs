@@ -250,7 +250,8 @@ if selected hygiene; then
     cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- src-hygiene
   queue_task "hygiene" "scripts/check_ignored_tests.py" uv run python3 scripts/check_ignored_tests.py
   queue_task "hygiene" "scripts/check_test_time_factor.py" uv run python3 scripts/check_test_time_factor.py
-  queue_task "hygiene" "scripts/check_typed_actor_context_tests.py" uv run python3 scripts/check_typed_actor_context_tests.py
+  queue_task "hygiene" "xtask typed-actor-context-tests" \
+    cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- typed-actor-context-tests
   queue_task "hygiene" "scripts/check_direct_spin_mutex.py" uv run python3 scripts/check_direct_spin_mutex.py
   queue_task "hygiene" "scripts/check_domain_lean_coverage.py" uv run python3 scripts/check_domain_lean_coverage.py
   queue_task "hygiene" "xtask lean-kernel-targets" \

@@ -220,6 +220,7 @@ fn only_xtask_checkers_run_as_cargo() {
   let src_hygiene = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- src-hygiene";
   let lean_kernel_targets = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-kernel-targets";
   let lean_omega = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-omega";
+  let typed_context = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- typed-actor-context-tests";
   let install = "cargo install --locked --debug --path tools/xtask/xtask --bin xtask \\";
   let destination = "--root tools/xtask/target/ledger-scala-cases --target-dir tools/xtask/target";
   assert!(script.contains(&format!("{install}\n      {destination}\n")));
@@ -257,6 +258,7 @@ fn only_xtask_checkers_run_as_cargo() {
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
     goal_complete_gate,
     src_hygiene,
+    typed_context,
     lean_kernel_targets,
     lean_omega,
     "cargo --version",
@@ -3477,7 +3479,7 @@ PY
         'while [ "$1" != -- ]; do shift; done' 'shift' '[ "$1" = public-api-coverage ] && exit 0' \
         '[ "$1" = goal-complete-gate ] && exit 0' '[ "$1" = src-hygiene ] && exit 0' \
         '[ "$1" = merge-group-split ] && exit 0' '[ "$1" = spec-kind ] && exit 0' \
-        '[ "$1" = qnt-spec-lint ] && exit 0' 'exec "$XTASK" "$@"' > .git/bin/cargo
+        '[ "$1" = qnt-spec-lint ] && exit 0' '[ "$1" = typed-actor-context-tests ] && exit 0' 'exec "$XTASK" "$@"' > .git/bin/cargo
       printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
       chmod +x .git/bin/{cargo,uv}
       # Only a real validation of the malformed fixture can produce this diagnostic.
