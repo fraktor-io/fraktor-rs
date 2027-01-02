@@ -28,6 +28,7 @@ use crate::kernel::{
   drop_one_by_one::DropOneByOne,
   execution_host,
   message::Envelope,
+  user_value::UserValue,
 };
 
 /// Why a mailbox turned a message away, which decides what becomes of a `DeadLetter`
@@ -102,7 +103,8 @@ impl<C: MailboxCell> Mailbox<C> {
   ///
   /// A warning goes ahead of the dead letter of a [`Refused::TimedOut`] envelope, as in
   /// `UnstartedCell.sendMessage` (`RepointableActorRef.scala:282-289`). The sender never
-  /// got the lock of the start, so a subscriber of the warning runs under no lock.
+  /// got the lock of the start, so a subscriber of the warning runs under no lock. When it fails,
+  /// the sender gets that, and the envelope goes with its drop kept inside (#4178).
   pub(crate) fn route_refused_all(&self, refused: Refused, recipient: &ActorRef) {
     match refused {
       | Refused::Late(envelopes) => {
@@ -117,8 +119,9 @@ impl<C: MailboxCell> Mailbox<C> {
         }
       },
       | Refused::TimedOut(envelope) => {
+        let envelope = UserValue::new(envelope);
         self.warn_of_lock_timeout(&envelope, recipient);
-        self.route_refused(envelope.or_recipient(recipient), self.refusal());
+        self.route_refused(envelope.into_inner().or_recipient(recipient), self.refusal());
       },
       | Refused::Closed(envelope) => self.route_refused(envelope.or_recipient(recipient), Refusal::Closed),
       | Refused::Full(envelope) => self.route_refused(envelope.or_recipient(recipient), Refusal::Full),

@@ -93,7 +93,8 @@ impl<V> Deref for UserValue<V> {
 
 impl<V> Drop for UserValue<V> {
   fn drop(&mut self) {
-    if const { needs_drop::<V>() } {
+    // A value that was taken out leaves nothing to catch.
+    if const { needs_drop::<V>() } && self.0.is_some() {
       empty(&mut self.0, &mut discard);
     }
   }

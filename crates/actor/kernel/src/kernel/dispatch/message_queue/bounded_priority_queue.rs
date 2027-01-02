@@ -26,6 +26,7 @@ use crate::kernel::{
   collections::bounded_blocking_queue::{BoundedBlockingQueue, PriorityBackingQueue, Tagged},
   dispatch::message_queue::{ClassifiedEnvelope, MessagePriority, MessageQueue},
   message::{Envelope, Message},
+  user_value::UserValue,
 };
 
 #[cfg(test)]
@@ -112,10 +113,11 @@ impl BoundedPriorityQueue {
 
 impl MessageQueue for BoundedPriorityQueue {
   // The priority function is user code, so it runs here, outside every lock
-  // (invariant I16).
+  // (invariant I16). When it fails, the envelope goes while that failure unwinds (#4178).
   fn classify(&self, envelope: Envelope) -> ClassifiedEnvelope {
+    let envelope = UserValue::new(envelope);
     let priority = (self.priority)(envelope.message());
-    ClassifiedEnvelope::new(envelope, priority)
+    ClassifiedEnvelope::new(envelope.into_inner(), priority)
   }
 
   fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {

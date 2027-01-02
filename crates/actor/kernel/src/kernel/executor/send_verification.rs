@@ -31,6 +31,7 @@ use crate::kernel::{
     Serialization, SerializationExtension,
   },
   sync::Arc,
+  user_value::UserValue,
 };
 
 use super::{ActorCell, SharedTables};
@@ -124,11 +125,13 @@ impl ActorRef {
     }
   }
 
-  /// Completes a send whose plain fast-path push returned `Err(envelope)`.
+  /// Completes a send whose plain fast-path push returned `Err(envelope)`. An interceptor of the user
+  /// may fail before the queue gets the envelope, which goes while that failure unwinds (#4178).
   pub(crate) fn send_rejected_plain_envelope(&self, mailbox: &Arc<Mailbox<ActorCell>>, envelope: Envelope) {
+    let envelope = UserValue::new(envelope);
     self.catch_send(mailbox, || {
       mailbox.observer.dispatch(self);
-      match Mailbox::send(mailbox, mailbox.addressed(envelope, self)) {
+      match Mailbox::send(mailbox, mailbox.addressed(envelope.into_inner(), self)) {
         | Ok(refusal) => refusal,
         | Err(refused) => {
           mailbox.route_refused_all(refused, self);
