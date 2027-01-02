@@ -3,26 +3,35 @@ package fraktor.bench.pekko
 
 import scala.concurrent.duration.*
 
-/** Which API a trial measures, and how to start it. */
-enum Suite(val id: String, val start: FiniteDuration => Workloads):
-  case Classic extends Suite("classic", timeout => Scenarios(ClassicBackend(timeout), timeout))
-  case Typed extends Suite("typed", timeout => Scenarios(TypedBackend(timeout), timeout))
-  case Stream extends Suite("stream", timeout => StreamScenarios(StreamBackend(timeout), timeout))
+/** What a trial measures. `Trial.run` starts it. */
+enum Suite(val id: String):
+  case Classic extends Suite("classic")
+  case Typed extends Suite("typed")
+  case Stream extends Suite("stream")
+
+  /** The latency of single requests. */
+  case Tail extends Suite("tail")
+
+  /** The memory of idle actors. `ColdStart` has a main method of its own, so that no other class is loaded first. */
+  case Cold extends Suite("cold")
 
   /** The scenarios, each of which has a trial of its own. */
   def scenarios: Seq[String] = this match
     case Classic | Typed => Scenario.values.toSeq.map(_.id)
     case Stream          => Workload.values.toSeq.map(_.id)
+    case Tail            => Load.values.toSeq.map(_.id)
+    case Cold            => Density.names
 
   /** The scenarios that the `resources` trial runs. */
   def mixed: Seq[String] = this match
     case Classic | Typed => Seq(Scenario.PingPong, Scenario.TellThroughput).map(_.id)
     case Stream          => scenarios
+    case Tail | Cold     => Seq.empty
 
   /** What the `resources` trial holds idle. */
   def held: String = this match
-    case Classic | Typed => "actors"
-    case Stream          => "streams"
+    case Classic | Typed | Tail | Cold => "actors"
+    case Stream                        => "streams"
 
 /** Runs one trial in this process and prints it as the last line of standard output. */
 object Main:

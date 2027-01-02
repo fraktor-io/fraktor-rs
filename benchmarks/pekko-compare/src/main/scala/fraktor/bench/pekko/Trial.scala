@@ -12,19 +12,27 @@ final case class Plan(
     settle: FiniteDuration,
     idle: FiniteDuration,
     memoryBatches: Int,
-    steady: SteadyState)
+    steady: SteadyState,
+    requests: Int,
+    interval: FiniteDuration,
+    density: Seq[Int])
 
 object Plan:
-  val Full: Plan = Plan(1_000, 15, 500, 1_000, 1.second, 200.millis, 4, SteadyState.Full)
-  val Smoke: Plan = Plan(1, 3, 1, 16, 20.millis, 50.millis, 1, SteadyState.Smoke)
+  val Full: Plan =
+    Plan(1_000, 15, 500, 1_000, 1.second, 200.millis, 4, SteadyState.Full, 1_000_000, 20.micros, Seq(1_000, 10_000, 100_000))
+  val Smoke: Plan =
+    Plan(1, 3, 1, 16, 20.millis, 50.millis, 1, SteadyState.Smoke, 2_000, 20.micros, Seq(16, 64, 128))
 
-/** What a trial prints: the time of one batch in each sample, figures by name, and facts about the JVM. */
+/** What a trial prints: the time of one batch in each sample, figures by name, and facts about the JVM. A tail trial
+  * has no samples, and says how often it measured each latency instead.
+  */
 final case class Trial(
     implementation: String,
     name: String,
     samplesNs: Vector[Double],
     figures: Vector[(String, Double)],
-    jvm: Vector[(String, String)]):
+    jvm: Vector[(String, String)],
+    latencies: Option[Vector[(Long, Long)]] = None):
 
   def json: String =
     def numbers(entries: Vector[(String, Double)]) =
@@ -32,22 +40,31 @@ final case class Trial(
         require(!value.isNaN && !value.isInfinite, s"$name is $value")
         s"\"$name\":$value"
     val texts = jvm.map((name, value) => s"\"$name\":${Trial.quoted(value)}")
+    val histogram = latencies.fold(""): counts =>
+      counts.map((latency, count) => s"[$latency,$count]").mkString("\"latency_ns\":[", ",", "],")
     s"""{"implementation":"$implementation","trial":"$name","samples_ns":${samplesNs.mkString("[", ",", "]")},""" +
-      s""""figures":{${numbers(figures).mkString(",")}},"jvm":{${texts.mkString(",")}}}"""
+      s"$histogram" + s""""figures":{${numbers(figures).mkString(",")}},"jvm":{${texts.mkString(",")}}}"""
 
 object Trial:
   private def quoted(text: String): String =
     val escaped = text.map(c => if c.isControl then ' ' else c).replace("\\", "\\\\").replace("\"", "\\\"")
     s"\"$escaped\""
 
-  /** Measures `name`, a scenario or `resources`, of `suite`. It fails when a message or an element is lost, and calls
+  /** Measures the trial `name` of `suite`. It fails when a message or an element is lost, and calls
     * `progress` after every batch and every phase.
     */
   def run(suite: Suite, name: String, plan: Plan, timeout: FiniteDuration, progress: () => Unit): Trial =
     // The first reading links the system call and loads classes, which must not count as work of the backend.
     ProcessUsage.read(): Unit
     JvmTotals.read(): Unit
-    val workloads = suite.start(timeout)
+    suite match
+      case Suite.Classic => batches(suite, Scenarios(ClassicBackend(timeout), timeout), name, plan, progress)
+      case Suite.Typed   => batches(suite, Scenarios(TypedBackend(timeout), timeout), name, plan, progress)
+      case Suite.Stream  => batches(suite, StreamScenarios(StreamBackend(timeout), timeout), name, plan, progress)
+      case Suite.Tail    => TailTrial.run(name, plan, timeout, progress)
+      case Suite.Cold    => Density.run(name, plan, timeout, progress)
+
+  private def batches(suite: Suite, workloads: Workloads, name: String, plan: Plan, progress: () => Unit): Trial =
     progress()
     val (samples, figures) =
       if name == "resources" then (Vector.empty, resources(suite, workloads, plan, progress))
@@ -84,7 +101,7 @@ object Trial:
       "max_rss_kib" -> ProcessUsage.read().maxRssKib.toDouble,
     )
 
-  private def describeJvm(): Vector[(String, String)] =
+  def describeJvm(): Vector[(String, String)] =
     Vector(
       "version" -> System.getProperty("java.runtime.version"),
       "vendor" -> System.getProperty("java.vendor"),
@@ -103,7 +120,7 @@ final class Sampler(plan: Plan, progress: () => Unit) extends Repeat:
       work()
       progress()
     for _ <- 0 until plan.warmUpBatches do batch()
-    val windows = warmUp(batch)
+    val windows = Sampler.warmUp(plan.steady, batch)
     val samples = Array.ofDim[Double](plan.samples)
     val (jvmBefore, before, start) = (JvmTotals.read(), ProcessUsage.read(), System.nanoTime())
     for index <- samples.indices do
@@ -124,21 +141,23 @@ final class Sampler(plan: Plan, progress: () => Unit) extends Repeat:
     )
     measured = Some((samples.toVector, figures))
 
-  private def warmUp(batch: () => Unit): Vector[Window] =
-    val deadline = plan.steady.limit.fromNow
+object Sampler:
+  /** Repeats `batch` until the JVM is steady, and returns what each window showed. */
+  def warmUp(steady: SteadyState, batch: () => Unit): Vector[Window] =
+    val deadline = steady.limit.fromNow
     var windows = Vector.empty[Window]
-    var objection = plan.steady.objection(windows)
+    var objection = steady.objection(windows)
     while objection.isDefined do
-      if deadline.isOverdue() then throw ScenarioFailure(s"not steady after ${plan.steady.limit}: ${objection.get}")
-      windows :+= observe(batch)
-      objection = plan.steady.objection(windows)
+      if deadline.isOverdue() then throw ScenarioFailure(s"not steady after ${steady.limit}: ${objection.get}")
+      windows :+= observe(steady, batch)
+      objection = steady.objection(windows)
     windows
 
-  private def observe(batch: () => Unit): Window =
+  private def observe(steady: SteadyState, batch: () => Unit): Window =
     val (before, start) = (JvmTotals.read(), System.nanoTime())
     var batches = 0
     var wall = 0L
-    while wall < plan.steady.window.toNanos do
+    while wall < steady.window.toNanos do
       batch()
       batches += 1
       wall = System.nanoTime() - start

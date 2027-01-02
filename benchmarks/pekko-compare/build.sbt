@@ -64,4 +64,4 @@ Compile / compile := (Compile / compile).dependsOn(dependencyAuditCheck).value
 // The tests cover the audit itself.
 Test / unmanagedSources += baseDirectory.value / "project" / "DependencyAudit.scala"
 Test / fork := true
-Test / javaOptions ++= Seq("--enable-native-access=ALL-UNNAMED", "-Xmx512m")
+Test / javaOptions ++= Seq("--enable-native-access=ALL-UNNAMED", "-Xmx512m", "-XX:+UseG1GC")

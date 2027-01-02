@@ -13,6 +13,8 @@ use std::{
   time::Duration,
 };
 
+mod cold;
+mod footprint;
 #[path = "../../../actor-compare/benches/actor_compare/fraktor_backend.rs"]
 #[expect(dead_code, reason = "only the std executor of the default dispatcher is measured")]
 mod fraktor_backend;
@@ -30,9 +32,12 @@ mod sample_statistics;
 #[expect(dead_code, reason = "the pair and burst scenarios belong to the thread-count comparison")]
 mod scenarios;
 mod stream;
+mod tail;
+mod thread_cpu;
 mod trial;
 mod watchdog;
 
+use footprint::images;
 use plan::{Plan, Suite};
 use report::{failures, machine, resource_results, results};
 use runner::{run_all, Jvm};
@@ -42,7 +47,7 @@ use watchdog::Watchdog;
 /// timeouts in a row, so that a missing reply is reported as such. `Main.scala` has the same limit.
 const STALL_LIMIT: Duration = Duration::from_secs(90);
 
-const USAGE: &str = "usage: fraktor-pekko-compare-driver [--smoke] [--suite classic|typed|stream|all] \
+const USAGE: &str = "usage: fraktor-pekko-compare-driver [--smoke] [--suite classic|typed|stream|tail|cold|all] \
                      (--classpath <file> --out <dir> | --trial <name>)";
 
 struct Options {
@@ -76,11 +81,16 @@ fn compare(plan: &Plan, suites: &[Suite], classpath: &Path, out: &Path) -> Resul
   let java_home = var("JAVA_HOME").map_err(|_| "JAVA_HOME must name a JDK 25")?;
   let machine = machine()?;
   let classpath = fs::read_to_string(classpath).map_err(|error| format!("{}: {error}", classpath.display()))?;
+  let images = if suites.contains(&Suite::Cold) { Some(images()?) } else { None };
   let trials = run_all(plan, &Jvm::new(Path::new(&java_home), classpath), suites)?;
   fs::create_dir_all(out).map_err(|error| format!("{}: {error}", out.display()))?;
+  let mut times = results(plan, suites, &trials, &machine);
+  if let Some(images) = images {
+    times["cold"]["images"] = images;
+  }
   let documents = [
     ("trials.json", trials.iter().map(|trial| trial.json()).collect()),
-    ("results.json", results(plan, suites, &trials, &machine)),
+    ("results.json", times),
     ("resource-results.json", resource_results(plan, suites, &trials)),
   ];
   for (name, document) in documents {
