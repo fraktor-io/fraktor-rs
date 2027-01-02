@@ -183,6 +183,31 @@ theorem bad : True := by
 }
 
 #[test]
+fn lint_rejects_an_omega_above_the_baseline_of_the_repository() {
+  let repo = MockRepo::new(&CLEAN_PROOF.replace("simp only [WP.spec_ok]", "omega"));
+  let out = repo.build(&["lint", "Demo"]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "stderr: {stderr}");
+  assert!(
+    stderr.contains("tools/lean/Demo/Proofs.lean:7: [lean-omega] `omega` count 1 exceeds baseline 0"),
+    "{stderr}"
+  );
+
+  let baseline = r#"{"files": {"tools/lean/Demo/Proofs.lean": 1}}"#;
+  write_file(&repo.root.join("scripts/lean-omega-baseline.json"), baseline);
+  let allowed = repo.build(&["lint", "Demo"]);
+  assert_eq!(allowed.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&allowed.stderr));
+
+  write_file(&repo.root.join("scripts/lean-omega-baseline.json"), "{");
+  let malformed = repo.build(&["lint", "Demo"]);
+  let stderr = String::from_utf8_lossy(&malformed.stderr);
+  assert_eq!(malformed.status.code(), Some(1), "stderr: {stderr}");
+  assert!(stderr.contains("error: invalid baseline "), "{stderr}");
+  // The other checks still run.
+  assert!(String::from_utf8_lossy(&malformed.stdout).contains("build.sh seed-layer1"));
+}
+
+#[test]
 fn check_fails_closed_when_layer1_store_is_missing_or_tampered() {
   let repo = MockRepo::new(CLEAN_PROOF);
   let out = repo.build(&["check", "Demo"]);

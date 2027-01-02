@@ -179,7 +179,7 @@ fn scan_char_literal(chars: &[char], start: usize) -> Option<usize> {
     {
       return Some(start + 6);
     }
-    if chars.get(start + 2).is_some() && chars.get(start + 3) == Some(&'\'') {
+    if chars.get(start + 2).is_some_and(|c| *c != '\n') && chars.get(start + 3) == Some(&'\'') {
       return Some(start + 4);
     }
     return None;
@@ -395,12 +395,35 @@ fn extract_theorems(code: &str) -> BTreeSet<String> {
   theorems
 }
 
-pub(super) fn read_lean_proofs(path: &Path) -> Result<LeanProofs, String> {
-  let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+fn mask_source(text: &str) -> (Vec<char>, BTreeSet<String>) {
   let chars: Vec<char> = text.chars().collect();
   let mut masked = chars.clone();
   let mut markers = BTreeSet::new();
   mask_code(&chars, &mut masked, &mut markers, 0, false);
+  (masked, markers)
+}
+
+/// Returns the 1-based line of each name token of `text` that is exactly `wanted`, outside comments
+/// and literals. `Foo.omega` and `omega'` are other names than `omega`.
+pub(crate) fn lines_of_name(text: &str, wanted: &str) -> Vec<usize> {
+  let (code, _) = mask_source(text);
+  let mut lines = Vec::new();
+  let mut line = 1;
+  let mut i = 0;
+  while i < code.len() {
+    let end = scan_name(&code, i, true).unwrap_or(i + 1);
+    if code[i..end].iter().copied().eq(wanted.chars()) {
+      lines.push(line);
+    }
+    line += code[i..end].iter().filter(|c| **c == '\n').count();
+    i = end;
+  }
+  lines
+}
+
+pub(super) fn read_lean_proofs(path: &Path) -> Result<LeanProofs, String> {
+  let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+  let (masked, mut markers) = mask_source(&text);
   add_forbidden_markers(&masked, &mut markers);
   let code: String = masked.into_iter().collect();
   Ok(LeanProofs { theorems: extract_theorems(&code), forbidden: markers.into_iter().collect() })
