@@ -84,6 +84,7 @@ impl From<Event> for EffectorEvent {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Observation {
   phase: Phase,
+  before: Phase,
   stop_requested: bool,
   stashed: u64,
   decision: Decision,
@@ -92,8 +93,20 @@ struct Observation {
   ever_stopped: bool,
 }
 
+/// The phase of the spec, and whether a stop waits for the work in flight.
+const fn observe_phase(phase: EffectorPhase) -> (Phase, bool) {
+  match phase {
+    | EffectorPhase::Recovering { stop_requested } => (Phase::Recovering, stop_requested),
+    | EffectorPhase::Ready => (Phase::Ready, false),
+    | EffectorPhase::Persisting { stop_requested } => (Phase::Persisting, stop_requested),
+    | EffectorPhase::Stopping => (Phase::Stopping, false),
+    | EffectorPhase::Stopped => (Phase::Stopped, false),
+  }
+}
+
 struct EffectorDriver {
   phase: EffectorPhase,
+  before: EffectorPhase,
   stashed: u64,
   decision: Option<CommandDecision>,
   accepted: bool,
@@ -105,6 +118,7 @@ impl EffectorDriver {
   const fn new() -> Self {
     Self {
       phase: EffectorPhase::INITIAL,
+      before: EffectorPhase::INITIAL,
       stashed: 0,
       decision: None,
       accepted: true,
@@ -118,6 +132,7 @@ impl EffectorDriver {
     self.decision = None;
     self.accepted = next.is_some();
     self.stop_asked |= self.accepted && event == EffectorEvent::StopRequested;
+    self.before = self.phase;
     self.phase = next.unwrap_or(self.phase);
     self.ever_stopped |= self.phase == EffectorPhase::Stopped;
   }
@@ -127,6 +142,7 @@ impl EffectorDriver {
     if decision == CommandDecision::Stash {
       self.stashed += 1;
     }
+    self.before = self.phase;
     self.decision = Some(decision);
   }
 }
@@ -149,15 +165,10 @@ impl ReplayDriver for EffectorDriver {
   }
 
   fn observe_state(&self) -> QuintResult<Self::State> {
-    let (phase, stop_requested) = match self.phase {
-      | EffectorPhase::Recovering { stop_requested } => (Phase::Recovering, stop_requested),
-      | EffectorPhase::Ready => (Phase::Ready, false),
-      | EffectorPhase::Persisting { stop_requested } => (Phase::Persisting, stop_requested),
-      | EffectorPhase::Stopping => (Phase::Stopping, false),
-      | EffectorPhase::Stopped => (Phase::Stopped, false),
-    };
+    let (phase, stop_requested) = observe_phase(self.phase);
     Ok(Observation {
       phase,
+      before: observe_phase(self.before).0,
       stop_requested,
       stashed: self.stashed,
       decision: self.decision.into(),
@@ -196,6 +207,7 @@ fn persistence_effector_replays_the_runs() {
     ("stopDuringWriteTest", 6),
     ("stopWhileReadyTest", 4),
     ("illegalEventChangesNothingTest", 4),
+    ("persistOutsideReadyIsRefusedTest", 8),
   ];
   replay_mbt(SPEC, &runs, EffectorDriver::new);
 }
@@ -204,6 +216,9 @@ fn persistence_effector_replays_the_runs() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn persistence_effector_rejects_each_broken_effector() {
   let cases = [
+    ("mutantPersistWhileRecoveringTest", "step 1 TakeEvent.accepted: expected true, got false"),
+    ("mutantPersistWhilePersistingTest", "step 3 TakeEvent.accepted: expected true, got false"),
+    ("mutantPersistWhileStoppingTest", "step 3 TakeEvent.accepted: expected true, got false"),
     ("mutantCompletionDropsStopTest", r#"step 4 TakeEvent.phase: expected {"tag":"Ready"}, got {"tag":"Stopping"}"#),
     ("mutantStashWhileStoppingTest", r#"step 2 TakeCommand.decision: expected {"tag":"Stash"}, got {"tag":"Discard"}"#),
     ("mutantStoppedTakesEventTest", "step 4 TakeEvent.accepted: expected true, got false"),
@@ -215,5 +230,5 @@ fn persistence_effector_rejects_each_broken_effector() {
 #[test]
 fn every_observed_field_is_compared() {
   let observed = to_value(EffectorDriver::new().observe_state().unwrap()).unwrap();
-  assert_eq!(observed.as_object().unwrap().len(), 7);
+  assert_eq!(observed.as_object().unwrap().len(), 8);
 }

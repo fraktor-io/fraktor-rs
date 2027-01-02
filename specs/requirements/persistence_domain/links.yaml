@@ -237,7 +237,9 @@ scenarios:
     - persistence_effector_contract::stopDuringWriteTest
     - persistence_effector_contract::stopWhileReadyTest
     - persistence_effector_contract::illegalEventChangesNothingTest
+    - persistence_effector_contract::persistOutsideReadyIsRefusedTest
     quint_invariants:
+    - persistence_effector_contract::writeStartsOnlyWhenReady
     - persistence_effector_contract::stoppedIsTerminal
     - persistence_effector_contract::stopIsNeverLost
     - persistence_effector_contract::stopWaitsOnlyForInFlightWork
@@ -411,14 +413,31 @@ negative_control_runs:
     - mbt-replays/persistence-effector-mutants.json
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:758-765
-gaps:
-- id: GAP-PDM-004
-  kind: kernel-model
-  issue: '#2434'
-  reason: >-
-    The Lean theorem persist_starts_only_from_ready and the Rust test persisting_is_illegal_outside_ready verify
-    that a write starts only in the ready phase, but no broken version of the contract starts one in another
-    phase. #2434 extends the same phase table with a phase that waits for a restart and asks for its Quint model
-    and broken versions.
-  ears_ids:
-  - EARS-PDM-014
+  persistence_effector_contract::mutantPersistWhileRecoveringTest:
+    ears_ids:
+    - EARS-PDM-014
+    breaks:
+    - persistence_effector_contract::writeStartsOnlyWhenReady
+    mbt_replays:
+    - mbt-replays/persistence-effector-mutants.json
+    pekko_sources:
+    - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:717-765
+  persistence_effector_contract::mutantPersistWhilePersistingTest:
+    ears_ids:
+    - EARS-PDM-014
+    breaks:
+    - persistence_effector_contract::writeStartsOnlyWhenReady
+    mbt_replays:
+    - mbt-replays/persistence-effector-mutants.json
+    pekko_sources:
+    - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:717-765
+  persistence_effector_contract::mutantPersistWhileStoppingTest:
+    ears_ids:
+    - EARS-PDM-014
+    breaks:
+    - persistence_effector_contract::writeStartsOnlyWhenReady
+    mbt_replays:
+    - mbt-replays/persistence-effector-mutants.json
+    pekko_sources:
+    - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:717-765
+gaps: []

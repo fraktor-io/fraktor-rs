@@ -26,9 +26,10 @@ module persistence_effector_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:43-72
   type Decision = NoCommand | Handle | Stash | Overflow | Discard
 
-  // fraktor-added: the phase, the answer to the latest step, and what was ever seen.
+  // fraktor-added: the phase, the phase before the latest step, the answer to that step, and what was ever seen.
   type State = {
     phase: Phase,
+    before: Phase,
     stopRequested: bool,
     stashed: int,
     decision: Decision,
@@ -49,6 +50,7 @@ module persistence_effector_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/RequestingRecoveryPermit.scala:78
   pure val initial: State = {
     phase: Recovering,
+    before: Recovering,
     stopRequested: false,
     stashed: 0,
     decision: NoCommand,
@@ -64,6 +66,7 @@ module persistence_effector_contract {
   pure def moved(s: State, phase: Phase, stopRequested: bool): State = {
     ...s,
     phase: phase,
+    before: s.phase,
     stopRequested: stopRequested,
     decision: NoCommand,
     accepted: true,
@@ -71,7 +74,7 @@ module persistence_effector_contract {
   }
 
   // fraktor-added: an illegal event changes nothing but the answer.
-  pure def refused(s: State): State = { ...s, decision: NoCommand, accepted: false }
+  pure def refused(s: State): State = { ...s, before: s.phase, decision: NoCommand, accepted: false }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:307-331
   pure def completed(s: State): State = moved(s, if (s.stopRequested) Stopping else Ready, false)
@@ -105,6 +108,7 @@ module persistence_effector_contract {
   // fraktor-added: the state after a command that was answered with `decision`.
   pure def answered(s: State, decision: Decision): State = {
     ...s,
+    before: s.phase,
     stashed: if (decision == Stash) s.stashed + 1 else s.stashed,
     decision: decision,
   }
@@ -160,6 +164,17 @@ module persistence_effector_contract {
     lastAction' = TakeCommand,
   }
 
+  // fraktor-added: negative control, a write starts during a recovery, during another write, or in an effector that stops.
+  action mutantPersistOutsideReady: bool = all {
+    state.phase != Ready,
+    state' = moved(state, Persisting, false),
+    lastAction' = TakeEvent({ event: PersistStarted }),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:717-765
+  val writeStartsOnlyWhenReady: bool =
+    (lastAction == TakeEvent({ event: PersistStarted }) and state.accepted) implies state.before == Ready
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorStashSpec.scala:737-740
   val stoppedIsTerminal: bool = state.everStopped implies state.phase == Stopped
 
@@ -177,6 +192,7 @@ module persistence_effector_contract {
 
   // fraktor-added: conjunction of the invariants of the phase.
   val invariant: bool = and {
+    writeStartsOnlyWhenReady,
     stoppedIsTerminal,
     stopIsNeverLost,
     stopWaitsOnlyForInFlightWork,
@@ -231,6 +247,36 @@ module persistence_effector_contract {
       .then(takeEvent(PersistCompleted)).expect(invariant and state.phase == Recovering and not(state.accepted))
       .then(takeEvent(RecoveryCompleted))
       .then(takeEvent(Terminated)).expect(invariant and state.phase == Ready and not(state.accepted))
+
+  // fraktor-added: a write is refused during a recovery, during another write, and in an effector that stops.
+  run persistOutsideReadyIsRefusedTest =
+    init
+      .then(takeEvent(PersistStarted)).expect(invariant and state.phase == Recovering and not(state.accepted))
+      .then(takeEvent(RecoveryCompleted))
+      .then(takeEvent(PersistStarted)).expect(invariant and state.phase == Persisting and state.accepted)
+      .then(takeEvent(PersistStarted)).expect(invariant and state.phase == Persisting and not(state.accepted))
+      .then(takeEvent(StopRequested))
+      .then(takeEvent(PersistCompleted))
+      .then(takeEvent(PersistStarted)).expect(invariant and state.phase == Stopping and not(state.accepted))
+
+  // fraktor-added: negative control run violating writeStartsOnlyWhenReady during a recovery.
+  run mutantPersistWhileRecoveringTest =
+    init
+      .then(mutantPersistOutsideReady).expect(not(writeStartsOnlyWhenReady) and not(invariant))
+
+  // fraktor-added: negative control run violating writeStartsOnlyWhenReady during another write.
+  run mutantPersistWhilePersistingTest =
+    init
+      .then(takeEvent(RecoveryCompleted))
+      .then(takeEvent(PersistStarted)).expect(invariant)
+      .then(mutantPersistOutsideReady).expect(not(writeStartsOnlyWhenReady) and not(invariant))
+
+  // fraktor-added: negative control run violating writeStartsOnlyWhenReady in an effector that stops.
+  run mutantPersistWhileStoppingTest =
+    init
+      .then(takeEvent(RecoveryCompleted))
+      .then(takeEvent(StopRequested)).expect(invariant and state.phase == Stopping)
+      .then(mutantPersistOutsideReady).expect(not(writeStartsOnlyWhenReady) and not(invariant))
 
   // fraktor-added: negative control run violating stopIsNeverLost.
   run mutantCompletionDropsStopTest =
