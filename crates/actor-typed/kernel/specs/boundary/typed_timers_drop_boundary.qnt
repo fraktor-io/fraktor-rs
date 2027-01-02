@@ -25,10 +25,16 @@
 // and those of a start whose answer is rejected, go with the actor, where nothing hears of a failure.
 // A scheduler that takes no more timers fails the start of a key, which then names none.
 //
+// A timer that is due hands a clone of its message to the behavior, and lets go of the original (#4240).
+// The clone arrives although the original panics in its drop. A `Clone` that panics fails the actor, as a
+// panic of its behavior does, and its parent restarts it. The delivery then holds the last handle of the
+// original, which is dropped while that panic unwinds, and its own panic stays inside.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:313-339, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:130-133, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/TimerSchedulerImpl.scala:111-160, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:251-257, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:298-317, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:335-355, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:396-423
+// impl: actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:130-139, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:313-339, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala:130-133, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/TimerSchedulerImpl.scala:111-187, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala:251-257, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:298-317, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:335-355, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:396-423
 // spec: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/TimerSpec.scala:308-325
-// Differences: a value may fail as it is dropped, which the garbage collector never does.
+// Differences: a value may fail as it is dropped, which the garbage collector never does. A timer clones
+// its message, which may fail, where Pekko hands over the one object.
 module typed_timers_drop_rules {
   // fraktor-added: two values each, because a second panic during an unwind ends the process.
   pure val VALUES: int = 2
@@ -48,6 +54,9 @@ module typed_timers_drop_rules {
   // fraktor-added: how the last call of the behavior to its timers failed. No call fails for a drop.
   type Heard = Nothing | DropFailure | CancelFailure | ScheduleFailure
 
+  // fraktor-added: what became of the timers when they were due: not yet, each clone arrived, or the clone of the first one panicked.
+  type Delivery = NotDue | Delivered | CloneFailed
+
   // fraktor-added: what the actor shows outside.
   type Contract = {
     ending: Ending,
@@ -56,6 +65,8 @@ module typed_timers_drop_rules {
     given: Counts,
     active: int,
     cancelled: int,
+    delivery: Delivery,
+    received: int,
     dropped: Counts,
     heard: Heard,
     dropErrors: int,
@@ -73,6 +84,13 @@ module typed_timers_drop_rules {
   // fraktor-added: the timers of a running incarnation that a key still names.
   pure def runningTimers(given: Counts, dropped: Counts): int =
     given.timers + given.replacement + given.nested - dropped.timers - dropped.replacement - dropped.nested
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/TimerSchedulerImpl.scala:162-187
+  pure def firedTimers(delivery: Delivery): int = match delivery {
+    | NotDue => 0
+    | Delivered => VALUES
+    | CloneFailed => 1
+  }
 
   // fraktor-added: the timers that a key names until their cancel. A full scheduler took no replacement.
   pure def namedTimers(tasks: Tasks, given: Counts): int =
@@ -110,13 +128,13 @@ module typed_timers_drop_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/TimerSchedulerImpl.scala:155-160
   pure def cancelStopsAtFailure(c: Contract): bool = and {
     c.tasks == Stuck implies c.cancelled <= 1,
-    c.hasEnded implies c.cancelled == (if (cancelFails(c.tasks, c.given)) 1 else namedTimers(c.tasks, c.given)),
+    c.hasEnded implies c.cancelled == (if (cancelFails(c.tasks, c.given)) 1 else namedTimers(c.tasks, c.given) - firedTimers(c.delivery)),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/TimerSchedulerImpl.scala:150-160
   pure def cancelTakesOnePass(c: Contract): bool = and {
     c.dropped.forgotten == c.given.forgotten,
-    (c.tasks == Cancellable and not(c.hasEnded)) implies c.cancelled == c.dropped.timers + c.dropped.replacement + c.dropped.nested,
+    (c.tasks == Cancellable and not(c.hasEnded)) implies c.cancelled + firedTimers(c.delivery) == c.dropped.timers + c.dropped.replacement + c.dropped.nested,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/TimerSchedulerImpl.scala:155-160
@@ -133,6 +151,16 @@ module typed_timers_drop_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/TimerSchedulerImpl.scala:111-140
   pure def keyNamesOneTimer(c: Contract): bool =
     not(c.hasEnded) implies runningTimers(c.given, c.dropped) == c.active
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/TimerSchedulerImpl.scala:162-187
+  pure def deliveryArrives(c: Contract): bool = and {
+    c.received == (if (c.delivery == Delivered) VALUES else 0),
+    c.dropped.timers >= firedTimers(c.delivery),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:130-139
+  pure def failedCloneFailsActor(c: Contract): bool =
+    c.delivery == CloneFailed implies (c.hasEnded and c.ending == Restart)
 
   // fraktor-added: the garbage collector of Pekko fails nobody, so no drop does here. The kernel tells of each dead letter, as of every message that it discards.
   pure def noDropFails(c: Contract): bool = and {
@@ -170,6 +198,8 @@ module typed_timers_drop_rules {
     refusedCancelKeepsTimers(c),
     keyStartsAgain(c),
     keyNamesOneTimer(c),
+    deliveryArrives(c),
+    failedCloneFailsActor(c),
     noDropFails(c),
     schedulerIsHeard(c),
     onlyCancelReplacesSignal(c),
@@ -199,6 +229,8 @@ module typed_timers_drop_boundary {
     given: Counts,
     active: int,
     cancelled: int,
+    delivery: Delivery,
+    received: int,
     dropped: Counts,
     heard: Heard,
     dropErrors: int,
@@ -221,6 +253,8 @@ module typed_timers_drop_boundary {
     given: NONE,
     active: 0,
     cancelled: 0,
+    delivery: NotDue,
+    received: 0,
     dropped: NONE,
     heard: Nothing,
     dropErrors: 0,
@@ -240,6 +274,8 @@ module typed_timers_drop_boundary {
     given: s.given,
     active: s.active,
     cancelled: s.cancelled,
+    delivery: s.delivery,
+    received: s.received,
     dropped: s.dropped,
     heard: s.heard,
     dropErrors: s.dropErrors,
@@ -324,7 +360,7 @@ module typed_timers_drop_boundary {
   pure def ended(s: State): State = {
     ...s,
     progress: Ended,
-    cancelled: if (cancelFails(s.tasks, s.given)) 1 else namedTimers(s.tasks, s.given),
+    cancelled: if (cancelFails(s.tasks, s.given)) 1 else namedTimers(s.tasks, s.given) - firedTimers(s.delivery),
     dropped: leftBehind(s.ending, s.tasks, s.given),
     dropErrors: if (s.ending == StopInReplay) s.given.stash else 0,
     cancelErrors: if (cancelReplacesSignal(s.ending, s.tasks, s.given)) 1 else 0,
@@ -334,6 +370,23 @@ module typed_timers_drop_boundary {
     runsAgain: isRestart(s.ending),
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/TimerSchedulerImpl.scala:162-187
+  pure def delivered(s: State): State =
+    { ...s, active: 0, delivery: Delivered, received: VALUES, dropped: { ...s.dropped, timers: VALUES } }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:130-139
+  pure def cloneFailed(s: State): State = ended({ ...s, ending: Restart, delivery: CloneFailed })
+
+  // fraktor-added: the first timers are as the behavior started them.
+  pure def timersAreDue(s: State): bool = and {
+    s.progress == Running,
+    s.tasks == Cancellable,
+    s.active == VALUES,
+    s.given.replacement == 0,
+    s.given.nested == 0,
+    s.given.forgotten == 0,
+  }
+
   // fraktor-added: the first start ends behind its timers and its receive timeout. No signal arrives.
   pure def startFailed(how: Ending, scheduler: Tasks): State =
     ended({ ...initial, ending: how, tasks: scheduler, given: { ...NONE, timers: VALUES, receiveTimeout: 1 } })
@@ -341,6 +394,10 @@ module typed_timers_drop_boundary {
   // fraktor-added: the second timer panics while the first one unwinds, and the process ends.
   pure def abortedAtTimers(s: State): State =
     { ...s, progress: Ended, cancelled: 1, dropped: { ...s.dropped, timers: VALUES }, othersRun: false }
+
+  // fraktor-added: the original panics in its drop while the panic of its clone unwinds, and the process ends.
+  pure def abortedInDelivery(s: State): State =
+    { ...s, progress: Ended, delivery: CloneFailed, dropped: { ...s.dropped, timers: 1 }, othersRun: false }
 
   // fraktor-added: the second stashed input panics while the first one unwinds, and the process ends.
   pure def abortedAtStash(s: State): State =
@@ -459,6 +516,20 @@ module typed_timers_drop_boundary {
     state' = startedAgainMeanwhile(state),
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/TimerSchedulerImpl.scala:162-187
+  action deliver: bool = all {
+    timersAreDue(state),
+    state' = delivered(state),
+  }
+
+  // fraktor-added: `Clone` of the first message panics while the delivery holds its last handle. The parent restarts the actor, however it was to end. This is not modelled for a next start that fails, nor for a stash, which fills only in a backoff.
+  action deliverFailingClone: bool = all {
+    timersAreDue(state),
+    state.ending != GiveUp,
+    state.given.stash == 0,
+    state' = cloneFailed(state),
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
   action end: bool = all {
     state.progress == Running,
@@ -483,6 +554,8 @@ module typed_timers_drop_boundary {
     startAgainInDrop,
     startAgainInCancel,
     startAgainInSchedule,
+    deliver,
+    deliverFailingClone,
     end,
     rest,
   }
@@ -625,6 +698,24 @@ module typed_timers_drop_boundary {
     state' = { ...startedAgainMeanwhile(state), cancelled: 2 },
   }
 
+  // fraktor-added: negative control, the original panics in its drop while the panic of its clone unwinds, and that ends the process (#4240).
+  action mutantDeliveryAborts: bool = all {
+    runsWithOnly(state, Restart, Cancellable, Timers),
+    state' = abortedInDelivery(state),
+  }
+
+  // fraktor-added: negative control, the drop of the original fails the actor, and the clone never arrives (#4240).
+  action mutantDropLosesDelivery: bool = all {
+    runsWithOnly(state, Restart, Cancellable, Timers),
+    state' = { ...cloneFailed(state), delivery: Delivered },
+  }
+
+  // fraktor-added: negative control, the actor publishes the panic of the original behind that of its clone.
+  action mutantDeliveryDropIsAnError: bool = all {
+    runsWithOnly(state, Restart, Cancellable, Timers),
+    state' = { ...cloneFailed(state), dropErrors: 1 },
+  }
+
   // fraktor-added: negative control, a task that panics while the panic of a rejected start unwinds ends the process.
   action mutantRejectedStartAborts: bool = all {
     state.progress == Unstarted,
@@ -715,6 +806,15 @@ module typed_timers_drop_boundary {
 
   // fraktor-added: the walk that takes `mutantStartAgainTakesSecondPass`.
   action mutantStepStartAgainTakesSecondPass: bool = any { startFor(Restart, Cancellable), holdOnly(Timers), mutantStartAgainTakesSecondPass }
+
+  // fraktor-added: the walk that takes `mutantDeliveryAborts`.
+  action mutantStepDeliveryAborts: bool = any { startFor(Restart, Cancellable), holdOnly(Timers), mutantDeliveryAborts }
+
+  // fraktor-added: the walk that takes `mutantDropLosesDelivery`.
+  action mutantStepDropLosesDelivery: bool = any { startFor(Restart, Cancellable), holdOnly(Timers), mutantDropLosesDelivery }
+
+  // fraktor-added: the walk that takes `mutantDeliveryDropIsAnError`.
+  action mutantStepDeliveryDropIsAnError: bool = any { startFor(Restart, Cancellable), holdOnly(Timers), mutantDeliveryDropIsAnError }
 
   // fraktor-added: all rules of the contract hold in every reachable state.
   val contractKept: bool = contractHolds(view(state))
@@ -865,6 +965,24 @@ module typed_timers_drop_boundary {
     .then(startAgain)
     .expect(state.active == 1 and state.cancelled == 1 and state.dropped == { ...NONE, timers: 1, replacement: 1 })
     .expect(state.heard == ScheduleFailure and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/TimerSchedulerImpl.scala:162-187
+  run cloneArrivesBehindOriginalTest = init
+    .then(startWith(Stop, Cancellable))
+    .then(holdIn(Timers))
+    .then(deliver)
+    .expect(state.received == VALUES and state.dropped.timers == VALUES and state.active == 0 and invariant)
+    .then(end)
+    .expect(state.cancelled == 0 and state.lastSignals == 1 and state.parentTold and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:130-139
+  run failedCloneRestartsActorTest = init
+    .then(startWith(Restart, Cancellable))
+    .then(holdIn(Timers))
+    .then(holdIn(LateTimers))
+    .then(deliverFailingClone)
+    .expect(state.received == 0 and state.dropped == { ...NONE, timers: VALUES, lateTimers: VALUES })
+    .expect(state.cancelled == 2 * VALUES - 1 and state.dropErrors == 0 and state.runsAgain and invariant)
 
   // fraktor-added: negative control breaks `stopIsTold` and `systemGoesOn`.
   run mutantStopTimersAbortTest = init
@@ -1026,6 +1144,27 @@ module typed_timers_drop_boundary {
     .then(holdIn(Timers))
     .then(mutantStartAgainTakesSecondPass)
     .expect(not(cancelTakesOnePass(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `nothingStaysBehind`, `nextIncarnationRuns` and `systemGoesOn`.
+  run mutantDeliveryAbortsTest = init
+    .then(startWith(Restart, Cancellable))
+    .then(holdIn(Timers))
+    .then(mutantDeliveryAborts)
+    .expect(not(nextIncarnationRuns(view(state))) and not(systemGoesOn(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `deliveryArrives`.
+  run mutantDropLosesDeliveryTest = init
+    .then(startWith(Restart, Cancellable))
+    .then(holdIn(Timers))
+    .then(mutantDropLosesDelivery)
+    .expect(not(deliveryArrives(view(state))) and not(invariant))
+
+  // fraktor-added: negative control breaks `noDropFails`.
+  run mutantDeliveryDropIsAnErrorTest = init
+    .then(startWith(Restart, Cancellable))
+    .then(holdIn(Timers))
+    .then(mutantDeliveryDropIsAnError)
+    .expect(not(noDropFails(view(state))) and not(invariant))
 
   // fraktor-added: negative control breaks `nothingStaysBehind`, `stopIsTold` and `systemGoesOn`.
   run mutantRejectedStartAbortsTest = init

@@ -156,9 +156,22 @@ impl Ending {
   }
 }
 
+/// What `Clone` of a message does, which a timer calls as it delivers.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum OnClone {
+  /// The clone keeps the value of the original.
+  #[default]
+  Share,
+  /// The clone has a value of its own, so the original goes with the delivery.
+  Copy,
+  /// `Clone` panics, and the original goes while that panic unwinds.
+  Fail,
+}
+
 #[derive(Default)]
 struct Journal {
   entries: Mutex<Vec<String>>,
+  on_clone: Mutex<OnClone>,
   /// The timers of the target, for the next drop of a value to start the first one again.
   armed: Mutex<Option<TimerScheduler<Command>>>,
 }
@@ -180,6 +193,14 @@ impl Journal {
 
   fn arm(&self, timers: TimerScheduler<Command>) {
     *self.armed.lock().unwrap_or_else(PoisonError::into_inner) = Some(timers);
+  }
+
+  fn on_clone(&self) -> OnClone {
+    *self.on_clone.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  fn set_on_clone(&self, on_clone: OnClone) {
+    *self.on_clone.lock().unwrap_or_else(PoisonError::into_inner) = on_clone;
   }
 
   fn disarm(&self) -> Option<TimerScheduler<Command>> {
@@ -234,10 +255,36 @@ impl Drop for Frail {
   }
 }
 
+/// The value of a message that is kept for later.
+enum Kept {
+  Original(Arc<Frail>),
+  /// A copy for the behavior, whose drop is no matter of the timers.
+  Copy(Holder),
+}
+
+impl Kept {
+  fn new(value: Frail) -> Self {
+    Self::Original(Arc::new(value))
+  }
+}
+
+impl Clone for Kept {
+  fn clone(&self) -> Self {
+    match self {
+      | Self::Copy(holder) => Self::Copy(*holder),
+      | Self::Original(value) => match value.journal.on_clone() {
+        | OnClone::Share => Self::Original(Arc::clone(value)),
+        | OnClone::Copy => Self::Copy(value.holder),
+        | OnClone::Fail => panic!("the clone of a message panics (expected)"),
+      },
+    }
+  }
+}
+
 /// Starts the first timer again from the code of another value, or of the scheduler.
 fn start_from_outside(timers: &TimerScheduler<Command>, journal: &Arc<Journal>, holder: Holder) {
   let value = Frail { holder, journal: Arc::clone(journal), is_relentless: false };
-  let started = timers.start_single_timer(Target::first_key(), Command::Keep(Arc::new(value)), TIMER);
+  let started = timers.start_single_timer(Target::first_key(), Command::Keep(Kept::new(value)), TIMER);
   started.expect("the scheduler takes the timer");
 }
 
@@ -249,7 +296,7 @@ fn drop_panic(holder: Holder) -> String {
 enum Command {
   Hold(Holder),
   /// Kept by a timer, the receive timeout or the stash.
-  Keep(Arc<Frail>),
+  Keep(Kept),
   Fail,
   Quit,
   /// Starts the first timer again, with a value of [`Holder::Replacement`].
@@ -281,7 +328,7 @@ impl Target {
   }
 
   fn frail(&self, holder: Holder, is_relentless: bool) -> Command {
-    Command::Keep(Arc::new(Frail { holder, journal: Arc::clone(&self.journal), is_relentless }))
+    Command::Keep(Kept::new(Frail { holder, journal: Arc::clone(&self.journal), is_relentless }))
   }
 
   fn first_key() -> String {
@@ -387,7 +434,11 @@ impl Target {
       },
       | Command::Quit => return Ok(Behaviors::stopped()),
       | Command::Ping => self.journal.note(format!("ping after {} starts", self.journal.count("started"))),
-      | Command::Keep(value) => {
+      | Command::Keep(Kept::Copy(holder)) => {
+        self.journal.note(format!("got {holder:?}"));
+        self.note_active(timers);
+      },
+      | Command::Keep(Kept::Original(value)) => {
         self.journal.note(format!("got {:?}", value.holder));
         self.call(|| drop(value));
       },
@@ -575,6 +626,25 @@ impl EndingActor {
     Self::rest(&self.pool);
   }
 
+  /// Lets every timer deliver a clone with a value of its own, beside the drop of its original.
+  pub(crate) fn deliver_copies(&self) {
+    self.fire_with(OnClone::Copy);
+  }
+
+  /// Lets the clone of the first message panic while the delivery has the last handle of the original.
+  /// This ends the incarnation.
+  pub(crate) fn deliver_failing_clone(&self) {
+    self.fire_with(OnClone::Fail);
+    self.target.tell(Command::Ping);
+    Self::rest(&self.pool);
+  }
+
+  fn fire_with(&self, on_clone: OnClone) {
+    self.journal.set_on_clone(on_clone);
+    self.fire_timers();
+    self.journal.set_on_clone(OnClone::Share);
+  }
+
   /// Lets the behavior cancel all its timers.
   pub(crate) fn cancel_all(&self) {
     self.target.tell(Command::CancelAll);
@@ -599,7 +669,7 @@ impl EndingActor {
           let target = self.target.to_classic().expect("the target runs on the kernel");
           target.tell(value, target.no_sender());
         } else {
-          self.target.tell(Command::Keep(Arc::new(value)));
+          self.target.tell(Command::Keep(Kept::new(value)));
         }
       });
     }

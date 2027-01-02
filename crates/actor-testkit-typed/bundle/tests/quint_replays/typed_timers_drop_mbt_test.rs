@@ -15,7 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! The drops of what a typed actor keeps in its timers, in its context and in its supervisor, as its
-//! behavior cancels timers and as its incarnation ends (#3906), on worker threads.
+//! behavior cancels timers and as its incarnation ends (#3906), and as a timer delivers a clone of its
+//! message (#4240), on worker threads.
 //!
 //! Two values that panic together would end the process, so each case runs in a child process.
 //!
@@ -46,8 +47,8 @@ use crate::{
 const SPEC: &str = "../../actor-typed/kernel/specs/boundary/typed_timers_drop_boundary.qnt";
 const MAIN: &str = "typed_timers_drop_boundary";
 const SEED: &str = "0x3906";
-/// The random walks of a replay, and the steps of each.
-const WALKS: (usize, usize) = (400, 9);
+/// The random walks of a replay, and the steps of each. Most walks have ended after five.
+const WALKS: (usize, usize) = (600, 5);
 /// The walk of a broken model has one way to go.
 const MUTANT_WALKS: (usize, usize) = (1, 3);
 
@@ -440,6 +441,35 @@ fn a_timer_that_a_cancelled_message_starts_keeps_running() {
   });
 }
 
+/// Pekko hands over the one object that the timer keeps (`TimerSchedulerImpl.scala:162-187`).
+#[test]
+fn a_timer_delivers_its_clone_beside_an_original_that_panics() {
+  in_child_process("a_timer_delivers_its_clone_beside_an_original_that_panics", || {
+    let mut actor = EndingActor::start(Ending::Restart);
+    actor.hold(Holder::Timers);
+    actor.deliver_copies();
+    assert_eq!((actor.delivered(Holder::Timers), actor.dropped(Holder::Timers)), (2, 2), "both clones arrive");
+    assert_eq!((actor.active(), actor.last_signals()), (0, 0), "the incarnation goes on without its timers");
+    assert_goes_on(&actor);
+    actor.end();
+    assert_eq!(actor.cancelled(), 0, "no timer is left to cancel");
+    assert_restarted(&actor);
+  });
+}
+
+#[test]
+fn a_clone_that_panics_in_a_delivery_restarts_the_actor() {
+  in_child_process("a_clone_that_panics_in_a_delivery_restarts_the_actor", || {
+    let mut actor = EndingActor::start(Ending::Restart);
+    actor.hold(Holder::Timers);
+    actor.deliver_failing_clone();
+    assert_eq!((actor.delivered(Holder::Timers), actor.dropped(Holder::Timers)), (0, 2), "no message is left");
+    assert_eq!((actor.cancelled(), actor.last_signals()), (1, 1), "the restart cancels the other timer");
+    assert_goes_on(&actor);
+    assert_restarted(&actor);
+  });
+}
+
 /// Whether the scheduler of the system works, panics as it cancels a timer, or takes no more than the
 /// first ones.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
@@ -467,6 +497,7 @@ struct Observed {
 struct SpecState {
   active: usize,
   cancelled: usize,
+  received: usize,
   dropped: Counts,
   heard: Heard,
   drop_errors: usize,
@@ -523,6 +554,7 @@ impl From<SpecState> for Observed {
     let mut counts = BTreeMap::from([
       ("active".to_owned(), spec.active),
       ("cancelled".to_owned(), spec.cancelled),
+      ("received".to_owned(), spec.received),
       ("dropErrors".to_owned(), spec.drop_errors),
       ("cancelErrors".to_owned(), spec.cancel_errors),
       ("lastSignals".to_owned(), spec.last_signals),
@@ -543,6 +575,7 @@ impl Observed {
     Self::from(SpecState {
       active: actor.active(),
       cancelled: actor.cancelled(),
+      received: actor.delivered(Holder::Timers),
       dropped: Counts::of(|holder| actor.dropped(holder)),
       heard: actor.heard(),
       drop_errors: actor.drop_errors(),
@@ -559,6 +592,7 @@ impl Observed {
     Self::from(SpecState {
       active: 0,
       cancelled: 0,
+      received: 0,
       dropped: Counts::of(|_| 0),
       heard: Heard::Nothing,
       drop_errors: 0,
@@ -594,6 +628,10 @@ enum Call {
   StartAgainInCancel,
   /// The scheduler starts the key first.
   StartAgainInSchedule,
+  /// No call, but the timers deliver, and each original panics in its drop.
+  Deliver,
+  /// No call, but the first timer delivers. Its clone panics, and then the last handle of its original.
+  DeliverFailingClone,
 }
 
 #[derive(Default)]
@@ -663,6 +701,8 @@ impl EndingDriver {
         actor.arm_schedule();
         actor.start_timer_again();
       },
+      | Call::Deliver => actor.deliver_copies(),
+      | Call::DeliverFailingClone => actor.deliver_failing_clone(),
     }
     self.taken.borrow_mut().calls.insert((call, *tasks));
   }
@@ -699,6 +739,8 @@ impl ReplayDriver for EndingDriver {
       | "startAgainInDrop" => self.call(Call::StartAgainInDrop),
       | "startAgainInCancel" => self.call(Call::StartAgainInCancel),
       | "startAgainInSchedule" => self.call(Call::StartAgainInSchedule),
+      | "deliver" => self.call(Call::Deliver),
+      | "deliverFailingClone" => self.call(Call::DeliverFailingClone),
       | "end" => self.end(),
       | "rest" => {},
       | other => match MUTANTS.iter().find(|(mutant, ..)| other == format!("mutant{mutant}")) {
@@ -763,7 +805,15 @@ fn matches_the_spec(mode: ReplayMode) {
       assert!(taken.calls.contains(&(call, tasks)), "walks take {call:?} with {tasks:?}");
     }
   }
-  for call in [Call::CancelAllInCancel, Call::StartAgainInDrop, Call::StartAgainInCancel, Call::StartAgainInSchedule] {
+  let with_working_scheduler = [
+    Call::CancelAllInCancel,
+    Call::StartAgainInDrop,
+    Call::StartAgainInCancel,
+    Call::StartAgainInSchedule,
+    Call::Deliver,
+    Call::DeliverFailingClone,
+  ];
+  for call in with_working_scheduler {
     assert!(taken.calls.contains(&(call, Tasks::Cancellable)), "walks take {call:?}");
   }
   let with_every_scheduler = [Tasks::Cancellable, Tasks::Stuck, Tasks::Full]
@@ -802,7 +852,7 @@ enum Broken {
 }
 
 /// Each broken model, with every field in which the system differs after its action.
-const MUTANTS: [(&str, Broken, &[ExpectedDifference]); 24] = [
+const MUTANTS: [(&str, Broken, &[ExpectedDifference]); 27] = [
   (
     "StopTimersAbort",
     Broken::End,
@@ -885,6 +935,29 @@ const MUTANTS: [(&str, Broken, &[ExpectedDifference]); 24] = [
     &[("cancelled", "1", "2"), ("droppedReplacement", "0", "1")],
   ),
   ("StartAgainTakesSecondPass", Broken::Call(Call::StartAgainInCancel), &[("cancelled", "2", "1")]),
+  (
+    "DeliveryAborts",
+    Broken::Call(Call::DeliverFailingClone),
+    &[
+      ("cancelled", "0", "1"),
+      ("droppedTimers", "1", "2"),
+      ("lastSignals", "0", "1"),
+      ("othersRun", "false", "true"),
+      ("runsAgain", "false", "true"),
+    ],
+  ),
+  (
+    "DropLosesDelivery",
+    Broken::Call(Call::Deliver),
+    &[
+      ("active", "2", "0"),
+      ("cancelled", "1", "0"),
+      ("lastSignals", "1", "0"),
+      ("received", "0", "2"),
+      ("runsAgain", "true", "false"),
+    ],
+  ),
+  ("DeliveryDropIsAnError", Broken::Call(Call::DeliverFailingClone), &[("dropErrors", "1", "0")]),
 ];
 
 fn rejects_each_mutant(mode: ReplayMode) {
