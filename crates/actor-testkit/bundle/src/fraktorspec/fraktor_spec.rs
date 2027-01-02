@@ -399,7 +399,7 @@ impl FraktorSpec {
     let leeway = self.test_kit_settings().dilated(base_leeway);
     let system_uid = self.system().uid();
     let _listener = EventFilterListenerScope::enter(self.system_mut(), &registry);
-    registry.with_armed_filters(filters, system_uid, |ids| {
+    registry.with_armed_filters(filters, system_uid, leeway, |ids| {
       // The outcome belongs to this call until it returns.
       let mut outcome = DropOneByOne(Some(body.into_inner()(self)));
       self.system_mut().run_until_idle();
