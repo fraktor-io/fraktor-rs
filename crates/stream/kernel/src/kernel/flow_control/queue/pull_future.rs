@@ -63,7 +63,7 @@ impl<T> PullPromise<T> {
     });
     release(fresh);
     if let Some(waker) = waker {
-      drop(StreamError::catching(|| waker.wake()));
+      StreamError::run_cleanup(move || waker.wake());
     }
     release(self);
   }

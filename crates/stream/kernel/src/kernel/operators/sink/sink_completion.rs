@@ -24,6 +24,8 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use crate::kernel::{
   error::StreamError,
   sync::{Arc, LockCell},
@@ -31,7 +33,7 @@ use crate::kernel::{
 
 struct CompletionSlot {
   outcome: Option<Result<(), StreamError>>,
-  wakers: Vec<Waker>,
+  wakers: DropOneByOne<Vec<Waker>>,
 }
 
 /// Materialized completion outcome of a single sink materialization (`Future[Done]`).
@@ -44,21 +46,21 @@ pub struct SinkCompletion {
 
 impl SinkCompletion {
   pub(crate) fn new() -> Self {
-    Self { outcome: Arc::new(LockCell::new(CompletionSlot { outcome: None, wakers: Vec::new() })) }
+    Self { outcome: Arc::new(LockCell::new(CompletionSlot { outcome: None, wakers: DropOneByOne::default() })) }
   }
 
   pub(crate) fn complete(&self, result: Result<(), StreamError>) {
     let mut fresh = Some(result);
     let wakers = self.outcome.with(|slot| {
       if slot.outcome.is_some() {
-        return Vec::new();
+        return DropOneByOne::default();
       }
       slot.outcome = fresh.take();
       mem::take(&mut slot.wakers)
     });
     drop(fresh);
     for waker in wakers {
-      drop(StreamError::catching(|| waker.wake()));
+      StreamError::run_cleanup(move || waker.wake());
     }
   }
 

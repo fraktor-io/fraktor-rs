@@ -24,8 +24,13 @@
 extern crate fraktor_actor;
 
 use std::{
+  env,
+  error::Error,
+  fmt,
   future::Future,
+  panic::panic_any,
   pin::Pin,
+  process::Command,
   sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Mutex,
@@ -35,11 +40,19 @@ use std::{
 
 use fraktor_stream_domain::async_slots::AsyncCallbackPhase;
 use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
   error::{StreamDetachedError, StreamError},
+  flow_control::monitor::WatchTerminationFlow,
   interpreter::{Connection, GraphInterpreter},
-  stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
+  io::OutputStreamSinkStage,
+  operators::{basic_sources_sinks::HeadSink, sink::ForeachSink, FlowStage, SinkStage},
+  shape::OutletId,
+  stage::{
+    callback::AsyncCallback, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic,
+  },
   substream::source::{SubSourceOutlet, SubSourceOutletHandler},
 };
+use fraktor_stream_port::{BlockingByteSinkPort, PortIoError};
 
 const EVENT_LIMIT: usize = 1_000;
 
@@ -373,4 +386,129 @@ fn every_early_event_and_handler_goes_when_every_destructor_panics() {
     assert_eq!(drops.load(Ordering::SeqCst), 6, "four events and two handlers");
     assert!(feedbacks.iter().all(|feedback| matches!(feedback.value(), Some(Err(_)))));
   }
+}
+
+/// An error of the user whose `Drop` panics.
+#[derive(Debug)]
+struct BrittleError;
+
+impl fmt::Display for BrittleError {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    formatter.write_str("the waker fails (expected)")
+  }
+}
+
+impl Error for BrittleError {}
+
+impl Drop for BrittleError {
+  fn drop(&mut self) {
+    panic!("the drop of the waker's error panics (expected)");
+  }
+}
+
+/// Panics when it is woken, and also when it goes without that.
+struct BrittleWake(Arc<AtomicUsize>);
+
+impl Wake for BrittleWake {
+  fn wake(self: Arc<Self>) {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    panic_any(StreamError::from_error(BrittleError));
+  }
+}
+
+impl Drop for BrittleWake {
+  fn drop(&mut self) {
+    assert!(self.0.load(Ordering::SeqCst) == 1, "the waker goes without a wake (expected)");
+  }
+}
+
+const IN_CHILD: &str = "FRAKTOR_ASYNC_CALLBACK_IN_CHILD";
+
+/// Two panics that meet end the process, so `body`, which is the test `name`, runs in a child process.
+fn in_a_child_process(name: &str, body: impl FnOnce()) {
+  if env::var_os(IN_CHILD).is_some() {
+    return body();
+  }
+  let output = Command::new(env::current_exe().expect("the path of this test binary"))
+    .args(["--exact", name, "--nocapture"])
+    .env(IN_CHILD, "1")
+    .output()
+    .expect("the test binary runs again");
+  let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+  assert!(output.status.success(), "{name} ended with {}:\n{stderr}", output.status);
+  assert!(stdout.contains("1 passed"), "the child ran no test:\n{stdout}");
+}
+
+/// `afterPostStop` fails every waiting promise (`GraphStage.scala:1662-1665`).
+#[test]
+fn every_waiter_is_woken_when_the_error_of_a_waker_panics_in_its_drop() {
+  in_a_child_process("every_waiter_is_woken_when_the_error_of_a_waker_panics_in_its_drop", || {
+    let (mut interpreter, callback) = interpreter_with(|_cx, _event: u8| Ok(()));
+    interpreter.init();
+    let mut feedbacks = [1, 2].map(|event| callback.invoke_with_feedback(event));
+    let wakes = [(); 2].map(|()| Arc::new(AtomicUsize::new(0)));
+    for (feedback, wakes) in feedbacks.iter_mut().zip(&wakes) {
+      let waker = Waker::from(Arc::new(BrittleWake(wakes.clone())));
+      assert!(Pin::new(feedback).poll(&mut Context::from_waker(&waker)).is_pending());
+    }
+    interpreter.finish();
+    assert_eq!(wakes.map(|wakes| wakes.load(Ordering::SeqCst)), [1, 1], "a waiter was not woken");
+    assert!(feedbacks.iter().all(|feedback| matches!(feedback.value(), Some(Err(_)))));
+  });
+}
+
+struct Writer;
+
+impl BlockingByteSinkPort for Writer {
+  fn write_all(&mut self, _: &[u8]) -> Result<(), PortIoError> {
+    Ok(())
+  }
+
+  fn flush(&mut self) -> Result<(), PortIoError> {
+    Ok(())
+  }
+
+  fn close(&mut self) -> Result<(), PortIoError> {
+    Ok(())
+  }
+}
+
+/// Lets two tasks with a brittle waker wait for clones of `handle`, and ends `source ~> stages`.
+fn assert_every_clone_is_woken<H: Future + Clone + Unpin>(mut stages: Vec<StageLogic>, handle: &H) {
+  let mut source = StageLogic::new(vec![], vec![0]);
+  source.set_out_handler(0, Box::new(Silent));
+  let connections = (0..stages.len()).map(|at| Connection::new(Some((at, 0)), Some((at + 1, 0)))).collect();
+  stages.insert(0, source);
+  let mut interpreter = GraphInterpreter::new(stages, connections);
+  interpreter.init();
+  interpreter.execute(EVENT_LIMIT);
+  let wakes = [(); 2].map(|()| Arc::new(AtomicUsize::new(0)));
+  for wakes in &wakes {
+    let waker = Waker::from(Arc::new(BrittleWake(wakes.clone())));
+    assert!(Pin::new(&mut handle.clone()).poll(&mut Context::from_waker(&waker)).is_pending());
+  }
+  interpreter.with_stage_context(0, |cx| cx.complete(OutletId::new(0)));
+  interpreter.execute(EVENT_LIMIT);
+  interpreter.finish();
+  assert_eq!(wakes.map(|wakes| wakes.load(Ordering::SeqCst)), [1, 1], "a task was not woken");
+}
+
+/// The futures that a stream materializes wake a list of tasks of their own.
+#[test]
+fn every_task_of_a_materialized_future_is_woken_behind_a_brittle_waker() {
+  in_a_child_process("every_task_of_a_materialized_future_is_woken_behind_a_brittle_waker", || {
+    let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
+    let cx = CreateContext::new(&attributes, &env);
+    let (logic, value) = HeadSink::<u32>::new().create_logic_and_materialized_value(0, &cx).expect("head");
+    assert_every_clone_is_woken(vec![logic], &value);
+    let (logic, done) = ForeachSink::<u32>::new(|_| {}).create_logic_and_materialized_value(0, &cx).expect("foreach");
+    assert_every_clone_is_woken(vec![logic], &done);
+    let stream = OutputStreamSinkStage::new(|| Ok(Box::new(Writer)), false);
+    let (logic, written) = stream.create_logic_and_materialized_value(0, &cx).expect("output stream");
+    assert_every_clone_is_woken(vec![logic], &written);
+    let (flow, ended) =
+      WatchTerminationFlow::<u32>::new().create_logic_and_materialized_value(0, 1, &cx).expect("flow");
+    let (sink, _) = HeadSink::<u32>::new().create_logic_and_materialized_value(1, &cx).expect("head");
+    assert_every_clone_is_woken(vec![flow, sink], &ended);
+  });
 }

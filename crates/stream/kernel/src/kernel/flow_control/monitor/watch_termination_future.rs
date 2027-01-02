@@ -25,6 +25,8 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use crate::kernel::{
   error::StreamError,
   sync::{Arc, LockCell},
@@ -32,7 +34,7 @@ use crate::kernel::{
 
 struct WatchSlot {
   outcome: Option<Result<(), StreamError>>,
-  wakers: Vec<Waker>,
+  wakers: DropOneByOne<Vec<Waker>>,
 }
 
 /// Resolves to `Ok(())` when the watched stream completes or is cancelled normally, and to the
@@ -49,7 +51,7 @@ impl Clone for WatchTerminationFuture {
 
 impl WatchTerminationFuture {
   pub(super) fn new() -> Self {
-    Self { slot: Arc::new(LockCell::new(WatchSlot { outcome: None, wakers: Vec::new() })) }
+    Self { slot: Arc::new(LockCell::new(WatchSlot { outcome: None, wakers: DropOneByOne::default() })) }
   }
 
   /// Stores `result` unless a result is already stored, then wakes the waiting tasks after the
@@ -58,14 +60,14 @@ impl WatchTerminationFuture {
     let mut fresh = Some(result);
     let wakers = self.slot.with(|slot| {
       if slot.outcome.is_some() {
-        return Vec::new();
+        return DropOneByOne::default();
       }
       slot.outcome = fresh.take();
       mem::take(&mut slot.wakers)
     });
     drop(fresh);
     for waker in wakers {
-      drop(StreamError::catching(|| waker.wake()));
+      StreamError::run_cleanup(move || waker.wake());
     }
   }
 

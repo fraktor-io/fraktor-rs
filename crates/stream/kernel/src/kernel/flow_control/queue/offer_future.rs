@@ -57,7 +57,7 @@ impl OfferPromise {
     });
     drop(fresh);
     if let Some(waker) = waker {
-      drop(StreamError::catching(|| waker.wake()));
+      StreamError::run_cleanup(move || waker.wake());
     }
   }
 }

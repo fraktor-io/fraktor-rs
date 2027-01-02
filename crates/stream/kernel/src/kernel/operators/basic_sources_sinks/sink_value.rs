@@ -24,6 +24,8 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use crate::kernel::{
   error::{AbruptStageTerminationError, StreamError},
   sync::{Arc, CloneSlot, LockCell},
@@ -39,7 +41,7 @@ enum ValueSlot<T> {
 
 struct ValueCell<T> {
   slot: ValueSlot<T>,
-  wakers: Vec<Waker>,
+  wakers: DropOneByOne<Vec<Waker>>,
 }
 
 /// Materialized outcome of a value-producing sink (`Future[T]`).
@@ -61,14 +63,14 @@ impl<T> Clone for SinkValue<T> {
 
 impl<T> SinkValue<T> {
   pub(crate) fn new() -> Self {
-    Self { outcome: Arc::new(LockCell::new(ValueCell { slot: ValueSlot::Pending, wakers: Vec::new() })) }
+    Self { outcome: Arc::new(LockCell::new(ValueCell { slot: ValueSlot::Pending, wakers: DropOneByOne::default() })) }
   }
 
   pub(crate) fn complete(&self, result: Result<T, StreamError>) {
     let mut pending = Some(result);
     let wakers = self.outcome.with(|cell| {
       if !matches!(cell.slot, ValueSlot::Pending) {
-        return Vec::new();
+        return DropOneByOne::default();
       }
       if let Some(value) = pending.take() {
         cell.slot = ValueSlot::Ready(CloneSlot::new(value));
@@ -77,7 +79,7 @@ impl<T> SinkValue<T> {
     });
     drop(pending);
     for waker in wakers {
-      drop(StreamError::catching(|| waker.wake()));
+      StreamError::run_cleanup(move || waker.wake());
     }
   }
 

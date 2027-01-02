@@ -103,9 +103,9 @@ impl StageErrorLog {
   pub(super) fn report(&self, moment: StageMoment, stage: &str, level: LogLevel, error: &StreamError) {
     let publisher = self.0.as_ref().map(LazyLogSource::publisher);
     let Some(log) = publisher.filter(|log| log.is_enabled(level)) else { return };
-    drop(StreamError::catching(|| {
+    StreamError::run_cleanup(|| {
       let message = error.to_string();
       error.log_to(&log, level, moment.template(), &[stage, message.as_str()]);
-    }));
+    });
   }
 }

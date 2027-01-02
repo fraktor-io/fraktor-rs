@@ -19,18 +19,20 @@
 use alloc::vec::Vec;
 use core::{mem, task::Waker};
 
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+
 use super::FeedbackPromise;
 
 /// Wakes its waiters when dropped, also while a panic unwinds, so that a `Drop` that panics
 /// while the stage releases what its callbacks held does not leave a waiter asleep on a stored
 /// outcome.
 pub(crate) struct PendingWakers {
-  wakers: Vec<Waker>,
+  wakers: DropOneByOne<Vec<Waker>>,
 }
 
 impl PendingWakers {
   pub(crate) const fn new() -> Self {
-    Self { wakers: Vec::new() }
+    Self { wakers: DropOneByOne(Vec::new()) }
   }
 
   pub(crate) fn push(&mut self, waker: Option<Waker>) {
