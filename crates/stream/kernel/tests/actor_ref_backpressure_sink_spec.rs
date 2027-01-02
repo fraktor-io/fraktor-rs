@@ -35,7 +35,7 @@ use std::{
   any::Any,
   sync::{
     atomic::{AtomicUsize, Ordering},
-    Arc,
+    Arc, Mutex, PoisonError,
   },
   time::Duration,
 };
@@ -715,4 +715,38 @@ fn zeros_subnormals_infinities_and_chars_compare_by_value() {
   verify_ack("Sink-Int-Char-max", 65535_i32, '\u{ffff}', '\u{10000}');
   verify_ack("Sink-Char-outside-BMP", '\u{10000}', '\u{10000}', 65536_i32);
   verify_ack("Sink-Int-Char-outside-BMP", 65536_i32, 65536_i32, '\u{10000}');
+}
+
+/// Runs the sink on a target that panics at the completion message, and returns what the target got.
+fn told_to_a_target_that_panics_at_the_end(label: &str, elements: i32) -> Vec<String> {
+  let mut w = world(label);
+  let told = Arc::new(Mutex::new(Vec::new()));
+  let record = told.clone();
+  let target = w.system.function_ref("panics-at-the-end", move |sender, message| {
+    record.lock().unwrap_or_else(PoisonError::into_inner).push(message.display_text());
+    assert!(message != COMPLETE_MESSAGE, "the target refuses the completion (expected)");
+    if let Some(stage) = sender {
+      stage.tell(ACK_MESSAGE, stage.no_sender());
+    }
+  });
+  let mut source =
+    ActorStreamProbe::<i32, ()>::sink(&w.supervisor, sink::<i32>(target, Some(ACK_MESSAGE)), &Attributes::none());
+  for element in 1..=elements {
+    source.expect_request().send_next(element);
+  }
+  source.send_complete();
+  assert!(source.pump_until(Duration::from_secs(3), |interpreter| interpreter.stage(1).is_finalized()));
+  let told = told.lock().unwrap_or_else(PoisonError::into_inner);
+  told.clone()
+}
+
+/// `finish` sets `completionSignalled` after the completion message, and `postStop` reads it
+/// (`ActorRefBackpressureSinkStage.scala:81-85,107-111`). A tell of Pekko does not throw. A function reference runs on
+/// the caller here, so a panic of the target takes the place of the flag.
+#[test]
+fn a_target_that_panics_at_the_completion_message_hears_of_the_abrupt_end() {
+  let at_once = told_to_a_target_that_panics_at_the_end("ActorRefBackpressureSinkSpec-panic-at-once", 0);
+  assert_eq!(at_once, [INIT_MESSAGE, COMPLETE_MESSAGE, FAIL_MESSAGE]);
+  let drained = told_to_a_target_that_panics_at_the_end("ActorRefBackpressureSinkSpec-panic-drained", 2);
+  assert_eq!(drained, [INIT_MESSAGE, "1", "2", COMPLETE_MESSAGE, FAIL_MESSAGE]);
 }
