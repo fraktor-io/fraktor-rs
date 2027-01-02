@@ -25,7 +25,7 @@ use serde_json::Value;
 use tempfile::TempPath;
 use toml_edit::{Document, Item};
 use workflows_domain::first_party_sync::{
-  next_step, request_fault, NextStep, RequestFacts, RequestFault, Source, SyncBranch, SOURCES,
+  classify_branch, next_step, request_fault, BranchFacts, NextStep, RequestFacts, RequestFault, Source, SOURCES,
 };
 
 #[cfg(test)]
@@ -58,7 +58,7 @@ esac
 struct Request {
   source:  &'static Source,
   version: Version,
-  crates:  BTreeSet<&'static str>,
+  crates:  Vec<&'static str>,
 }
 
 impl Request {
@@ -123,62 +123,89 @@ impl Request {
   }
 }
 
+/// A crate and a version that a file has for it.
+type Held = (&'static str, Version);
+
 fn string_at(item: &Item) -> Option<(&str, Range<usize>)> {
   let named = if item.is_str() { item } else { item.get("version")? };
   Some((named.as_str()?, named.span()?))
 }
 
-/// `manifest` with every requested crate at the requested version or a newer one. The rest of the
-/// text stays as it is.
-fn raise_manifest(manifest: &str, request: &Request) -> Result<String, String> {
+/// The versions that `manifest` names for `crates`, each with its place in the text.
+fn manifest_versions(manifest: &str, crates: &[&'static str]) -> Result<Vec<(Held, Range<usize>)>, String> {
   let doc = Document::parse(manifest).map_err(|err| err.to_string())?;
   let shared = doc.get("workspace").and_then(|workspace| workspace.get("dependencies"));
   let tables = DEPENDENCIES.iter().filter_map(|table| doc.get(table)).chain(shared);
-  let mut old = Vec::new();
-  for (table, name) in tables.flat_map(|table| request.crates.iter().map(move |name| (table, name))) {
+  let mut versions = Vec::new();
+  for (table, name) in tables.flat_map(|table| crates.iter().map(move |name| (table, *name))) {
     let Some((text, span)) = table.get(name).and_then(string_at) else { continue };
-    let current = Version::parse(text).map_err(|_| format!("{name}: {text:?} is no full version"))?;
-    if current < request.version {
-      old.push(span);
-    }
+    let version = Version::parse(text).map_err(|_| format!("{name}: {text:?} is no full version"))?;
+    versions.push(((name, version), span));
   }
-  old.sort_unstable_by_key(|span| span.start);
+  Ok(versions)
+}
+
+/// `manifest` with every requested crate at the requested version or a newer one. The rest of the
+/// text stays as it is.
+fn raise_manifest(manifest: &str, request: &Request) -> Result<String, String> {
+  let mut old = manifest_versions(manifest, &request.crates)?;
+  old.retain(|((_, version), _)| *version < request.version);
+  old.sort_unstable_by_key(|(_, span)| span.start);
   let mut raised = manifest.to_owned();
-  for span in old.into_iter().rev() {
+  for (_, span) in old.into_iter().rev() {
     raised.replace_range(span, &format!("\"{}\"", request.version));
   }
   Ok(raised)
 }
 
-/// The requested crates that `lockfile` holds at an older version.
-fn locked_behind(lockfile: &str, request: &Request) -> Result<Vec<&'static str>, String> {
+/// The versions at which `lockfile` holds `crates`.
+fn locked_versions(lockfile: &str, crates: &[&'static str]) -> Result<Vec<Held>, String> {
   let doc = Document::parse(lockfile).map_err(|err| err.to_string())?;
   let packages = doc.get("package").and_then(Item::as_array_of_tables).ok_or("the lockfile has no package")?;
-  let mut behind = BTreeSet::new();
+  let mut versions = Vec::new();
   for package in packages {
     let text = |key: &str| package.get(key).and_then(Item::as_str).ok_or_else(|| format!("a package has no {key}"));
-    let Some(name) = request.crates.get(text("name")?) else { continue };
-    if Version::parse(text("version")?).map_err(|err| format!("{name}: {err}"))? < request.version {
-      behind.insert(*name);
-    }
+    let held = text("name")?;
+    let Some(name) = crates.iter().find(|name| **name == held) else { continue };
+    versions.push((*name, Version::parse(text("version")?).map_err(|err| format!("{name}: {err}"))?));
   }
-  Ok(behind.into_iter().collect())
+  Ok(versions)
+}
+
+/// The requested crates that `lockfile` holds at an older version.
+fn locked_behind(lockfile: &str, request: &Request) -> Result<Vec<&'static str>, String> {
+  let mut versions = locked_versions(lockfile, &request.crates)?;
+  versions.retain(|(_, version)| *version < request.version);
+  Ok(versions.into_iter().map(|(name, _)| name).collect::<BTreeSet<_>>().into_iter().collect())
+}
+
+/// The versions that each file has for `crates`. `read` gives the text of a file.
+fn versions_of(
+  crates: &[&'static str],
+  read: impl Fn(&str) -> Result<String, String>,
+) -> Result<Vec<Vec<Held>>, String> {
+  let manifest = |path| {
+    let versions = manifest_versions(&read(path)?, crates).map_err(|err| format!("{path}: {err}"))?;
+    Ok(versions.into_iter().map(|(held, _)| held).collect())
+  };
+  let lockfile = |path| locked_versions(&read(path)?, crates).map_err(|err| format!("{path}: {err}"));
+  MANIFESTS.into_iter().map(manifest).chain(LOCKFILES.into_iter().map(lockfile)).collect()
 }
 
 /// Whether one of the files that `read` gives has an older version.
 fn is_behind(request: &Request, read: impl Fn(&str) -> Result<String, String>) -> Result<bool, String> {
-  for path in MANIFESTS {
-    let text = read(path)?;
-    if raise_manifest(&text, request).map_err(|err| format!("{path}: {err}"))? != text {
-      return Ok(true);
-    }
-  }
-  for path in LOCKFILES {
-    if !locked_behind(&read(path)?, request).map_err(|err| format!("{path}: {err}"))?.is_empty() {
-      return Ok(true);
-    }
-  }
-  Ok(false)
+  Ok(versions_of(&request.crates, read)?.iter().flatten().any(|(_, version)| *version < request.version))
+}
+
+/// Whether no file of `new` has a crate at a lower version than the same file of `old`. A crate
+/// that a file of `new` no longer has is not lowered.
+fn keeps_versions(old: &[Vec<Held>], new: &[Vec<Held>]) -> bool {
+  let highest =
+    |file: &[(&str, Version)], name| file.iter().filter(|held| held.0 == name).map(|held| held.1.clone()).max();
+  old
+    .iter()
+    .zip(new)
+    .all(|(old, new)| old.iter().all(|(name, version)| highest(new, *name).is_none_or(|new| new >= *version)))
 }
 
 fn read_file(path: &str) -> Result<String, String> {
@@ -284,36 +311,42 @@ fn askpass() -> Result<TempPath, String> {
   Err("sync-first-party-crates propose needs Unix, because Git gets the token from a shell script".into())
 }
 
-/// Whether `log` shows the commit that [`push`] makes. Every other commit is the work of somebody
-/// else: a commit on top, a merge, and also an amended or rebased one, because Git then names
-/// another committer.
-fn is_own_commit(log: &str, request: &Request) -> bool {
+/// Compares the newest commit of the branch with the one that [`push`] makes. `log` is its author,
+/// committer, subject, parents, and files, each on a line of its own.
+fn branch_facts(log: &str, request: &Request, carries_request: bool, preserves_existing_bumps: bool) -> BranchFacts {
   let identity = format!("{AUTHOR} <{EMAIL}>");
   let mut lines = log.lines();
-  let head: [Option<&str>; 4] = std::array::from_fn(|_| lines.next());
-  let [Some(author), Some(committer), Some(subject), Some(parents)] = head else { return false };
-  author == identity
-    && committer == identity
-    && subject == request.title()
-    && parents.split_whitespace().count() == 1
-    && lines.filter(|line| !line.is_empty()).all(|path| MANIFESTS.contains(&path) || LOCKFILES.contains(&path))
+  let mut next = || lines.next().unwrap_or_default();
+  BranchFacts {
+    carries_request,
+    own_author: next() == identity,
+    own_committer: next() == identity,
+    own_subject: next() == request.title(),
+    parents: next().split_whitespace().count(),
+    only_managed_files: lines
+      .filter(|line| !line.is_empty())
+      .all(|path| MANIFESTS.contains(&path) || LOCKFILES.contains(&path)),
+    preserves_existing_bumps,
+  }
 }
 
-/// The commit of the branch on GitHub, and what the branch has.
-fn remote_branch(git: &Git, request: &Request) -> Result<(String, SyncBranch), String> {
+/// The commit of the branch on GitHub and what it has, when there is a branch. The checkout has the
+/// files that a push would bring.
+fn remote_branch(git: &Git, request: &Request) -> Result<Option<(String, BranchFacts)>, String> {
   let reference = format!("refs/heads/{}", request.branch());
   if git.run(&["ls-remote", "origin", &reference])?.is_empty() {
-    return Ok((String::new(), SyncBranch::Absent));
+    return Ok(None);
   }
   let local = "refs/remotes/origin/first-party-sync";
   git.run(&["fetch", "--quiet", "--no-tags", "--depth=2", "origin", &format!("+{reference}:{local}")])?;
   let commit = git.run(&["rev-parse", local])?.trim().to_owned();
-  if !is_behind(request, |path| git.run(&["show", &format!("{commit}:{path}")]))? {
-    return Ok((commit, SyncBranch::Synced));
-  }
+  let read = |path: &str| git.run(&["show", &format!("{commit}:{path}")]);
+  let carries_request = !is_behind(request, read)?;
+  let crates = request.source.crates;
+  let preserves_existing_bumps = keeps_versions(&versions_of(crates, read)?, &versions_of(crates, read_file)?);
   let log = git.run(&["log", "-1", "--name-only", "--format=%an <%ae>%n%cn <%ce>%n%s%n%P", &commit])?;
-  let branch = if is_own_commit(&log, request) { SyncBranch::Behind } else { SyncBranch::BehindWithWork };
-  Ok((commit, branch))
+  let facts = branch_facts(&log, request, carries_request, preserves_existing_bumps);
+  Ok(Some((commit, facts)))
 }
 
 /// Whether the branch has an open pull request. One from a fork can have a branch of the same name,
@@ -350,18 +383,20 @@ fn propose(request: &Request) -> Result<(), String> {
   let git = Git::new()?;
   let files: Vec<&str> = MANIFESTS.into_iter().chain(LOCKFILES).collect();
   let changed = git.run(&[&["diff", "--name-only", "HEAD", "--"], &files[..]].concat())?;
-  let (commit, branch) = remote_branch(&git, request)?;
+  let (commit, facts) = remote_branch(&git, request)?.unzip();
+  let branch = classify_branch(facts);
   let todo = next_step(!changed.is_empty(), branch, has_pull_request(&request.branch())?);
-  println!("The branch {} is {branch:?}. Next step: {todo:?}.", request.branch());
+  println!("The branch {} is {branch:?}, from {facts:?}. Next step: {todo:?}.", request.branch());
   if todo == NextStep::Refuse {
     return Err(format!(
-      "{} lacks a requested version and has commits of somebody else, so it stays as it is. Raise the versions there \
-       by hand, or delete the branch and run this workflow again",
+      "{} lacks a requested version, and a push would drop commits of somebody else or the version of a crate that \
+       this request does not name, so it stays as it is. Raise the versions there by hand, or delete the branch and \
+       run this workflow again for every crate",
       request.branch()
     ));
   }
   if matches!(todo, NextStep::PushBranch | NextStep::PushAndOpen) {
-    push(&git, request, &commit)?;
+    push(&git, request, &commit.unwrap_or_default())?;
   }
   if matches!(todo, NextStep::OpenPullRequest | NextStep::PushAndOpen) {
     open_pull_request(request)?;

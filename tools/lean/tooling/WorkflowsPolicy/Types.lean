@@ -267,8 +267,20 @@ inductive first_party_sync.RequestFault where
 | NoCrate : first_party_sync.RequestFault
 | ForeignCrate : first_party_sync.RequestFault
 
+/-- [workflows_domain::first_party_sync::BranchFacts]
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 69:0-83:1
+    Visibility: public -/
+structure first_party_sync.BranchFacts where
+  carries_request : Bool
+  own_author : Bool
+  own_committer : Bool
+  own_subject : Bool
+  parents : Std.Usize
+  only_managed_files : Bool
+  preserves_existing_bumps : Bool
+
 /-- [workflows_domain::first_party_sync::SyncBranch]
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 69:0-77:1
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 87:0-96:1
     Visibility: public -/
 @[discriminant isize]
 inductive first_party_sync.SyncBranch where
@@ -278,7 +290,7 @@ inductive first_party_sync.SyncBranch where
 | BehindWithWork : first_party_sync.SyncBranch
 
 /-- [workflows_domain::first_party_sync::NextStep]
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 81:0-88:1
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 115:0-122:1
     Visibility: public -/
 @[discriminant isize]
 inductive first_party_sync.NextStep where
@@ -289,7 +301,7 @@ inductive first_party_sync.NextStep where
 | Refuse : first_party_sync.NextStep
 
 /-- [workflows_domain::first_party_sync::SyncFrame]
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 108:0-125:1
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 142:0-159:1
     Visibility: public -/
 structure first_party_sync.SyncFrame where
   reviewed_triggers : Bool
@@ -302,7 +314,7 @@ structure first_party_sync.SyncFrame where
   unknown_key : Bool
 
 /-- [workflows_domain::first_party_sync::StepRole]
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 129:0-142:1
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 163:0-176:1
     Visibility: public -/
 @[discriminant isize]
 inductive first_party_sync.StepRole where
@@ -316,7 +328,7 @@ inductive first_party_sync.StepRole where
 | Other : first_party_sync.StepRole
 
 /-- [workflows_domain::first_party_sync::SyncStep]
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 146:0-158:1
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 180:0-192:1
     Visibility: public -/
 structure first_party_sync.SyncStep where
   role : first_party_sync.StepRole
@@ -328,7 +340,7 @@ structure first_party_sync.SyncStep where
   reviewed_condition : Bool
 
 /-- [workflows_domain::first_party_sync::SyncFault]
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 162:0-175:1
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 196:0-209:1
     Visibility: public -/
 @[discriminant isize]
 inductive first_party_sync.SyncFault where

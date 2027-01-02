@@ -12,6 +12,6 @@
   "target": "workflows_policy_mbt",
   "job": "check",
   "step": "Workflow replays",
-  "test": "first_party_sync::push_over_the_commit_of_a_reviewer_diverges",
+  "test": "first_party_sync::push_that_drops_work_diverges",
   "role": "negative"
 }

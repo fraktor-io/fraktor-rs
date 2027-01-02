@@ -100,22 +100,28 @@ case " $* " in
 esac
 "#;
 
+/// Git that shows the crate of a request for some crates at the version before the release.
+const GIT_WITHOUT_SOME_CRATES: &str = r#"#!/bin/sh
+PATH="${PATH#*:}"
+case " $* " in
+  *' show '*)
+    git "$@" | awk '
+      /^fraktor-config-domain = / { print "fraktor-config-domain = \"0.4.0\""; next }
+      held && $1 == "version" { print "version = \"0.4.0\""; held = 0; next }
+      { held = ($0 == "name = \"fraktor-config-domain\""); print }
+    '
+    ;;
+  *) exec git "$@" ;;
+esac
+"#;
+
 /// The fact that the command does not learn.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Hidden {
   OpenPullRequests,
   VersionsOfMain,
   AuthorsOfTheBranch,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-#[serde(tag = "tag")]
-enum Branch {
-  Absent,
-  Behind,
-  Synced,
-  BehindAmended,
-  Amended,
+  CratesOfTheBranch,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -138,24 +144,28 @@ impl Outcome {
       ("is no SemVer version", Self::BadVersion),
       ("the request names no crate", Self::NoCrate),
       ("does not own the crate \"fraktor-actor\"", Self::ForeignCrate),
-      ("has commits of somebody else", Self::WouldDropWork),
+      ("so it stays as it is", Self::WouldDropWork),
     ];
     let named = reasons.iter().find(|(reason, _)| error.contains(reason));
     named.unwrap_or_else(|| panic!("the command fails for another reason: {error}")).1
   }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(tag = "tag")]
-enum Crates {
+enum CrateSet {
+  NoCrates,
   SomeCrates,
+  OtherCrates,
   EveryCrate,
 }
 
-impl Crates {
+impl CrateSet {
   fn names(self) -> &'static [&'static str] {
     match self {
+      | Self::NoCrates => &[],
       | Self::SomeCrates => &SOURCE.crates[..1],
+      | Self::OtherCrates => &SOURCE.crates[1..2],
       | Self::EveryCrate => SOURCE.crates,
     }
   }
@@ -172,7 +182,8 @@ struct Request {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 struct Proposal {
-  branch:   Branch,
+  has:      CrateSet,
+  reviewed: bool,
   requests: usize,
 }
 
@@ -218,7 +229,7 @@ fn write_program(path: &Path, text: &str) {
 
 /// The crates of a request for some crates get the version `some`, and the others `rest`.
 fn write_versions(checkout: &Path, some: usize, rest: usize) {
-  let named = Crates::SomeCrates.names();
+  let named = CrateSet::SomeCrates.names();
   let version = |name: &str| VERSIONS[if named.contains(&name) { some } else { rest }];
   let manifest: String = SOURCE.crates.iter().map(|name| format!("{name} = \"{}\"\n", version(name))).collect();
   for path in MANIFESTS {
@@ -255,8 +266,10 @@ impl Replay {
     }
     write_program(&root.path().join("bin/gh"), GH);
     write_program(&root.path().join("bin/cargo"), CARGO);
-    if hidden == Some(Hidden::AuthorsOfTheBranch) {
-      write_program(&root.path().join("bin/git"), GIT_WITHOUT_AUTHORS);
+    match hidden {
+      | Some(Hidden::AuthorsOfTheBranch) => write_program(&root.path().join("bin/git"), GIT_WITHOUT_AUTHORS),
+      | Some(Hidden::CratesOfTheBranch) => write_program(&root.path().join("bin/git"), GIT_WITHOUT_SOME_CRATES),
+      | _ => {},
     }
     git(root.path(), &["init", "--quiet", "--bare", "--initial-branch=main", "github"]);
     let replay = Self { root, hidden, outcome: Outcome::Waiting, commits: 0, log: Rc::clone(log) };
@@ -360,11 +373,11 @@ impl Replay {
   }
 
   /// Whether every file of `reference` has the crates at `version`.
-  fn carries(&self, reference: &str, crates: Crates, version: usize) -> bool {
+  fn carries(&self, reference: &str, crates: CrateSet, version: usize) -> bool {
     let (github, version) = (self.root.path().join("github"), VERSIONS[version]);
     let read = |path: &str| git(&github, &["show", &format!("{reference}:{path}")]);
     let names = crates.names();
-    let held = &names[..names.len().min(LOCKED)];
+    let held: Vec<&&str> = names.iter().filter(|name| SOURCE.crates[..LOCKED].contains(name)).collect();
     let manifest = |text: String| names.iter().all(|name| text.contains(&format!("\n{name} = \"{version}\"\n")));
     let lockfile = |text: String| held.iter().all(|name| text.contains(&locked(name, version)));
     MANIFESTS.iter().all(|path| manifest(read(path))) && LOCKFILES.iter().all(|path| lockfile(read(path)))
@@ -372,23 +385,22 @@ impl Replay {
 
   fn proposal(&self, version: usize) -> Proposal {
     let (github, name) = (self.root.path().join("github"), branch_of(version));
-    let branch = if git(&github, &["branch", "--list", &name]).is_empty() {
-      Branch::Absent
-    } else {
-      let reviewed = !git(&github, &["ls-tree", "--name-only", &name, "--", REVIEW]).is_empty();
-      assert!(self.carries(&name, Crates::SomeCrates, version), "{name} has no crate at its version");
-      match (self.carries(&name, Crates::EveryCrate, version), reviewed) {
-        | (false, false) => Branch::Behind,
-        | (true, false) => Branch::Synced,
-        | (false, true) => Branch::BehindAmended,
-        | (true, true) => Branch::Amended,
-      }
-    };
-    Proposal { branch, requests: fs::read_dir(self.requests(version)).map_or(0, Iterator::count) }
+    let requests = fs::read_dir(self.requests(version)).map_or(0, Iterator::count);
+    if git(&github, &["branch", "--list", &name]).is_empty() {
+      return Proposal { requests, ..NOTHING };
+    }
+    let found = [CrateSet::EveryCrate, CrateSet::SomeCrates, CrateSet::OtherCrates]
+      .into_iter()
+      .find(|crates| self.carries(&name, *crates, version));
+    Proposal {
+      has: found.unwrap_or_else(|| panic!("{name} has no crate at its version")),
+      reviewed: !git(&github, &["ls-tree", "--name-only", &name, "--", REVIEW]).is_empty(),
+      requests,
+    }
   }
 
   fn view(&self) -> View {
-    let main = (0..VERSIONS.len()).find(|version| self.carries("main", Crates::EveryCrate, *version)).unwrap();
+    let main = (0..VERSIONS.len()).find(|version| self.carries("main", CrateSet::EveryCrate, *version)).unwrap();
     let after = World { main, first: self.proposal(1), second: self.proposal(2) };
     View { seen: Seen { after, outcome: self.outcome } }
   }
@@ -441,7 +453,7 @@ impl Driver for Replay {
     match step.action_taken.as_str() {
       | "Init" => *self = Self::new(self.hidden, &self.log),
       | "Release" => {
-        let (version, crates): (usize, Crates) = (argument(step, "version"), argument(step, "crates"));
+        let (version, crates): (usize, CrateSet) = (argument(step, "version"), argument(step, "crates"));
         self.outcome = self.deliver(SOURCE.repository, VERSIONS[version], crates.names());
       },
       | "Reject" => self.outcome = self.reject(argument(step, "request")),
@@ -461,7 +473,7 @@ fn play(name: &str, hidden: Option<Hidden>) -> (Result<()>, Vec<(String, View)>)
   let log = Log::default();
   let driver = Replay::new(hidden, &log);
   let test_name = format!("{MAIN} {name} without {hidden:?}");
-  let (spec, main, seed) = (SPEC.to_owned(), Some(MAIN.to_owned()), "0x3b".to_owned());
+  let (spec, main, seed) = (SPEC.to_owned(), Some(MAIN.to_owned()), "0x78".to_owned());
   let result = if name == "init" {
     let (init, step) = (Some("init".into()), Some("step".into()));
     let (max_samples, max_steps) = (Some(WALKS), Some(WALK_STEPS));
@@ -491,17 +503,18 @@ fn divergence(run: &str, hidden: Hidden) -> (usize, String, World, World) {
   (step, log[step].0.clone(), wanted[step].1.seen.after, log[step].1.seen.after)
 }
 
-const NOTHING: Proposal = Proposal { branch: Branch::Absent, requests: 0 };
-const SYNCED: Proposal = Proposal { branch: Branch::Synced, requests: 1 };
+const NOTHING: Proposal = Proposal { has: CrateSet::NoCrates, reviewed: false, requests: 0 };
+const SYNCED: Proposal = Proposal { has: CrateSet::EveryCrate, reviewed: false, requests: 1 };
 
 #[test]
 fn replays_every_run_and_random_walks() {
   // The run and the number of its states.
-  const RUNS: [(&str, usize); 8] = [
+  const RUNS: [(&str, usize); 9] = [
     ("repeatedEventTest", 7),
     ("lateEventTest", 4),
     ("reviewedBranchTest", 7),
     ("reviewedBehindTest", 12),
+    ("otherCratesTest", 8),
     ("repairTest", 9),
     ("twoReleasesTest", 6),
     ("refusedRequestTest", 7),
@@ -540,9 +553,13 @@ fn propose_an_older_version_diverges() {
 }
 
 #[test]
-fn push_over_the_commit_of_a_reviewer_diverges() {
-  let wanted = World { main: 0, first: Proposal { branch: Branch::BehindAmended, requests: 1 }, second: NOTHING };
+fn push_that_drops_work_diverges() {
+  let release = || "Release".to_owned();
+  let some = Proposal { has: CrateSet::SomeCrates, ..SYNCED };
+  let wanted = World { main: 0, first: Proposal { reviewed: true, ..some }, second: NOTHING };
   let found = World { first: SYNCED, ..wanted };
-  let release = "Release".to_owned();
-  assert_eq!(divergence("reviewedBehindTest", Hidden::AuthorsOfTheBranch), (3, release, wanted, found));
+  assert_eq!(divergence("reviewedBehindTest", Hidden::AuthorsOfTheBranch), (3, release(), wanted, found));
+  let wanted = World { first: some, ..wanted };
+  let found = World { first: Proposal { has: CrateSet::OtherCrates, ..SYNCED }, ..wanted };
+  assert_eq!(divergence("otherCratesTest", Hidden::CratesOfTheBranch), (2, release(), wanted, found));
 }

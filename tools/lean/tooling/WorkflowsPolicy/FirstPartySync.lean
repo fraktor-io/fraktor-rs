@@ -4,15 +4,18 @@ import WorkflowsPolicy.ItfCachePublish
 
 /-! Releases of first-party crates (`sync-first-party-crates.yml`).
 
-The theorems about the request and about the next step translate
+The theorems about the request, the branch, and the next step translate
 `tools/xtask/specs/boundary/first_party_sync_boundary.qnt`, whose invariant is `contractHolds`:
 
 - `request_spec` and `request_accepted_iff`: `namesTheFirstFault` and `isAccepted`, of the action `reject`.
 - `one_run_is_enough`: `reachesTheGoal`, of the action `release`.
 - `repeated_event_does_nothing`: `failsWithoutChange` and `repeatedEventTest`, two `release` in a row.
 - `nothing_without_need`: `neverLowers`, of `release` for a version that `main` has.
-- `reviewed_branch_stays`: `keepsReviewedWork`, of `release` after `amend` or `takeBack`.
-- `stops_only_for_work`: `stopsOnlyForWork`, of `release` after `amend` or `takeBack`.
+- `classify_branch_iff`: `covers` and `isReplaceable`. `carries_request` is the first rule, and the rest of
+  `BranchFacts` is the second one: `reviewed` is a newest commit that is not the one of the command.
+- `push_drops_nothing` and `reviewed_branch_stays`: `keepsReviewedWork` and `keepsEarlierCrates`, of `release`
+  after `amend`, `takeBack`, or a `release` for other crates.
+- `refuses_iff` and `stops_only_for_work`: `stopsOnlyForWork`, of the same steps.
 - `no_second_pull_request`: `isSingle`.
 
 The theorems about the workflow have no source in that model, on purpose. They are about the text of one file,
@@ -68,6 +71,38 @@ theorem request_accepted_iff (request : RequestFacts) :
   · rintro ⟨source, version, some_, foreign⟩ rule
     cases rule <;> assumption
 
+/-! ### The branch -/
+
+/-- The newest commit of the branch is the one that the command makes, so nobody has amended the branch. -/
+def OwnCommit (branch : BranchFacts) : Prop :=
+  branch.own_author = true ∧ branch.own_committer = true ∧ branch.own_subject = true ∧ branch.parents.val = 1 ∧
+    branch.only_managed_files = true
+
+/-- A push takes nothing from the branch: neither the commit of a reviewer nor a crate of an earlier event. -/
+def Replaceable (branch : BranchFacts) : Prop := OwnCommit branch ∧ branch.preserves_existing_bumps = true
+
+/-- What each answer says about the branch. -/
+def StandsFor (branch : Option BranchFacts) : SyncBranch → Prop
+  | .Absent => branch = none
+  | .Synced => ∃ facts, branch = some facts ∧ facts.carries_request = true
+  | .Behind => ∃ facts, branch = some facts ∧ facts.carries_request = false ∧ Replaceable facts
+  | .BehindWithWork => ∃ facts, branch = some facts ∧ facts.carries_request = false ∧ ¬ Replaceable facts
+
+/-- Every branch gets one answer, and that is the one that fits it, for any number of parents. -/
+theorem classify_branch_iff (branch : Option BranchFacts) (answer : SyncBranch) :
+    classify_branch branch = ok answer ↔ StandsFor branch answer := by
+  cases branch with
+  | none => cases answer <;> simp [classify_branch, StandsFor]
+  | some facts =>
+    obtain ⟨carries, author, committer, subject, parents, files, bumps⟩ := facts
+    by_cases single : parents = 1#usize
+    · subst single
+      cases carries <;> cases author <;> cases committer <;> cases subject <;> cases files <;> cases bumps <;>
+        cases answer <;> simp [classify_branch, StandsFor, Replaceable, OwnCommit]
+    · have other : parents.val ≠ 1 := fun same => single (by scalar_tac)
+      cases carries <;> cases author <;> cases committer <;> cases subject <;> cases files <;> cases bumps <;>
+        cases answer <;> simp [classify_branch, StandsFor, Replaceable, OwnCommit, single, other]
+
 /-! ### What is left to do -/
 
 /-- GitHub after a step: what the branch has, and whether a pull request is open. -/
@@ -85,7 +120,7 @@ def Pushes (todo : NextStep) : Prop := todo = .PushBranch ∨ todo = .PushAndOpe
 def Opens (todo : NextStep) : Prop := todo = .OpenPullRequest ∨ todo = .PushAndOpen
 
 /-- Whatever GitHub has, one run leaves an open pull request whose branch has the versions that `main` lacks.
-Only a branch that lacks a version and has the commits of a reviewer stays as it is. -/
+Only a branch that lacks a version and has work that a push would drop stays as it is. -/
 theorem one_run_is_enough (branch : SyncBranch) (isOpen : Bool) :
     ∃ todo, next_step true branch isOpen = ok todo ∧
       after todo (branch, isOpen) = match branch with
@@ -105,18 +140,55 @@ theorem repeated_event_does_nothing (needed : Bool) (branch : SyncBranch) (isOpe
 theorem nothing_without_need (branch : SyncBranch) (isOpen : Bool) :
     next_step false branch isOpen = ok .Nothing := rfl
 
-/-- A branch that has the versions or the commits of a reviewer is never pushed, so these commits stay. -/
+/-- A branch that has the versions or work that a push would drop is never pushed, so the work stays. -/
 theorem reviewed_branch_stays (needed : Bool) (branch : SyncBranch) (isOpen : Bool) (todo : NextStep)
     (kept : branch = .Synced ∨ branch = .BehindWithWork)
     (decided : next_step needed branch isOpen = ok todo) : ¬ Pushes todo := by
   rcases kept with rfl | rfl <;> cases needed <;> cases isOpen <;> simp [next_step] at decided <;>
     subst decided <;> simp [Pushes]
 
-/-- A run fails exactly when `main` and the branch lack a version and the branch has the commits of a
-reviewer. -/
+/-- A run fails exactly when `main` and the branch lack a version and a push would drop work. -/
 theorem stops_only_for_work (needed : Bool) (branch : SyncBranch) (isOpen : Bool) :
     next_step needed branch isOpen = ok .Refuse ↔ needed = true ∧ branch = .BehindWithWork := by
   cases needed <;> cases branch <;> cases isOpen <;> simp [next_step]
+
+/-- A run pushes only where no branch is, or where the newest commit is its own and no crate gets lower. -/
+theorem push_drops_nothing (needed : Bool) (branch : Option BranchFacts) (kind : SyncBranch) (isOpen : Bool)
+    (todo : NextStep) (classified : classify_branch branch = ok kind)
+    (decided : next_step needed kind isOpen = ok todo) (pushes : Pushes todo) :
+    ∀ facts, branch = some facts → Replaceable facts := by
+  have fits := (classify_branch_iff branch kind).mp classified
+  rintro facts rfl
+  cases kind with
+  | Absent => simp [StandsFor] at fits
+  | Behind =>
+    obtain ⟨_, same, _, replaceable⟩ := fits
+    cases same
+    exact replaceable
+  | Synced => exact absurd pushes (reviewed_branch_stays needed _ isOpen todo (.inl rfl) decided)
+  | BehindWithWork => exact absurd pushes (reviewed_branch_stays needed _ isOpen todo (.inr rfl) decided)
+
+/-- A run fails exactly when `main` lacks a version, the branch lacks it too, and a push would take a commit or a
+crate from the branch. -/
+theorem refuses_iff (needed : Bool) (branch : Option BranchFacts) (isOpen : Bool) :
+    (do let kind ← classify_branch branch; next_step needed kind isOpen) = ok .Refuse ↔
+      needed = true ∧ ∃ facts, branch = some facts ∧ facts.carries_request = false ∧ ¬ Replaceable facts := by
+  have answered : ∃ kind, classify_branch branch = ok kind := by
+    cases branch with
+    | none => exact ⟨.Absent, (classify_branch_iff _ _).mpr rfl⟩
+    | some facts =>
+      cases carries : facts.carries_request with
+      | true => exact ⟨.Synced, (classify_branch_iff _ _).mpr ⟨facts, rfl, carries⟩⟩
+      | false =>
+        by_cases replaceable : Replaceable facts
+        · exact ⟨.Behind, (classify_branch_iff _ _).mpr ⟨facts, rfl, carries, replaceable⟩⟩
+        · exact ⟨.BehindWithWork, (classify_branch_iff _ _).mpr ⟨facts, rfl, carries, replaceable⟩⟩
+  obtain ⟨kind, classified⟩ := answered
+  have work := classify_branch_iff branch .BehindWithWork
+  rw [classified, bind_ok, stops_only_for_work]
+  rw [classified] at work
+  simp only [ok.injEq, StandsFor] at work
+  exact and_congr_right fun _ => work
 
 /-- No second pull request is opened beside an open one. -/
 theorem no_second_pull_request (needed : Bool) (branch : SyncBranch) (todo : NextStep)

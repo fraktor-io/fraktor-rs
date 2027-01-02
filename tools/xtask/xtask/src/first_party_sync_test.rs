@@ -2,8 +2,11 @@
 use std::time::Duration;
 
 use retry_backoff_domain::BackoffSchedule;
+use workflows_domain::first_party_sync::{classify_branch, BranchFacts, SyncBranch, SOURCES};
 
-use super::{is_own_commit, locked_behind, raise_manifest, retry, Request, INDEX_LAG};
+use super::{
+  branch_facts, keeps_versions, locked_behind, raise_manifest, retry, versions_of, Request, INDEX_LAG, LOCKFILES,
+};
 
 const REPOSITORY: &str = "fraktor-io/config-rs";
 const ALL: &str = r#"["fraktor-config-domain","fraktor-config-port","fraktor-config-kernel","fraktor-config-adaptor-std","fraktor-config"]"#;
@@ -32,21 +35,83 @@ fn takes_the_payload_of_the_sender() {
 }
 
 #[test]
-fn takes_only_the_commit_of_the_command_for_its_own() {
+fn replaces_only_the_commit_of_the_command() {
   let bot = "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>";
   let (reviewer, title) = ("reviewer <reviewer@example.invalid>", "chore(deps): sync fraktor-config crates to 0.5.0");
-  let is_own = |log: &str| is_own_commit(log, &request("0.5.0", ALL));
-  assert!(is_own(&format!("{bot}\n{bot}\n{title}\n1a\n\nCargo.lock\nCargo.toml\nfuzz/Cargo.lock\n")));
-  for (case, log) in [
-    ("another author", format!("{reviewer}\n{bot}\n{title}\n1a\n\nCargo.toml\n")),
-    ("amended or rebased", format!("{bot}\n{reviewer}\n{title}\n1a\n\nCargo.toml\n")),
-    ("another title", format!("{bot}\n{bot}\nfix: call the new name\n1a\n\nCargo.toml\n")),
-    ("a merge", format!("{bot}\n{bot}\n{title}\n1a 2b\n")),
-    ("another file", format!("{bot}\n{bot}\n{title}\n1a\n\nCargo.toml\nsrc/lib.rs\n")),
-    ("nothing", String::new()),
+  let read = |log: &str, preserves| branch_facts(log, &request("0.5.0", ALL), false, preserves);
+  let own = format!("{bot}\n{bot}\n{title}\n1a\n\nCargo.lock\nCargo.toml\nfuzz/Cargo.lock\n");
+  let facts = BranchFacts {
+    carries_request:          false,
+    own_author:               true,
+    own_committer:            true,
+    own_subject:              true,
+    parents:                  1,
+    only_managed_files:       true,
+    preserves_existing_bumps: true,
+  };
+  assert_eq!(read(&own, true), facts);
+  assert_eq!(classify_branch(Some(facts)), SyncBranch::Behind);
+  let lost = BranchFacts { preserves_existing_bumps: false, ..facts };
+  for (case, log, found) in [
+    ("the crate of an earlier event", own, lost),
+    ("another author", format!("{reviewer}\n{bot}\n{title}\n1a\n\nCargo.toml\n"), BranchFacts {
+      own_author: false,
+      ..facts
+    }),
+    ("amended or rebased", format!("{bot}\n{reviewer}\n{title}\n1a\n\nCargo.toml\n"), BranchFacts {
+      own_committer: false,
+      ..facts
+    }),
+    ("another title", format!("{bot}\n{bot}\nfix: call the new name\n1a\n\nCargo.toml\n"), BranchFacts {
+      own_subject: false,
+      ..facts
+    }),
+    ("a merge", format!("{bot}\n{bot}\n{title}\n1a 2b\n"), BranchFacts { parents: 2, ..facts }),
+    ("the first commit", format!("{bot}\n{bot}\n{title}\n\n\nCargo.toml\n"), BranchFacts { parents: 0, ..facts }),
+    ("another file", format!("{bot}\n{bot}\n{title}\n1a\n\nCargo.toml\nsrc/lib.rs\n"), BranchFacts {
+      only_managed_files: false,
+      ..facts
+    }),
+    ("nothing", String::new(), BranchFacts {
+      own_author: false,
+      own_committer: false,
+      own_subject: false,
+      parents: 0,
+      ..facts
+    }),
   ] {
-    assert!(!is_own(&log), "{case}");
+    assert_eq!(read(&log, found.preserves_existing_bumps), found, "{case}");
+    assert_eq!(classify_branch(Some(found)), SyncBranch::BehindWithWork, "{case}");
   }
+}
+
+/// Every file of a tree that has each of the crates at its version.
+fn tree(crates: &[(&str, &str)]) -> impl Fn(&str) -> Result<String, String> {
+  let manifest = crates.iter().map(|(name, version)| format!("{name} = \"{version}\"\n")).collect::<String>();
+  let packages =
+    crates.iter().map(|(name, version)| format!("[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n"));
+  let (manifest, lockfile) = (format!("[dependencies]\n{manifest}"), packages.collect::<String>());
+  move |path| Ok(if path.ends_with(".lock") { lockfile.clone() } else { manifest.clone() })
+}
+
+#[test]
+fn sees_a_crate_that_a_push_would_lower() {
+  let [domain, port, kernel, ..] = SOURCES[0].crates else { panic!("the source has too few crates") };
+  let versions = |read: &dyn Fn(&str) -> Result<String, String>| versions_of(SOURCES[0].crates, read).unwrap();
+  let branch = tree(&[(domain, "0.4.1"), (port, "0.4.0")]);
+  for (case, prepared, keeps) in [
+    ("a request for another crate", tree(&[(domain, "0.4.0"), (port, "0.4.1")]), false),
+    ("a request for both", tree(&[(domain, "0.4.1"), (port, "0.4.1")]), true),
+    ("a newer version on main", tree(&[(domain, "0.5.0"), (port, "0.4.1")]), true),
+    ("a pre-release on main", tree(&[(domain, "0.4.1-rc.1"), (port, "0.4.1")]), false),
+    ("a crate that main no longer uses", tree(&[(port, "0.4.1"), (kernel, "0.4.1")]), true),
+  ] {
+    assert_eq!(keeps_versions(&versions(&branch), &versions(&prepared)), keeps, "{case}");
+  }
+  let (old, new) = (tree(&[(domain, "0.4.0"), (port, "0.4.1")]), tree(&[(domain, "0.4.1"), (port, "0.4.1")]));
+  let only_in_one_lockfile = |path: &str| if path == LOCKFILES[2] { branch(path) } else { old(path) };
+  assert!(!keeps_versions(&versions(&only_in_one_lockfile), &versions(&old)));
+  assert!(keeps_versions(&versions(&only_in_one_lockfile), &versions(&new)));
 }
 
 #[test]

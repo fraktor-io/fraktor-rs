@@ -2,8 +2,8 @@
 //! How a release of a first-party crate reaches this workspace.
 //!
 //! `xtask sync-first-party-crates` reads the request, the files, the branch, and the pull requests
-//! into the facts of [`request_fault`] and [`next_step`]. `check-workflows` reads
-//! `sync-first-party-crates.yml` into the facts of [`sync_workflow_fault`]. Proved in
+//! into the facts of [`request_fault`], [`classify_branch`], and [`next_step`]. `check-workflows`
+//! reads `sync-first-party-crates.yml` into the facts of [`sync_workflow_fault`]. Proved in
 //! `tools/lean/tooling/WorkflowsPolicy/FirstPartySync.lean`.
 
 /// A repository whose releases this workspace follows.
@@ -64,16 +64,50 @@ pub fn request_fault(request: RequestFacts) -> Option<RequestFault> {
   }
 }
 
+/// What the branch on GitHub and its newest commit have. A push replaces the branch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BranchFacts {
+  /// Every requested crate has the requested version or a newer one.
+  pub carries_request:          bool,
+  /// The command is the author.
+  pub own_author:               bool,
+  /// The command is the committer. Git names another one after an amend or a rebase.
+  pub own_committer:            bool,
+  /// The subject is the one that the command writes.
+  pub own_subject:              bool,
+  pub parents:                  usize,
+  /// The commit changes only files that the command changes, too.
+  pub only_managed_files:       bool,
+  /// No first-party crate has a higher version than after a push.
+  pub preserves_existing_bumps: bool,
+}
+
 /// The branch on GitHub that belongs to a source and a version.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SyncBranch {
   Absent,
   /// It has the requested versions, perhaps with further commits of a reviewer.
   Synced,
-  /// It lacks a requested version, and only this command has made its commits.
+  /// It lacks a requested version, and a push drops nothing.
   Behind,
-  /// It lacks a requested version and has commits that somebody else made.
+  /// It lacks a requested version, and a push would drop a commit that somebody else made or the
+  /// version of a crate that this request does not name.
   BehindWithWork,
+}
+
+/// What a push would do to the branch. `None` stands for no branch.
+pub fn classify_branch(branch: Option<BranchFacts>) -> SyncBranch {
+  let Some(facts) = branch else { return SyncBranch::Absent };
+  if facts.carries_request {
+    return SyncBranch::Synced;
+  }
+  let is_own_commit =
+    facts.own_author && facts.own_committer && facts.own_subject && facts.parents == 1 && facts.only_managed_files;
+  if is_own_commit && facts.preserves_existing_bumps {
+    SyncBranch::Behind
+  } else {
+    SyncBranch::BehindWithWork
+  }
 }
 
 /// What is left to do for a request.
@@ -83,12 +117,12 @@ pub enum NextStep {
   OpenPullRequest,
   PushBranch,
   PushAndOpen,
-  /// Fail and leave the branch to the reviewer. Every push would drop the commits.
+  /// Fail and leave the branch as it is. Every push would drop work.
   Refuse,
 }
 
 /// What is left to do, when `main` lacks the requested versions (`needed`) or has them already. A
-/// push replaces the branch. So one that has the versions or the commits of a reviewer is never
+/// push replaces the branch. So one that has the versions or work that a push would drop is never
 /// pushed.
 pub fn next_step(needed: bool, branch: SyncBranch, is_open: bool) -> NextStep {
   if !needed {

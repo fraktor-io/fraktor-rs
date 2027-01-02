@@ -965,8 +965,41 @@ def first_party_sync.request_fault
     else ok (some first_party_sync.RequestFault.Version)
   else ok (some first_party_sync.RequestFault.Source)
 
+/-- [workflows_domain::first_party_sync::classify_branch]:
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 99:0-111:1
+    Visibility: public -/
+def first_party_sync.classify_branch
+  (branch : Option first_party_sync.BranchFacts) :
+  Result first_party_sync.SyncBranch
+  := do
+  match branch with
+  | none => ok first_party_sync.SyncBranch.Absent
+  | some facts =>
+    if facts.carries_request
+    then ok first_party_sync.SyncBranch.Synced
+    else
+      let is_own_commit ←
+        if facts.own_author
+        then
+          if facts.own_committer
+          then
+            if facts.own_subject
+            then
+              if facts.parents = 1#usize
+              then ok facts.only_managed_files
+              else ok false
+            else ok false
+          else ok false
+        else ok false
+      if is_own_commit
+      then
+        if facts.preserves_existing_bumps
+        then ok first_party_sync.SyncBranch.Behind
+        else ok first_party_sync.SyncBranch.BehindWithWork
+      else ok first_party_sync.SyncBranch.BehindWithWork
+
 /-- [workflows_domain::first_party_sync::next_step]:
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 93:0-104:1
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 127:0-138:1
     Visibility: public -/
 def first_party_sync.next_step
   (needed : Bool) (branch : first_party_sync.SyncBranch) (is_open : Bool) :
@@ -992,12 +1025,12 @@ def first_party_sync.next_step
   else ok first_party_sync.NextStep.Nothing
 
 /-- [workflows_domain::first_party_sync::STEPS]
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 178:0-178:27
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 212:0-212:27
     Visibility: public -/
 @[global_simps, irreducible] def first_party_sync.STEPS : Std.Usize := 7#usize
 
 /-- [workflows_domain::first_party_sync::stands_at]:
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 181:0-192:1 -/
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 215:0-226:1 -/
 def first_party_sync.stands_at
   (role : first_party_sync.StepRole) (index : Std.Usize) : Result Bool := do
   match role with
@@ -1011,7 +1044,7 @@ def first_party_sync.stands_at
   | first_party_sync.StepRole.Other => ok false
 
 /-- [workflows_domain::first_party_sync::may_read_request]:
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 194:0-196:1 -/
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 228:0-230:1 -/
 def first_party_sync.may_read_request
   (role : first_party_sync.StepRole) : Result Bool := do
   match role with
@@ -1025,7 +1058,7 @@ def first_party_sync.may_read_request
   | first_party_sync.StepRole.Other => ok false
 
 /-- [workflows_domain::first_party_sync::may_read_secret]:
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 198:0-200:1 -/
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 232:0-234:1 -/
 def first_party_sync.may_read_secret
   (role : first_party_sync.StepRole) : Result Bool := do
   match role with
@@ -1039,7 +1072,7 @@ def first_party_sync.may_read_secret
   | first_party_sync.StepRole.Other => ok false
 
 /-- [workflows_domain::first_party_sync::may_read_token]:
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 202:0-204:1 -/
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 236:0-238:1 -/
 def first_party_sync.may_read_token
   (role : first_party_sync.StepRole) : Result Bool := do
   match role with
@@ -1053,7 +1086,7 @@ def first_party_sync.may_read_token
   | first_party_sync.StepRole.Other => ok false
 
 /-- [workflows_domain::first_party_sync::step_fault]:
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 206:0-224:1 -/
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 240:0-258:1 -/
 def first_party_sync.step_fault
   (step : first_party_sync.SyncStep) (index : Std.Usize) :
   Result (Option first_party_sync.SyncFault)
@@ -1192,7 +1225,7 @@ def first_party_sync.step_fault
             else ok (some first_party_sync.SyncFault.Condition)
 
 /-- [workflows_domain::first_party_sync::steps_fault]: loop 0:
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 228:2-240:1 -/
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 262:2-274:1 -/
 @[rust_loop]
 def first_party_sync.steps_fault_loop
   (steps : Slice first_party_sync.SyncStep) (index : Std.Usize) :
@@ -1217,7 +1250,7 @@ def first_party_sync.steps_fault_loop
 partial_fixpoint
 
 /-- [workflows_domain::first_party_sync::steps_fault]:
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 226:0-240:1 -/
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 260:0-274:1 -/
 @[reducible]
 def first_party_sync.steps_fault
   (steps : Slice first_party_sync.SyncStep) :
@@ -1226,7 +1259,7 @@ def first_party_sync.steps_fault
   first_party_sync.steps_fault_loop steps 0#usize
 
 /-- [workflows_domain::first_party_sync::sync_workflow_fault]:
-    Source: 'workflows-domain/src/first_party_sync.rs', lines 243:0-251:1
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 277:0-285:1
     Visibility: public -/
 def first_party_sync.sync_workflow_fault
   (frame : first_party_sync.SyncFrame)
