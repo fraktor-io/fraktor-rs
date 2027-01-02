@@ -8,6 +8,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "archunit",
+ "fraktor-actor",
  "fraktor-actor-kernel",
  "fraktor-actor-typed-domain",
  "fraktor-actor-typed-kernel",

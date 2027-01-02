@@ -16,6 +16,7 @@ publish = false
 [dev-dependencies]
 anyhow = "1.0"
 archunit = "=0.0.4"
+fraktor-actor = { path = "../../crates/actor/bundle" }
 fraktor-actor-kernel = { path = "../../crates/actor/kernel" }
 fraktor-actor-typed-domain = { path = "../../crates/actor-typed/domain" }
 fraktor-actor-typed-kernel = { path = "../../crates/actor-typed/kernel" }
