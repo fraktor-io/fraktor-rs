@@ -7,7 +7,7 @@ pub(super) const DISTRIBUTION: [&str; 9] = ["min", "p50", "p75", "p90", "p95", "
 
 /// The percentile at `p`%, by linear interpolation between the closest ranks: the value at rank
 /// `(N - 1) * p / 100` of the sorted samples, counted from 0. Criterion uses the same definition.
-fn percentile(sorted: &[f64], p: f64) -> f64 {
+pub(super) fn percentile(sorted: &[f64], p: f64) -> f64 {
   let last = sorted.len() - 1;
   let rank = last as f64 * p / 100.0;
   let below = rank as usize;
