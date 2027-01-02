@@ -27,11 +27,12 @@ const SPEC: &str = "../../crates/cluster/domain/specs/interface/member_status_co
 const MAIN: &str = "member_status_contract";
 const SEED: &str = "0x884";
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 7] = [
+const RUNS: [(&str, usize); 8] = [
   ("lifecycleTest", 7),
   ("shutdownTest", 7),
   ("refusedChangeKeepsTheMemberTest", 4),
   ("ageTest", 12),
+  ("highestNumberTest", 15),
   ("dataCentersTest", 6),
   ("mergeTest", 16),
   ("nodeOrderTest", 6),
@@ -267,14 +268,16 @@ impl Members {
         self.change(side, |member| member.copy_status(status))
       },
       | "MarkUp" => {
-        let number = UpNumber::new(pick(step, "upNumber")?).ok_or_else(|| anyhow!("no number of a member"))?;
+        let number = UpNumber::new(pick(step, "upNumber")?);
         self.change(side, |member| member.copy_up(number))
       },
-      | "CompareAge" | "MutantNotUpIsOldest" | "MutantTieOnUid" | "MutantAgeAcrossDataCenters" => {
-        match member.is_older_than(other) {
-          | Ok(value) => Answer::IsOlder { value },
-          | Err(DifferentDataCenters) => Answer::OtherDataCenter,
-        }
+      | "CompareAge"
+      | "MutantNotUpIsOldest"
+      | "MutantNotUpIsYoungest"
+      | "MutantTieOnUid"
+      | "MutantAgeAcrossDataCenters" => match member.is_older_than(other) {
+        | Ok(value) => Answer::IsOlder { value },
+        | Err(DifferentDataCenters) => Answer::OtherDataCenter,
       },
       | "Merge" | "MutantUpBeatsDown" | "MutantJoiningBeatsUp" => {
         match Member::highest_priority(member.clone(), other.clone()) {
@@ -431,6 +434,13 @@ fn a_removed_member_that_comes_up_diverges() {
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn a_member_without_a_number_that_is_older_diverges() {
   assert_eq!(departs("mutantNotUpIsOldestTest", 2, "MutantNotUpIsOldest"), Answer::IsOlder { value: false });
+}
+
+/// A member that came up with `i32::MAX` is not older than every member that is not up.
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn a_highest_number_that_beats_a_member_without_one_diverges() {
+  assert_eq!(departs("mutantNotUpIsYoungestTest", 2, "MutantNotUpIsYoungest"), Answer::IsOlder { value: false });
 }
 
 #[test]

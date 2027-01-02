@@ -8,44 +8,66 @@
 
 use super::{CommandDecision, EffectorEvent, EffectorPhase, StashOverflowStrategy};
 
-const EVENTS: [EffectorEvent; 5] = [
+const EVENTS: [EffectorEvent; 6] = [
   EffectorEvent::RecoveryCompleted,
   EffectorEvent::PersistStarted,
   EffectorEvent::PersistCompleted,
+  EffectorEvent::CommandHandled,
   EffectorEvent::StopRequested,
   EffectorEvent::Terminated,
 ];
 
 #[test]
 fn effector_recovers_persists_and_returns_to_ready() {
-  let ready = EffectorPhase::INITIAL.on_event(EffectorEvent::RecoveryCompleted).expect("recovered");
-  let persisting = ready.on_event(EffectorEvent::PersistStarted).expect("persisting");
+  let ready = EffectorPhase::INITIAL.on_event(EffectorEvent::RecoveryCompleted, 0).expect("recovered");
+  let persisting = ready.on_event(EffectorEvent::PersistStarted, 0).expect("persisting");
   assert_eq!(persisting, EffectorPhase::Persisting { stop_requested: false });
-  assert_eq!(persisting.on_event(EffectorEvent::PersistCompleted), Some(EffectorPhase::Ready));
+  assert_eq!(persisting.on_event(EffectorEvent::PersistCompleted, 0), Some(EffectorPhase::Ready));
 }
 
 #[test]
 fn persisting_is_illegal_outside_ready() {
   for phase in [EffectorPhase::INITIAL, EffectorPhase::Persisting { stop_requested: false }, EffectorPhase::Stopping] {
-    assert_eq!(phase.on_event(EffectorEvent::PersistStarted), None);
+    assert_eq!(phase.on_event(EffectorEvent::PersistStarted, 0), None);
   }
-  assert_eq!(EffectorPhase::Ready.on_event(EffectorEvent::PersistCompleted), None);
-  assert_eq!(EffectorPhase::Ready.on_event(EffectorEvent::Terminated), None);
+  assert_eq!(EffectorPhase::Ready.on_event(EffectorEvent::PersistCompleted, 0), None);
+  assert_eq!(EffectorPhase::Ready.on_event(EffectorEvent::Terminated, 0), None);
 }
 
 #[test]
 fn a_stop_waits_for_recovery_or_the_write_and_then_terminates() {
-  let recovering = EffectorPhase::INITIAL.on_event(EffectorEvent::StopRequested).expect("stop during recovery");
-  assert_eq!(recovering.on_event(EffectorEvent::RecoveryCompleted), Some(EffectorPhase::Stopping));
+  let recovering = EffectorPhase::INITIAL.on_event(EffectorEvent::StopRequested, 0).expect("stop during recovery");
+  assert_eq!(recovering.on_event(EffectorEvent::RecoveryCompleted, 0), Some(EffectorPhase::Stopping));
   let persisting = EffectorPhase::Persisting { stop_requested: false };
   let stopping =
-    persisting.on_event(EffectorEvent::StopRequested).and_then(|p| p.on_event(EffectorEvent::PersistCompleted));
+    persisting.on_event(EffectorEvent::StopRequested, 0).and_then(|p| p.on_event(EffectorEvent::PersistCompleted, 0));
   assert_eq!(stopping, Some(EffectorPhase::Stopping));
-  assert_eq!(EffectorPhase::Stopping.on_event(EffectorEvent::StopRequested), Some(EffectorPhase::Stopping));
-  assert_eq!(EffectorPhase::Stopping.on_event(EffectorEvent::Terminated), Some(EffectorPhase::Stopped));
+  assert_eq!(EffectorPhase::Stopping.on_event(EffectorEvent::StopRequested, 0), Some(EffectorPhase::Stopping));
+  assert_eq!(EffectorPhase::Stopping.on_event(EffectorEvent::Terminated, 0), Some(EffectorPhase::Stopped));
   for event in EVENTS {
-    assert_eq!(EffectorPhase::Stopped.on_event(event), None);
+    assert_eq!(EffectorPhase::Stopped.on_event(event, 0), None);
   }
+}
+
+/// `Running.scala:287-290,1020-1023`: the commands that were stashed before the stop are handled first.
+#[test]
+fn a_stop_waits_for_the_stashed_commands() {
+  let persisting = EffectorPhase::Persisting { stop_requested: true };
+  let recovering = EffectorPhase::Recovering { stop_requested: true };
+  for stashed in [1, 2, u64::MAX] {
+    assert_eq!(recovering.on_event(EffectorEvent::RecoveryCompleted, stashed), Some(EffectorPhase::Draining));
+    assert_eq!(persisting.on_event(EffectorEvent::PersistCompleted, stashed), Some(EffectorPhase::Draining));
+    for phase in [EffectorPhase::Ready, EffectorPhase::Draining] {
+      assert_eq!(phase.on_event(EffectorEvent::StopRequested, stashed), Some(EffectorPhase::Draining));
+    }
+    assert_eq!(EffectorPhase::Draining.on_event(EffectorEvent::CommandHandled, stashed), Some(EffectorPhase::Draining));
+    assert_eq!(EffectorPhase::Ready.on_event(EffectorEvent::CommandHandled, stashed), Some(EffectorPhase::Ready));
+  }
+  assert_eq!(EffectorPhase::Draining.on_command(1, 2), CommandDecision::Handle);
+  assert_eq!(EffectorPhase::Draining.on_event(EffectorEvent::PersistStarted, 0), Some(persisting));
+  assert_eq!(persisting.on_event(EffectorEvent::PersistCompleted, 0), Some(EffectorPhase::Stopping));
+  assert_eq!(EffectorPhase::Draining.on_event(EffectorEvent::CommandHandled, 0), Some(EffectorPhase::Stopping));
+  assert_eq!(EffectorPhase::Draining.on_event(EffectorEvent::Terminated, 0), None);
 }
 
 #[test]
@@ -88,6 +110,7 @@ fn ready_with_backlog_stashes_or_overflows_without_jumping_fifo_order() {
   for phase in [
     EffectorPhase::Recovering { stop_requested: true },
     EffectorPhase::Persisting { stop_requested: true },
+    EffectorPhase::Draining,
     EffectorPhase::Stopping,
     EffectorPhase::Stopped,
   ] {

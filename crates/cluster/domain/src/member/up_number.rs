@@ -19,23 +19,19 @@ use core::cmp::Ordering;
 /// The number that a member gets when the leader moves it to `Up`: members that came up earlier have
 /// a lower one (`ClusterDaemon.scala:1487-1502`).
 ///
-/// A member that is not up yet has no number. Upstream says so with `Int.MaxValue` (`Member.scala:121`),
-/// so the highest number is one less. Every other 32-bit integer is a number, also a negative one, because
-/// upstream checks nothing (`Member.scala:103-105`).
+/// Every 32-bit integer is a number, also a negative one, because upstream checks nothing
+/// (`Member.scala:103-105`). A member that is not up yet has no number, and compares like one with
+/// [`UpNumber::MAX`]: upstream gives it `Int.MaxValue` (`Member.scala:121`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct UpNumber(i32);
 
 impl UpNumber {
-  /// The highest number.
-  pub const MAX: Self = Self(i32::MAX - 1);
+  /// The highest number. The age does not tell a member with it from one that is not up.
+  pub const MAX: Self = Self(i32::MAX);
 
-  /// Creates a number, or answers `None` above [`UpNumber::MAX`].
-  pub const fn new(value: i32) -> Option<Self> {
-    if value <= Self::MAX.0 {
-      Some(Self(value))
-    } else {
-      None
-    }
+  /// Creates a number.
+  pub const fn new(value: i32) -> Self {
+    Self(value)
   }
 
   /// The number as an integer.
@@ -44,21 +40,22 @@ impl UpNumber {
   }
 
   /// Compares the numbers of two members: `Less` is the one that came up earlier. A member that is not up
-  /// yet comes after every member that is (`Member.scala:88-91`, `:121`).
+  /// yet counts as [`UpNumber::MAX`] (`Member.scala:88-91`, `:121`).
   pub(super) const fn compare_rise(this: Option<Self>, other: Option<Self>) -> Ordering {
-    match (this, other) {
-      | (None, None) => Ordering::Equal,
-      | (None, Some(_)) => Ordering::Greater,
-      | (Some(_), None) => Ordering::Less,
-      | (Some(this), Some(other)) => {
-        if this.0 < other.0 {
-          Ordering::Less
-        } else if this.0 == other.0 {
-          Ordering::Equal
-        } else {
-          Ordering::Greater
-        }
-      },
+    let (this, other) = (Self::or_max(this), Self::or_max(other));
+    if this.0 < other.0 {
+      Ordering::Less
+    } else if this.0 == other.0 {
+      Ordering::Equal
+    } else {
+      Ordering::Greater
+    }
+  }
+
+  const fn or_max(number: Option<Self>) -> Self {
+    match number {
+      | Some(number) => number,
+      | None => Self::MAX,
     }
   }
 }

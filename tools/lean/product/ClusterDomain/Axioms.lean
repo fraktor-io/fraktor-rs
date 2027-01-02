@@ -10,8 +10,9 @@ import ClusterDomain
 #print axioms ClusterDomain.Proofs.up_number_new_spec
 #print axioms ClusterDomain.Proofs.up_number_get_spec
 #print axioms ClusterDomain.Proofs.compare_rise_refines
-#print axioms ClusterDomain.Proofs.rise_is_the_order_of_up_numbers
 #print axioms ClusterDomain.Proofs.is_older_refines
+#print axioms ClusterDomain.Proofs.highest_number_ties_with_not_up
+#print axioms ClusterDomain.Proofs.lower_number_is_older_than_not_up
 #print axioms ClusterDomain.Proofs.older_is_asymmetric
 #print axioms ClusterDomain.Proofs.older_is_total
 #print axioms ClusterDomain.Proofs.compare_nodes_refines

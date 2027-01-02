@@ -8,15 +8,27 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "archunit",
+ "fraktor-actor-kernel",
  "fraktor-actor-typed-domain",
+ "fraktor-actor-typed-kernel",
  "fraktor-cluster-domain",
  "fraktor-cluster-sharding-domain",
  "fraktor-distributed-data-domain",
+ "fraktor-persistence-kernel",
+ "fraktor-persistence-testkit",
+ "fraktor-persistence-typed-kernel",
  "fraktor-testkit-itf",
+ "fraktor-testkit-typed",
  "quint-connect",
  "serde",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "adler2"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aho-corasick"
@@ -88,6 +100,12 @@ name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
+
+[[package]]
+name = "byteorder"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
 
 [[package]]
 name = "camino"
@@ -180,6 +198,12 @@ name = "core-foundation-sys"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
+
+[[package]]
+name = "critical-section"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
 
 [[package]]
 name = "darling"
@@ -311,8 +335,68 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-actor"
+version = "0.4.0"
+dependencies = [
+ "critical-section",
+ "fraktor-actor-adaptor-std",
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+ "linkme",
+]
+
+[[package]]
+name = "fraktor-actor-adaptor-std"
+version = "0.4.0"
+dependencies = [
+ "fraktor-actor-domain",
+ "fraktor-actor-port",
+ "getrandom 0.3.4",
+ "jiff 1.1.1",
+ "libc",
+ "miniz_oxide",
+ "socket2",
+ "windows-sys",
+]
+
+[[package]]
+name = "fraktor-actor-domain"
+version = "0.4.0"
+
+[[package]]
+name = "fraktor-actor-kernel"
+version = "0.4.0"
+dependencies = [
+ "critical-section",
+ "fraktor-actor-domain",
+ "fraktor-actor-port",
+ "linkme",
+ "portable-atomic",
+ "portable-atomic-util",
+ "spin",
+]
+
+[[package]]
+name = "fraktor-actor-port"
+version = "0.4.0"
+dependencies = [
+ "fraktor-actor-domain",
+]
+
+[[package]]
 name = "fraktor-actor-typed-domain"
 version = "0.4.0"
+
+[[package]]
+name = "fraktor-actor-typed-kernel"
+version = "0.4.0"
+dependencies = [
+ "fraktor-actor-domain",
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+ "fraktor-actor-typed-domain",
+ "spin",
+]
 
 [[package]]
 name = "fraktor-cluster-domain"
@@ -327,6 +411,70 @@ name = "fraktor-distributed-data-domain"
 version = "0.4.0"
 
 [[package]]
+name = "fraktor-persistence-domain"
+version = "0.4.0"
+
+[[package]]
+name = "fraktor-persistence-kernel"
+version = "0.4.0"
+dependencies = [
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+ "fraktor-persistence-domain",
+ "fraktor-persistence-port",
+]
+
+[[package]]
+name = "fraktor-persistence-port"
+version = "0.4.0"
+
+[[package]]
+name = "fraktor-persistence-testkit"
+version = "0.4.0"
+dependencies = [
+ "fraktor-actor",
+ "fraktor-actor-kernel",
+ "fraktor-actor-typed-kernel",
+ "fraktor-persistence-domain",
+ "fraktor-persistence-kernel",
+ "fraktor-persistence-port",
+ "fraktor-persistence-typed-kernel",
+ "fraktor-testkit-typed",
+]
+
+[[package]]
+name = "fraktor-persistence-typed-domain"
+version = "0.4.0"
+
+[[package]]
+name = "fraktor-persistence-typed-kernel"
+version = "0.4.0"
+dependencies = [
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+ "fraktor-actor-typed-kernel",
+ "fraktor-persistence-domain",
+ "fraktor-persistence-kernel",
+ "fraktor-persistence-port",
+ "fraktor-persistence-typed-domain",
+ "spin",
+]
+
+[[package]]
+name = "fraktor-testkit"
+version = "0.4.0"
+dependencies = [
+ "fraktor-actor",
+ "fraktor-actor-adaptor-std",
+ "fraktor-actor-domain",
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+ "hdrhistogram",
+ "libc",
+ "regex-lite",
+]
+
+[[package]]
 name = "fraktor-testkit-itf"
 version = "0.0.0"
 dependencies = [
@@ -335,6 +483,19 @@ dependencies = [
  "quint-connect",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "fraktor-testkit-typed"
+version = "0.4.0"
+dependencies = [
+ "fraktor-actor",
+ "fraktor-actor-domain",
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+ "fraktor-actor-typed-kernel",
+ "fraktor-testkit",
+ "regex-lite",
 ]
 
 [[package]]
@@ -395,6 +556,16 @@ name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
+
+[[package]]
+name = "hdrhistogram"
+version = "7.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f49d1053f4708f0af3cf9fc5bffc7e68a914a3c45becb231c80068c9c3f78bea"
+dependencies = [
+ "byteorder",
+ "num-traits",
+]
 
 [[package]]
 name = "hex"
@@ -697,6 +868,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
+name = "linkme"
+version = "0.3.38"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10a4e12fd3f6b22d5bc28beccac0f53bb35db4a897c6ddb709c4a0161f72eb6e"
+dependencies = [
+ "linkme-impl",
+]
+
+[[package]]
+name = "linkme-impl"
+version = "0.3.38"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22cd04c256b1cd686a45898c8fd150c79b801d96a3eb7bae1075f9eb3b4b85c1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.3",
+]
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -719,6 +910,15 @@ name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+
+[[package]]
+name = "miniz_oxide"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
+dependencies = [
+ "adler2",
+]
 
 [[package]]
 name = "num-conv"
@@ -782,6 +982,9 @@ name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
+dependencies = [
+ "critical-section",
+]
 
 [[package]]
 name = "portable-atomic-util"
@@ -946,6 +1149,12 @@ dependencies = [
  "memchr",
  "regex-syntax",
 ]
+
+[[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
 
 [[package]]
 name = "regex-syntax"
@@ -1137,6 +1346,25 @@ name = "smallvec"
 version = "1.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90"
+
+[[package]]
+name = "socket2"
+version = "0.6.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
+dependencies = [
+ "libc",
+ "windows-sys",
+]
+
+[[package]]
+name = "spin"
+version = "0.9.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e"
+dependencies = [
+ "portable-atomic",
+]
 
 [[package]]
 name = "stable_deref_trait"

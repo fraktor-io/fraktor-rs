@@ -106,7 +106,7 @@ impl<N> Member<N> {
 impl<N: NodeKey> Member<N> {
   /// Whether this member has been in the cluster for longer (`Member.scala:83-92`).
   ///
-  /// The lower number counts, and a member without a number is younger than every member with one. The address
+  /// The lower number counts, and a member without a number counts as one with [`UpNumber::MAX`]. The address
   /// decides between equal numbers, without the uid. The answer is meaningful only for two members that are in
   /// the cluster now: a member that joined after another one was removed can count as older than that one.
   ///

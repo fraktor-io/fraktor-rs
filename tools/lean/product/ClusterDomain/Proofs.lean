@@ -78,24 +78,11 @@ theorem keeps_first_swaps (a b : MemberStatus) (older older' : core.result.Resul
     | exact absurd rfl different
     | (cases first <;> first | rfl | (simp [firstWins] at kept))
 
-/- Every 32-bit integer but `Int.MaxValue` is a number of a member, also a negative one
-(`Member.scala:103-105`, `:121`). -/
+/- Every 32-bit integer is a number of a member, also a negative one and `Int.MaxValue`
+(`Member.scala:103-105`). -/
 theorem up_number_new_spec (value : I32) :
-    UpNumber.new value ⦃ r =>
-      (value.val ≠ notUpNumber → r = some value) ∧ (value.val = notUpNumber → r = none) ⦄ := by
-  have top : core.num.I32.MAX.val = 2147483647 := by simp [core.num.I32.MAX, I32.rMax]
-  have highest : UpNumber.MAX ⦃ m => m.val = 2147483646 ⦄ := by
-    unfold UpNumber.MAX
-    apply WP.spec_bind (I32.sub_spec (x := core.num.I32.MAX) (y := 1#i32) (by scalar_tac) (by scalar_tac))
-    intro z hz
-    simp only [WP.spec_ok]
-    scalar_tac
-  unfold UpNumber.new
-  apply WP.spec_bind highest
-  intro m hm
-  simp only [notUpNumber]
-  split_ifs with h <;> simp only [WP.spec_ok] <;> constructor <;> intro h' <;>
-    first | trivial | (exfalso; scalar_tac)
+    UpNumber.new value ⦃ number => upNumber (some number) = value.val ⦄ := by
+  simp [UpNumber.new, upNumber]
 
 /- A number reads back as it was. -/
 theorem up_number_get_spec (n : UpNumber) : UpNumber.get n = ok n := rfl
@@ -112,66 +99,21 @@ private theorem i32_order (a b : I32) :
     have h2 : a ≠ b := fun e => absurd (congrArg IScalar.val e) (ne_of_gt h)
     simp [h1, h2, compare_gt_iff_gt.mpr h]
 
-/- Two members compare by when they came up, for every pair of numbers and `None`. -/
-theorem compare_rise_refines (mine theirs : Option I32) :
-    UpNumber.compare_rise mine theirs = ok (compare (rise mine) (rise theirs)) := by
-  cases mine with
-  | none =>
-    cases theirs with
-    | none => simp [UpNumber.compare_rise, rise]
-    | some b =>
-      have : (b.val : WithTop Int) < ⊤ := WithTop.coe_lt_top _
-      simp [UpNumber.compare_rise, rise, compare_gt_iff_gt.mpr this]
-  | some a =>
-    cases theirs with
-    | none =>
-      have : (a.val : WithTop Int) < ⊤ := WithTop.coe_lt_top _
-      simp [UpNumber.compare_rise, rise, compare_lt_iff_lt.mpr this]
-    | some b =>
-      have key := i32_order a b
-      have cast : compare (rise (some a)) (rise (some b)) = compare a.val b.val := by
-        simp only [rise]
-        rcases lt_trichotomy a.val b.val with h | h | h
-        · have : (a.val : WithTop Int) < (b.val : WithTop Int) := by exact_mod_cast h
-          rw [compare_lt_iff_lt.mpr h, compare_lt_iff_lt.mpr this]
-        · rw [h]; simp
-        · have : (b.val : WithTop Int) < (a.val : WithTop Int) := by exact_mod_cast h
-          rw [compare_gt_iff_gt.mpr h, compare_gt_iff_gt.mpr this]
-      rw [cast, ← key]
-      simp only [UpNumber.compare_rise]
-      split_ifs <;> rfl
+private theorem or_max_refines (number : Option I32) :
+    ∃ n, UpNumber.or_max number = ok n ∧ n.val = upNumber number := by
+  cases number with
+  | none => exact ⟨UpNumber.MAX, rfl, by simp [UpNumber.MAX, upNumber, notUpNumber, core.num.I32.MAX, I32.rMax]⟩
+  | some n => exact ⟨n, rfl, rfl⟩
 
-/- `None` stands for `Int.MaxValue`: the order is the one of the integers upstream compares, for every
-number that `UpNumber::new` hands out (`Member.scala:88-91`, `:121`). -/
-theorem rise_is_the_order_of_up_numbers (mine theirs : Option I32)
-    (mineIsNumber : ∀ n, mine = some n → UpNumber.new n = ok (some n))
-    (theirsIsNumber : ∀ n, theirs = some n → UpNumber.new n = ok (some n)) :
-    rise mine < rise theirs ↔ upNumber mine < upNumber theirs := by
-  have below : ∀ n : I32, UpNumber.new n = ok (some n) → n.val < notUpNumber := by
-    intro n hn
-    by_contra high
-    have spec := up_number_new_spec n
-    rw [hn] at spec
-    simp only [WP.spec_ok] at spec
-    have top : n.val = notUpNumber := by
-      have := not_lt.mp high
-      simp only [notUpNumber] at this ⊢
-      scalar_tac
-    exact absurd (spec.2 top) (by simp)
-  cases mine with
-  | none =>
-    cases theirs with
-    | none => simp [rise, upNumber]
-    | some b =>
-      have hb := below b (theirsIsNumber b rfl)
-      simp only [rise, upNumber, not_top_lt, false_iff, not_lt]
-      exact le_of_lt hb
-  | some a =>
-    cases theirs with
-    | none =>
-      have ha := below a (mineIsNumber a rfl)
-      exact iff_of_true (WithTop.coe_lt_top _) ha
-    | some b => simp [rise, upNumber]
+/- Two members compare by the integers that upstream compares, for every pair of numbers and `None`
+(`Member.scala:88-91`, `:121`). -/
+theorem compare_rise_refines (mine theirs : Option I32) :
+    UpNumber.compare_rise mine theirs = ok (compare (upNumber mine) (upNumber theirs)) := by
+  obtain ⟨a, runMine, valMine⟩ := or_max_refines mine
+  obtain ⟨b, runTheirs, valTheirs⟩ := or_max_refines theirs
+  rw [UpNumber.compare_rise, runMine, runTheirs, ← valMine, ← valTheirs, ← i32_order]
+  simp only [bind_ok]
+  split_ifs <;> rfl
 
 open Classical in
 /- The age of two members, for every pair of numbers, every address order and both answers about the
@@ -185,12 +127,30 @@ theorem is_older_refines (c : AgeComparison) :
   | false => simp [AgeComparison.is_older]
   | true =>
     simp only [AgeComparison.is_older, compare_rise_refines, bind_ok, ite_true, Older]
-    rcases lt_trichotomy (rise mine) (rise theirs) with h | h | h
+    rcases lt_trichotomy (upNumber mine) (upNumber theirs) with h | h | h
     · simp [compare_lt_iff_lt.mpr h, h]
     · cases address <;> simp [h]
-    · have h1 : ¬ rise mine < rise theirs := not_lt.mpr (le_of_lt h)
-      have h2 : rise mine ≠ rise theirs := ne_of_gt h
+    · have h1 : ¬ upNumber mine < upNumber theirs := not_lt.mpr (le_of_lt h)
+      have h2 : upNumber mine ≠ upNumber theirs := ne_of_gt h
       simp [compare_gt_iff_gt.mpr h, h1, h2]
+
+/- A member that came up with `Int.MaxValue` and one that is not up have the same age, and the address
+alone decides, in both directions (`Member.scala:88-91`, `:121`). -/
+theorem highest_number_ties_with_not_up (highest : I32) (top : highest.val = 2147483647)
+    (address : Ordering) :
+    AgeComparison.is_older ⟨true, some highest, none, address⟩ = ok (.Ok (decide (address = .lt))) ∧
+    AgeComparison.is_older ⟨true, none, some highest, address⟩ = ok (.Ok (decide (address = .lt))) := by
+  constructor <;> simp [is_older_refines, Older, upNumber, notUpNumber, top]
+
+/- Every member that came up with a lower number is older than one that is not up, whatever their
+addresses are (`Member.scala:88-91`, `:121`). -/
+theorem lower_number_is_older_than_not_up (number : I32) (lower : number.val < 2147483647)
+    (address : Ordering) :
+    AgeComparison.is_older ⟨true, some number, none, address⟩ = ok (.Ok true) ∧
+    AgeComparison.is_older ⟨true, none, some number, address⟩ = ok (.Ok false) := by
+  have h1 : ¬ (2147483647 : Int) < number.val := not_lt.mpr (le_of_lt lower)
+  have h2 : (2147483647 : Int) ≠ number.val := ne_of_gt lower
+  constructor <;> simp [is_older_refines, Older, upNumber, notUpNumber, lower, h1, h2]
 
 /- Of two members of one data center at most one is older. -/
 theorem older_is_asymmetric (mine theirs : Option I32) (address : Ordering)
@@ -204,7 +164,7 @@ theorem older_is_asymmetric (mine theirs : Option I32) (address : Ordering)
 /- Two members have the same age only with the same number and the same address. -/
 theorem older_is_total (mine theirs : Option I32) (address : Ordering)
     (neither : ¬ Older mine theirs address ∧ ¬ Older theirs mine address.swap) :
-    rise mine = rise theirs ∧ address = .eq := by
+    upNumber mine = upNumber theirs ∧ address = .eq := by
   obtain ⟨h1, h2⟩ := neither
   simp only [Older, not_or, not_lt, not_and] at h1 h2
   have same := le_antisymm h2.1 h1.1

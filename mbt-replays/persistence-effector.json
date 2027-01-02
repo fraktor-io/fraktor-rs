@@ -6,7 +6,8 @@
   "role": "positive",
   "mode": "quint-connect",
   "negative_controls": [
-    "persistence-effector-mutants"
+    "persistence-effector-mutants",
+    "persistence-effector-early-stop-mutants"
   ],
   "package": "fraktor-persistence-kernel",
   "target": "quint_replays",

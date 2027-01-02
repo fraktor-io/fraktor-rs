@@ -644,27 +644,37 @@ def app_version.AppVersion.Insts.CoreCmpEq : core.cmp.Eq app_version.AppVersion
   partialEqInst := app_version.AppVersion.Insts.CoreCmpPartialEqAppVersion
 }
 
+/-- [fraktor_cluster_domain::member::up_number::{fraktor_cluster_domain::member::up_number::UpNumber}::MAX]
+    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 30:2-30:39
+    Visibility: public -/
+@[global_simps, irreducible]
+def member.up_number.UpNumber.MAX : member.up_number.UpNumber :=
+  core.num.I32.MAX
+
+/-- [fraktor_cluster_domain::member::up_number::{fraktor_cluster_domain::member::up_number::UpNumber}::or_max]:
+    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 55:2-60:3 -/
+def member.up_number.UpNumber.or_max
+  (number : Option member.up_number.UpNumber) :
+  Result member.up_number.UpNumber
+  := do
+  match number with
+  | none => ok member.up_number.UpNumber.MAX
+  | some number1 => ok number1
+
 /-- [fraktor_cluster_domain::member::up_number::{fraktor_cluster_domain::member::up_number::UpNumber}::compare_rise]:
-    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 48:2-63:3 -/
+    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 44:2-53:3 -/
 def member.up_number.UpNumber.compare_rise
   (this : Option member.up_number.UpNumber)
   (other : Option member.up_number.UpNumber) :
   Result Ordering
   := do
-  match this with
-  | none =>
-    match other with
-    | none => ok Ordering.eq
-    | some _ => ok Ordering.gt
-  | some this1 =>
-    match other with
-    | none => ok Ordering.lt
-    | some other1 =>
-      if this1 < other1
-      then ok Ordering.lt
-      else if this1 = other1
-           then ok Ordering.eq
-           else ok Ordering.gt
+  let this1 ← member.up_number.UpNumber.or_max this
+  let other1 ← member.up_number.UpNumber.or_max other
+  if this1 < other1
+  then ok Ordering.lt
+  else if this1 = other1
+       then ok Ordering.eq
+       else ok Ordering.gt
 
 /-- [fraktor_cluster_domain::member::age_comparison::{fraktor_cluster_domain::member::age_comparison::AgeComparison}::is_older]:
     Source: 'crates/cluster/domain/src/member/age_comparison.rs', lines 32:2-41:3 -/
@@ -912,26 +922,15 @@ def member.reserved_role.is_reserved (role : Slice Std.U8) : Result Bool := do
     else ok false
   else ok false
 
-/-- [fraktor_cluster_domain::member::up_number::{fraktor_cluster_domain::member::up_number::UpNumber}::MAX]
-    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 30:2-30:43
-    Visibility: public -/
-@[global_simps, irreducible]
-def member.up_number.UpNumber.MAX : Result member.up_number.UpNumber := do
-  let i ← core.num.I32.MAX - 1#i32
-  ok i
-
 /-- [fraktor_cluster_domain::member::up_number::{fraktor_cluster_domain::member::up_number::UpNumber}::new]:
-    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 33:2-39:3
+    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 33:2-35:3
     Visibility: public -/
 def member.up_number.UpNumber.new
-  (value : Std.I32) : Result (Option member.up_number.UpNumber) := do
-  let un ← member.up_number.UpNumber.MAX
-  if value <= un
-  then ok (some value)
-  else ok none
+  (value : Std.I32) : Result member.up_number.UpNumber := do
+  ok value
 
 /-- [fraktor_cluster_domain::member::up_number::{fraktor_cluster_domain::member::up_number::UpNumber}::get]:
-    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 42:2-44:3
+    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 38:2-40:3
     Visibility: public -/
 def member.up_number.UpNumber.get
   (self : member.up_number.UpNumber) : Result Std.I32 := do

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/domain/specs/interface/persistence_effector_contract.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/persistence_effector_mbt_test.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-persistence-domain",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "test": "persistence_effector_mbt_test::persistence_effector_rejects_an_early_stop",
+  "job": "quint",
+  "step": "Persistence kernel MBT"
+}
