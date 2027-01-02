@@ -18,7 +18,7 @@
 
 use core::ptr::NonNull;
 
-use fraktor_actor_kernel::kernel::sync::LendCell;
+use fraktor_actor_kernel::kernel::{sync::LendCell, UserValue};
 use fraktor_actor_port::{execution_host, ExecutionHost, UniqueContextId};
 
 use super::{Arc, LockCell};
@@ -65,8 +65,11 @@ impl<T> Drop for Reading<'_, T> {
 /// own and never waits. A `Clone` that waits for another context that reads or takes the same value
 /// waits for ever, and so does a nested call on a host that does not vouch for its contexts
 /// (`ExecutionHost::unique_context_id` is `None`), as nobody can tell it from the read of another one.
+///
+/// The last one who has the cell drops the value with it, and may hold a clone or unwind just then. So
+/// the value keeps the panic of its `Drop` inside (#4240).
 pub(crate) struct CloneCell<T> {
-  value: LendCell<T>,
+  value: LendCell<UserValue<T>>,
   clone: fn(&T) -> T,
   reader: LockCell<Option<Reader<T>>>,
 }
@@ -77,7 +80,7 @@ impl<T> CloneCell<T> {
   where
     T: Clone,
   {
-    Self { value: LendCell::new(value), clone: T::clone, reader: LockCell::new(None) }
+    Self { value: LendCell::new(UserValue::new(value)), clone: T::clone, reader: LockCell::new(None) }
   }
 
   /// Returns a clone of the value.
@@ -94,7 +97,7 @@ impl<T> CloneCell<T> {
     let value = self.value.lend().expect(STAYS);
     // Goes before `value` does, so that no reader is recorded without the value.
     let _reading = context.map(|context| {
-      self.reader.with(|reader| *reader = Some(Reader { context: context.number(), value: NonNull::from(&*value) }));
+      self.reader.with(|reader| *reader = Some(Reader { context: context.number(), value: NonNull::from(&**value) }));
       Reading(self)
     });
     (self.clone)(&value)
@@ -105,14 +108,14 @@ impl<T> CloneCell<T> {
   /// which may be further out on its own call stack.
   pub(super) fn take(cell: Arc<Self>) -> T {
     match Arc::try_unwrap(cell) {
-      | Ok(cell) => cell.value.take().expect(STAYS),
+      | Ok(cell) => cell.value.take().expect(STAYS).into_inner(),
       | Err(cell) => cell.read(),
     }
   }
 
   /// Takes the value out if nobody else has `cell`, and never clones it.
   pub(super) fn into_sole(cell: Arc<Self>) -> Option<T> {
-    Arc::into_inner(cell).and_then(|cell| cell.value.take())
+    Arc::into_inner(cell).and_then(|cell| cell.value.take()).map(UserValue::into_inner)
   }
 
   /// Clones the value once more if `context` has it further out on its call stack.

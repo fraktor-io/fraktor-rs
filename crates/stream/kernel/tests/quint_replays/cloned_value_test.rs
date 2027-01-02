@@ -21,7 +21,7 @@
 use std::{
   future::Future,
   panic::{catch_unwind, AssertUnwindSafe},
-  pin::pin,
+  pin::{pin, Pin},
   sync::{mpsc::channel, Arc},
   task::{Context, Poll, Waker},
 };
@@ -39,6 +39,7 @@ use fraktor_stream_kernel::kernel::{
 };
 
 use crate::{
+  child_process,
   curious_element::{returns, CuriousElement, ElementBench, ElementHooks},
   drop_waker::waker_with_drop,
 };
@@ -189,4 +190,110 @@ fn value_of_a_queue_pull_is_read_inside_a_clone() {
   hooks.on_clone(move || answer.send(pulled(&inner)).expect("the test waits"));
   assert_eq!(returns(move || pulled(&pull)), Some(true), "a clone of the element waits for its own pull");
   assert!(answered.recv().expect("the clone asked"));
+}
+
+/// Runs `body` in a child process, because two panics that meet end the process (#4240).
+fn survives(name: &str, body: impl FnOnce()) {
+  child_process::run(module_path!(), name, body);
+}
+
+/// `Sink.queue` and a pull that waits for its element.
+fn waiting_pull() -> (ElementBench, PullFuture<CuriousElement>) {
+  let (mut bench, queue) = ElementBench::sink(|input, cx| {
+    QueueSinkStage::<CuriousElement>::new(1).create_logic_and_materialized_value(input, cx)
+  });
+  let pull = queue.pull();
+  bench.rest();
+  (bench, pull)
+}
+
+/// A pull that has got its element before anybody polls it.
+fn ready_pull(hooks: &ElementHooks) -> PullFuture<CuriousElement> {
+  let (mut bench, pull) = waiting_pull();
+  bench.push(hooks.element());
+  pull
+}
+
+fn poll_pull(
+  pull: &mut PullFuture<CuriousElement>,
+  waker: &Waker,
+) -> Poll<Result<Option<CuriousElement>, StreamError>> {
+  Pin::new(pull).poll(&mut Context::from_waker(waker))
+}
+
+/// The element is ready first, so the poll drops its own clone of the waker while it has the element.
+#[test]
+fn a_ready_pull_keeps_its_element_when_the_drop_of_the_waker_panics() {
+  survives("a_ready_pull_keeps_its_element_when_the_drop_of_the_waker_panics", || {
+    let hooks = ElementHooks::default();
+    let mut pull = ready_pull(&hooks);
+    hooks.on_drop(|| panic!("the drop of the element panics (expected)"));
+    let waker = waker_with_drop(|| panic!("the drop of the waker panics (expected)"));
+    let Poll::Ready(Ok(Some(element))) = poll_pull(&mut pull, &waker) else { panic!("the pull lost its element") };
+    assert_eq!(hooks.live(), 1);
+    assert!(catch_unwind(AssertUnwindSafe(|| drop(element))).is_err(), "the caller owns the drop of the element");
+    assert_eq!(hooks.live(), 0);
+  });
+}
+
+#[test]
+fn a_waiting_pull_goes_on_when_the_drop_of_its_replaced_waker_panics() {
+  let hooks = ElementHooks::default();
+  let (mut bench, mut pull) = waiting_pull();
+  let waker = waker_with_drop(|| panic!("the drop of the waker panics (expected)"));
+  assert!(poll_pull(&mut pull, &waker).is_pending());
+  assert!(poll_pull(&mut pull, Waker::noop()).is_pending());
+  bench.push(hooks.element());
+  assert!(matches!(poll_pull(&mut pull, Waker::noop()), Poll::Ready(Ok(Some(_)))));
+}
+
+#[test]
+fn a_ready_pull_drops_its_element_while_its_owner_unwinds() {
+  survives("a_ready_pull_drops_its_element_while_its_owner_unwinds", || {
+    let hooks = ElementHooks::default();
+    let pull = ready_pull(&hooks);
+    hooks.on_drop(|| panic!("the drop of the element panics (expected)"));
+    let unwound = catch_unwind(AssertUnwindSafe(move || {
+      let _pull = pull;
+      panic!("the owner of the pull panics (expected)");
+    }));
+    assert!(unwound.is_err());
+    assert_eq!(hooks.live(), 0);
+  });
+}
+
+/// The read is the last one that has the element, because the clone has taken it from the sink.
+#[test]
+fn a_clone_that_panics_lets_a_taken_element_go() {
+  survives("a_clone_that_panics_lets_a_taken_element_go", || {
+    let hooks = ElementHooks::default();
+    let head = completed_head(&hooks);
+    let (inner, armed) = (head.clone(), hooks.clone());
+    hooks.on_clone(move || {
+      drop(inner.take_value());
+      armed.on_drop(|| panic!("the drop of the element panics (expected)"));
+      panic!("the clone of the element panics (expected)");
+    });
+    assert!(catch_unwind(AssertUnwindSafe(|| by_value(&head))).is_err());
+    assert_eq!(hooks.live(), 0);
+  });
+}
+
+/// The poll is the last one that has the element, because its waker has taken it from the sink.
+#[test]
+fn a_ready_sink_keeps_its_element_when_the_drop_of_the_waker_panics() {
+  survives("a_ready_sink_keeps_its_element_when_the_drop_of_the_waker_panics", || {
+    let hooks = ElementHooks::default();
+    let head = completed_head(&hooks);
+    let (taker, armed) = (head.clone(), hooks.clone());
+    let waker = waker_with_drop(move || {
+      drop(taker.take_value());
+      armed.on_drop(|| panic!("the drop of the element panics (expected)"));
+      panic!("the drop of the waker panics (expected)");
+    });
+    let outcome = pin!(head).as_mut().poll(&mut Context::from_waker(&waker));
+    assert!(matches!(outcome, Poll::Ready(Ok(_))), "the poll lost the element that it saw");
+    drop(outcome);
+    assert_eq!(hooks.live(), 0);
+  });
 }
