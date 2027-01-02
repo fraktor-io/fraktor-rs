@@ -31,20 +31,24 @@ private theorem drop_start {α : Type} (items : List α) :
 /-! ### Tests -/
 
 /-- The calls of a test count exactly when it runs on a real actor system in every build. -/
-theorem real_path_test_iff (file : TestFile) (test : TestBody) :
-    is_real_path_test file test = ok true ↔
-      (∀ included, RunsIn included file test) ∧ IsOnRealSystem test := by
+theorem real_path_test_iff (harness : Harness) (file : TestFile) (test : TestBody) :
+    is_real_path_test harness file test = ok true ↔
+      (∀ included, RunsIn included harness file test) ∧ IsOnRealSystem test := by
+  obtain ⟨registered, harness_mentions⟩ := harness
   obtain ⟨manifest, harness, mentions⟩ := file
   obtain ⟨ignored, actor, behavior⟩ := test
-  cases manifest <;> cases harness <;> cases mentions <;> cases ignored <;> cases actor <;>
-    cases behavior <;> simp [is_real_path_test, RunsIn, IsBuilt, IsOnRealSystem]
+  cases manifest <;> cases harness <;> cases registered <;> cases harness_mentions <;>
+    cases mentions <;> cases ignored <;> cases actor <;> cases behavior <;>
+    simp [is_real_path_test, RunsIn, IsBuiltIn, IsIn, IsOnRealSystem]
 
-theorem real_path_test_total (file : TestFile) (test : TestBody) :
-    ∃ counts, is_real_path_test file test = ok counts := by
+theorem real_path_test_total (harness : Harness) (file : TestFile) (test : TestBody) :
+    ∃ counts, is_real_path_test harness file test = ok counts := by
+  obtain ⟨registered, harness_mentions⟩ := harness
   obtain ⟨manifest, harness, mentions⟩ := file
   obtain ⟨ignored, actor, behavior⟩ := test
-  cases manifest <;> cases harness <;> cases mentions <;> cases ignored <;> cases actor <;>
-    cases behavior <;> simp [is_real_path_test]
+  cases manifest <;> cases harness <;> cases registered <;> cases harness_mentions <;>
+    cases mentions <;> cases ignored <;> cases actor <;> cases behavior <;>
+    simp [is_real_path_test]
 
 /-! ### Methods -/
 

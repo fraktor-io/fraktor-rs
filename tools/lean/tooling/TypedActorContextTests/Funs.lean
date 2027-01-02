@@ -22,9 +22,10 @@ set_option maxRecDepth 2048
 namespace check_domain
 
 /-- [check_domain::typed_actor_context_tests::is_real_path_test]:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 34:0-40:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 43:0-49:1
     Visibility: public -/
 def typed_actor_context_tests.is_real_path_test
+  (harness : typed_actor_context_tests.Harness)
   (file : typed_actor_context_tests.TestFile)
   (test : typed_actor_context_tests.TestBody) :
   Result Bool
@@ -43,19 +44,25 @@ def typed_actor_context_tests.is_real_path_test
   else
     if file.in_harness
     then
-      if file.mentions_cfg
-      then ok false
-      else
-        if test.ignored
+      if harness.in_manifest
+      then
+        if harness.mentions_cfg
         then ok false
         else
-          if test.actor_test_kit
-          then ok (¬ test.behavior_test_kit)
-          else ok false
+          if file.mentions_cfg
+          then ok false
+          else
+            if test.ignored
+            then ok false
+            else
+              if test.actor_test_kit
+              then ok (¬ test.behavior_test_kit)
+              else ok false
+      else ok false
     else ok false
 
 /-- [check_domain::typed_actor_context_tests::is_required]:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 60:0-65:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 69:0-74:1
     Visibility: public -/
 def typed_actor_context_tests.is_required
   (declared : typed_actor_context_tests.Declared) : Result Bool := do
@@ -65,7 +72,7 @@ def typed_actor_context_tests.is_required
   | typed_actor_context_tests.Declared.DynMethod => ok true
 
 /-- [check_domain::typed_actor_context_tests::is_missing]:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 67:0-69:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 76:0-78:1
     Visibility: public -/
 def typed_actor_context_tests.is_missing
   (point : typed_actor_context_tests.EntryPoint) : Result Bool := do
@@ -75,7 +82,7 @@ def typed_actor_context_tests.is_missing
   else ok false
 
 /-- [check_domain::typed_actor_context_tests::verdict]: loop 0:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 87:2-95:3
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 96:2-104:3
     Visibility: public -/
 @[rust_loop]
 def typed_actor_context_tests.verdict_loop
@@ -101,7 +108,7 @@ def typed_actor_context_tests.verdict_loop
 partial_fixpoint
 
 /-- [check_domain::typed_actor_context_tests::verdict]:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 84:0-103:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 93:0-112:1
     Visibility: public -/
 def typed_actor_context_tests.verdict
   (points : Slice typed_actor_context_tests.EntryPoint) :

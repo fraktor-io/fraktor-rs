@@ -5,7 +5,9 @@ import TypedActorContextTests.Types
 state, so no `.qnt` models it. The statements come from the rule in `AGENTS.md`: every public method
 of the typed `ActorContext` has an `ActorTestKit` test on the real runtime path, and a test with
 `BehaviorTestKit` is none. What `cfg` and `#[ignore]` can do to a test comes from "Conditional
-compilation" and "Testing attributes" in the Rust Reference.
+compilation" and "Testing attributes" in the Rust Reference. Which files the test kit builds comes
+from "Cargo Targets" in the Cargo Book: its manifest turns `autotests` off, so each target has a
+`[[test]]`.
 
 Finding methods, tests and the named files in the text, and the messages, are not extracted.
 `tools/xtask/check-domain/tests/typed_actor_context_tests.rs` and
@@ -14,13 +16,19 @@ Finding methods, tests and the named files in the text, and the messages, are no
 namespace TypedActorContextTests.Spec
 open Aeneas.Std check_domain.typed_actor_context_tests
 
-/-- The test kit builds the file: its manifest or its harness names it. -/
-def IsBuilt (file : TestFile) : Prop := file.in_manifest = true ∨ file.in_harness = true
+/-- Code is in a build. `included` says whether that build has all code that depends on `cfg`. A
+file without `cfg` is the same in every build. -/
+def IsIn (included mentions_cfg : Bool) : Prop := mentions_cfg = true → included = true
 
-/-- The test runs in a build. `included` says whether that build has all code that depends on `cfg`.
-A file without `cfg` is the same in every build. -/
-def RunsIn (included : Bool) (file : TestFile) (test : TestBody) : Prop :=
-  IsBuilt file ∧ (file.mentions_cfg = true → included = true) ∧ test.ignored = false
+/-- The file is a target of its own, or a module of the harness, which is then a target itself and
+must be in the build. -/
+def IsBuiltIn (included : Bool) (harness : Harness) (file : TestFile) : Prop :=
+  file.in_manifest = true ∨
+    (file.in_harness = true ∧ harness.in_manifest = true ∧ IsIn included harness.mentions_cfg)
+
+/-- The test runs in a build. -/
+def RunsIn (included : Bool) (harness : Harness) (file : TestFile) (test : TestBody) : Prop :=
+  IsBuiltIn included harness file ∧ IsIn included file.mentions_cfg ∧ test.ignored = false
 
 /-- The test drives a real actor system and no stub. -/
 def IsOnRealSystem (test : TestBody) : Prop :=

@@ -7,6 +7,7 @@ use tempfile::tempdir;
 use workflow_verify::xtask_cli;
 
 const CONTEXT: &str = "crates/actor-typed/kernel/src/context/actor_context.rs";
+const MANIFEST: &str = "crates/actor-testkit-typed/bundle/Cargo.toml";
 const TESTS: &str = "crates/actor-testkit-typed/bundle/tests";
 
 fn run(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
@@ -25,6 +26,48 @@ fn write(root: &Path, path: &str, text: &str) {
   fs::write(file, text).unwrap();
 }
 
+/// A manifest with a `[[test]]` for each `tests/<name>.rs`, and no other integration tests.
+fn targets(names: &[&str]) -> String {
+  let tables = names.iter().map(|name| format!("[[test]]\nname = \"{name}\"\npath = \"tests/{name}.rs\"\n"));
+  format!("[package]\nautotests = false\n\n{}", tables.collect::<String>())
+}
+
+/// The exit code and stdout for a tree whose only test is in `tests/a.rs`.
+fn coverage(registered: &[&str], harness: &str) -> (Option<i32>, String) {
+  let tree = tempdir().unwrap();
+  let root = tree.path();
+  write(root, CONTEXT, "pub trait ActorContext {\n  fn stop(&self);\n}\n");
+  write(root, MANIFEST, &targets(registered));
+  write(root, &format!("{TESTS}/integration.rs"), harness);
+  write(root, &format!("{TESTS}/a.rs"), "#[test]\nfn a() {\n  ActorTestKit::new();\n  run(|ctx| ctx.stop());\n}\n");
+  let (code, stdout, _) = run(root, &[]);
+  (code, stdout)
+}
+
+fn covered() -> (Option<i32>, String) {
+  (Some(0), "typed ActorContext tests: 1/1 covered, 0 missing\n".to_owned())
+}
+
+fn uncovered() -> (Option<i32>, String) {
+  (Some(1), "typed ActorContext tests: 0/1 covered, 1 missing\n".to_owned())
+}
+
+#[test]
+fn a_harness_that_the_manifest_does_not_register_covers_nothing() {
+  assert_eq!(coverage(&["integration"], "mod a;\n"), covered());
+  assert_eq!(coverage(&[], "mod a;\n"), uncovered());
+  assert_eq!(coverage(&["a"], "mod a;\n"), covered());
+}
+
+#[test]
+fn a_harness_that_mentions_cfg_covers_nothing() {
+  for harness in ["#![cfg(any())]\n\nuse std::fmt;\n\nmod a;\n", "mod a;\n\n#[cfg(unix)]\nmod b;\n"] {
+    assert_eq!(coverage(&["integration"], harness), uncovered(), "{harness}");
+    assert_eq!(coverage(&["a", "integration"], harness), covered(), "{harness}");
+  }
+  assert_eq!(coverage(&["integration"], "// no cfg here\nmod a;\n"), covered());
+}
+
 #[test]
 fn exits_0_on_this_repository() {
   let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -38,7 +81,7 @@ fn exits_1_and_names_the_method_that_only_a_stub_calls() {
   let tree = tempdir().unwrap();
   let root = tree.path();
   write(root, CONTEXT, "pub trait ActorContext {\n  fn self_ref(&self);\n  fn stop(&self);\n}\n");
-  write(root, "crates/actor-testkit-typed/bundle/Cargo.toml", "[[test]]\npath = \"tests/a.rs\"\n");
+  write(root, MANIFEST, &targets(&["a", "integration"]));
   write(root, &format!("{TESTS}/integration.rs"), "mod b;\n");
   let test = |name: &str, kit: &str, method: &str| {
     format!("#[test]\nfn {name}() {{\n  {kit}::new();\n  run(|ctx| ctx.{method}());\n}}\n")

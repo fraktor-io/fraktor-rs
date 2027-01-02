@@ -10,12 +10,21 @@ pub mod test_code;
 pub mod text;
 pub mod wiring;
 
+/// The harness `tests/integration.rs`, which builds the files that its `mod` lines name.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Harness {
+  /// A `[[test]]` of the manifest names it.
+  pub in_manifest:  bool,
+  /// Its code has a word that starts with `cfg`.
+  pub mentions_cfg: bool,
+}
+
 /// A file directly in the `tests` directory of the test kit.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TestFile {
   /// A `[[test]]` of the manifest names it.
   pub in_manifest:  bool,
-  /// A line `mod <name>;` of `tests/integration.rs` names it.
+  /// A line `mod <name>;` of the harness names it.
   pub in_harness:   bool,
   /// Its code has a word that starts with `cfg`.
   pub mentions_cfg: bool,
@@ -29,10 +38,10 @@ pub struct TestBody {
   pub behavior_test_kit: bool,
 }
 
-/// Whether the calls of a test count. `cfg` is not evaluated, so no test of a file that mentions it
-/// counts.
-pub fn is_real_path_test(file: TestFile, test: TestBody) -> bool {
-  (file.in_manifest || file.in_harness)
+/// Whether the calls of a test count. `cfg` is not evaluated, so a file that mentions it has no
+/// test that counts, and a harness that mentions it builds no file.
+pub fn is_real_path_test(harness: Harness, file: TestFile, test: TestBody) -> bool {
+  (file.in_manifest || file.in_harness && harness.in_manifest && !harness.mentions_cfg)
     && !file.mentions_cfg
     && !test.ignored
     && test.actor_test_kit

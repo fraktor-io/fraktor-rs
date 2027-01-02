@@ -10,14 +10,16 @@ use alloc::{
 
 use super::text::mask;
 
-/// The names in the lines `path = "tests/<name>.rs"` of the `[[test]]` tables.
+/// The names in the lines `path = "tests/<name>.rs"` of the `[[test]]` tables, with any spaces
+/// around the `=`.
 pub fn manifest_tests(manifest: &str) -> BTreeSet<String> {
   let (mut names, mut table) = (BTreeSet::new(), "");
   for line in manifest.lines().map(str::trim) {
     if line.starts_with('[') {
       table = line;
     } else if table == "[[test]]" {
-      let name = line.strip_prefix("path = \"tests/").and_then(|name| name.strip_suffix(".rs\""));
+      let path = line.split_once('=').filter(|(key, _)| key.trim_end() == "path").map(|(_, path)| path.trim_start());
+      let name = path.and_then(|path| path.strip_prefix("\"tests/")?.strip_suffix(".rs\""));
       names.extend(name.map(ToString::to_string));
     }
   }
