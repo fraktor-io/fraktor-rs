@@ -425,7 +425,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
   /// Returns the demand that the publisher probe has taken with [`expect_request`](Self::expect_request) and
   /// has not used yet: its current pending requests (`pending`, `StreamTestKit.scala:319-322`).
   #[must_use]
-  pub const fn upstream_requests(&self) -> u64 {
+  pub fn upstream_requests(&self) -> u64 {
     self.pending_requests
   }
 
