@@ -92,7 +92,7 @@ impl TokioTlsHandshake {
 
   /// Returns the plaintext that came along with the end of the handshake.
   async fn run(&mut self) -> Result<Vec<u8>, TokioTransportError> {
-    let (mut early, mut buffer) = (Vec::new(), [0_u8; 4096]);
+    let (mut early, mut buffer) = (Vec::new(), vec![0_u8; 4096]);
     loop {
       if let Some(session) = self.processor.session() {
         // The provider answers before the last flight goes out, so a client that refuses the session
