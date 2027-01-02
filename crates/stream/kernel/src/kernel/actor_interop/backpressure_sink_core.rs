@@ -64,11 +64,15 @@ impl<T: Any + Send + Sync> BackpressureSinkCore<T> {
     self.self_ref.clone().unwrap_or_else(|| self.target.no_sender())
   }
 
-  // ActorRefBackpressureSinkStage.scala:70-75 — after watching, send the init message from the stage actor.
-  pub(crate) fn start(&mut self, self_ref: ActorRef) {
-    let init = (self.messages.on_init_message)(&self_ref);
-    self.target.tell(init, self_ref.clone());
+  // ActorRefBackpressureSinkStage.scala:43 — `self` is the sender of every message from here on.
+  pub(crate) fn set_self_ref(&mut self, self_ref: ActorRef) {
     self.self_ref = Some(self_ref);
+  }
+
+  // ActorRefBackpressureSinkStage.scala:73. If the init function panics, post_stop still sends from the stage actor.
+  pub(crate) fn send_init(&self) {
+    let sender = self.sender();
+    self.target.tell((self.messages.on_init_message)(&sender), sender);
   }
 
   fn len(&self) -> u32 {

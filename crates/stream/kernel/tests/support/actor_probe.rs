@@ -72,6 +72,11 @@ impl ActorProbe {
     self.last_sender.clone().expect("a message with a sender was received")
   }
 
+  /// Returns whether the last message taken came from `noSender`.
+  pub(crate) const fn last_had_no_sender(&self) -> bool {
+    self.last_sender.is_none()
+  }
+
   pub(crate) fn receive(&mut self, within: Duration) -> Option<Message> {
     self.receive_until(Instant::now() + TestTime::dilated(within))
   }
