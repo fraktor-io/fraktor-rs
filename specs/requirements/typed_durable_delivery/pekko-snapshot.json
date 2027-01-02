@@ -1,0 +1,44 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala": {
+      "cases": [
+        {
+          "line": 55,
+          "name": "load initial state and resend unconfirmed"
+        },
+        {
+          "line": 92,
+          "name": "store confirmations"
+        },
+        {
+          "line": 147,
+          "name": "reply to MessageWithConfirmation after storage"
+        },
+        {
+          "line": 176,
+          "name": "store chunked messages"
+        },
+        {
+          "line": 229,
+          "name": "load initial state but don't resend partially stored chunked messages"
+        },
+        {
+          "line": 294,
+          "name": "resume correctly after restart with empty unconfirmed buffer"
+        }
+      ],
+      "lines": 328
+    },
+    "actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/DurableProducerQueue.scala": {
+      "lines": 248
+    },
+    "actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala": {
+      "lines": 855
+    },
+    "docs/src/main/paradox/typed/reliable-delivery.md": {
+      "lines": 449
+    }
+  },
+  "ref": "v2.0.0"
+}

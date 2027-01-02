@@ -1,0 +1,257 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: typed_durable_delivery
+domain_code: TDQ
+quint:
+  spec: crates/actor-typed/kernel/specs/interface/typed_delivery_durable_queue_contract.qnt
+  invariant_root: invariant
+  step_action: step
+  # The checkpoints only give `quint verify` a state to start from, and the other two runs only simulate walks.
+  model_internal:
+  - enterCheckpoint
+  - readyToLoadCheckpointTest
+  - twoInFlightCheckpointTest
+  - storingAChunkCheckpointTest
+  - stepFromCheckpointTest
+  - walkKeepsTheInvariantTest
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala
+# The positive replays play random walks of `init` and `walk`, and `quint test` checks the named runs. A negative
+# replay stands at the scenario whose run fails in the same mutant.
+scenarios:
+  SCN-TDQ-001:
+    quint_runs: [unconfirmedMessagesAreSentAgainTest]
+    quint_invariants: [nothingLeavesBeforeItIsStored, controllerAgreesWithTheQueue, nothingHasAQualifier]
+    quint_actions: [proceeds, anySent, isUsed]
+    mbt_replays:
+    - mbt-replays/typed-delivery-durable-queue.json
+    - mbt-replays/typed-delivery-durable-queue-threads.json
+    - mbt-replays/typed-delivery-durable-queue-reused-sequence.json
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_controller_spec.rs::load_initial_state_and_resend_unconfirmed
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::the_first_loaded_message_is_marked_as_the_first
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::rejects_a_restart_that_uses_a_stored_sequence_again
+    pekko_sources:
+    - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala:55-90
+  SCN-TDQ-002:
+    quint_runs: [confirmationsAreStoredTest]
+    quint_invariants: [nothingLeavesBeforeItIsStored, controllerAgreesWithTheQueue, nothingHasAQualifier]
+    quint_actions: [proceeds, anySent, isUsed]
+    mbt_replays:
+    - mbt-replays/typed-delivery-durable-queue.json
+    - mbt-replays/typed-delivery-durable-queue-threads.json
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_controller_spec.rs::store_confirmations
+    pekko_sources:
+    - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala:92-145
+  SCN-TDQ-003:
+    quint_runs: [replyFollowsTheStorageTest]
+    quint_invariants: [nothingLeavesBeforeItIsStored, controllerAgreesWithTheQueue, nothingHasAQualifier]
+    quint_actions: [proceeds, anySent, isUsed]
+    mbt_replays:
+    - mbt-replays/typed-delivery-durable-queue.json
+    - mbt-replays/typed-delivery-durable-queue-threads.json
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_controller_spec.rs::reply_to_message_with_confirmation_after_storage
+    pekko_sources:
+    - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala:147-174
+  SCN-TDQ-004:
+    quint_runs: [chunksAreStoredOneByOneTest]
+    quint_invariants: [nothingLeavesBeforeItIsStored, controllerAgreesWithTheQueue, nothingHasAQualifier]
+    quint_actions: [proceeds, anySent, isUsed]
+    mbt_replays:
+    - mbt-replays/typed-delivery-durable-queue.json
+    - mbt-replays/typed-delivery-durable-queue-threads.json
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_controller_spec.rs::store_chunked_messages
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::two_requests_at_once_store_one_chunk
+    pekko_sources:
+    - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala:176-227
+  SCN-TDQ-005:
+    quint_runs: [incompleteMessageIsNotSentAgainTest]
+    quint_invariants: [nothingLeavesBeforeItIsStored, controllerAgreesWithTheQueue, nothingHasAQualifier]
+    quint_actions: [proceeds, anySent, isUsed]
+    mbt_replays:
+    - mbt-replays/typed-delivery-durable-queue.json
+    - mbt-replays/typed-delivery-durable-queue-threads.json
+    - mbt-replays/typed-delivery-durable-queue-incomplete-message.json
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_controller_spec.rs::load_initial_state_but_dont_resend_partially_stored_chunked_messages
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::rejects_a_restart_that_loads_an_incomplete_message
+    pekko_sources:
+    - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala:229-292
+  SCN-TDQ-006:
+    quint_runs: [restartWithoutUnconfirmedMessagesTest]
+    quint_invariants: [nothingLeavesBeforeItIsStored, controllerAgreesWithTheQueue, nothingHasAQualifier]
+    quint_actions: [proceeds, anySent]
+    mbt_replays:
+    - mbt-replays/typed-delivery-durable-queue.json
+    - mbt-replays/typed-delivery-durable-queue-threads.json
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_controller_spec.rs::resume_correctly_after_restart_with_empty_unconfirmed_buffer
+    pekko_sources:
+    - actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala:294-324
+  SCN-TDQ-007:
+    quint_runs: [messagesSurviveTheControllerTest]
+    quint_invariants: [nothingLeavesBeforeItIsStored, controllerAgreesWithTheQueue, nothingHasAQualifier]
+    quint_actions: [proceeds, anySent, isUsed, somethingEnds]
+    mbt_replays:
+    - mbt-replays/typed-delivery-durable-queue.json
+    - mbt-replays/typed-delivery-durable-queue-threads.json
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::a_durable_queue_matches_the_cached_walks
+    pekko_sources:
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:240-262
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:839-840
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/DurableProducerQueue.scala:104-133
+  SCN-TDQ-008:
+    quint_runs: [lostAnswerDoesNotStoreTwiceTest, chunksAreStoredAgainFromTheFirstTest]
+    quint_invariants: [nothingLeavesBeforeItIsStored, controllerAgreesWithTheQueue, nothingHasAQualifier]
+    quint_actions: [proceeds, anySent, isUsed, queueIsSilent, somethingEnds]
+    mbt_replays:
+    - mbt-replays/typed-delivery-durable-queue.json
+    - mbt-replays/typed-delivery-durable-queue-threads.json
+    - mbt-replays/typed-delivery-durable-queue-retried-chunk.json
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::a_durable_queue_matches_the_cached_walks
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::rejects_a_retry_of_the_failed_chunk_alone
+    pekko_sources:
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:588-643
+  SCN-TDQ-009:
+    quint_runs: [loadGivesUpTest, storeGivesUpTest, withoutTheFirstChunkTheControllerFailsTest]
+    quint_invariants: [nothingLeavesBeforeItIsStored, controllerAgreesWithTheQueue, nothingHasAQualifier]
+    quint_actions: [proceeds, anySent, isUsed, queueIsSilent, somethingEnds]
+    mbt_replays:
+    - mbt-replays/typed-delivery-durable-queue.json
+    - mbt-replays/typed-delivery-durable-queue-threads.json
+    - mbt-replays/typed-delivery-durable-queue-retried-chunk.json
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::a_store_that_is_never_answered_fails_the_controller
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::rejects_a_retry_of_the_failed_chunk_alone
+    pekko_sources:
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:300-313
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:588-643
+  SCN-TDQ-010:
+    quint_runs: [newProducerWaitsForTheStorageTest]
+    quint_invariants: [nothingLeavesBeforeItIsStored, controllerAgreesWithTheQueue, nothingHasAQualifier]
+    quint_actions: [proceeds, anySent, isUsed]
+    mbt_replays:
+    - mbt-replays/typed-delivery-durable-queue.json
+    - mbt-replays/typed-delivery-durable-queue-threads.json
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::a_durable_queue_matches_the_cached_walks
+    pekko_sources:
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:686-694
+  SCN-TDQ-011:
+    quint_runs: [noDemandFailsAfterStorageTest]
+    quint_invariants: [nothingLeavesBeforeItIsStored, controllerAgreesWithTheQueue, nothingHasAQualifier]
+    quint_actions: [proceeds, anySent, isUsed, interrupted]
+    mbt_replays:
+    - mbt-replays/typed-delivery-durable-queue.json
+    - mbt-replays/typed-delivery-durable-queue-threads.json
+    - mbt-replays/typed-delivery-durable-queue-no-demand.json
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::a_message_without_demand_fails_the_controller_after_the_storage
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::rejects_a_send_without_demand_after_storage
+    pekko_sources:
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:407-455
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:463-523
+  SCN-TDQ-012:
+    quint_runs: [replacementDuringStorageTest]
+    quint_invariants: [nothingLeavesBeforeItIsStored, controllerAgreesWithTheQueue, nothingHasAQualifier]
+    quint_actions: [proceeds, anySent, isUsed, interrupted]
+    mbt_replays:
+    - mbt-replays/typed-delivery-durable-queue.json
+    - mbt-replays/typed-delivery-durable-queue-threads.json
+    - mbt-replays/typed-delivery-durable-queue-stale-first.json
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::a_replacement_during_storage_receives_the_first_mark
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::rejects_a_stale_first_mark_after_storage
+    pekko_sources:
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:696-712
+  # An approved difference from Pekko (2026-12-23, #2394):
+  # docs/pekko-differences/2394-typed-delivery-late-confirmation.yaml. The sources are the promise of the
+  # documentation and the code that breaks it.
+  SCN-TDQ-013:
+    quint_runs: [staleConfirmationTest]
+    quint_invariants: [nothingLeavesBeforeItIsStored, controllerAgreesWithTheQueue, nothingHasAQualifier]
+    quint_actions: [proceeds, isUsed, interrupted]
+    mbt_replays:
+    - mbt-replays/typed-delivery-durable-queue.json
+    - mbt-replays/typed-delivery-durable-queue-threads.json
+    - mbt-replays/typed-delivery-durable-queue-stale-confirmation.json
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::a_late_confirmation_cannot_erase_messages_held_for_a_replacement
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::rejects_a_stored_confirmation_from_a_replaced_consumer
+    pekko_sources:
+    - docs/src/main/paradox/typed/reliable-delivery.md:150-153
+    - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:535-560
+# The mutants change the text of the contract, so each key is a run of the contract that breaks the named invariant
+# when the mutation of its replay is applied.
+negative_control_runs:
+  # The mutant loads no unconfirmed message.
+  unconfirmedMessagesAreSentAgainTest:
+    ears_ids: [EARS-TDQ-001]
+    breaks: [controllerAgreesWithTheQueue]
+    mbt_replays: [mbt-replays/typed-delivery-durable-queue-lost-messages.json]
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::rejects_a_restart_that_loses_unconfirmed_messages
+  # The mutant does not change the queue when a confirmation arrives.
+  confirmationsAreStoredTest:
+    ears_ids: [EARS-TDQ-004]
+    breaks: [controllerAgreesWithTheQueue]
+    mbt_replays: [mbt-replays/typed-delivery-durable-queue-confirmation-not-stored.json]
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::rejects_a_confirmation_that_is_not_stored
+  # The mutant replies when the message arrives.
+  replyFollowsTheStorageTest:
+    ears_ids: [EARS-TDQ-005]
+    breaks: [nothingLeavesBeforeItIsStored]
+    mbt_replays: [mbt-replays/typed-delivery-durable-queue-early-reply.json]
+    rust_tests:
+    - crates/actor-testkit-typed/bundle/tests/reliable_delivery_durable_mbt_test.rs::rejects_a_reply_before_the_storage
+source_cases:
+- node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala
+  case: load initial state and resend unconfirmed
+  line: 55
+  scenarios: [SCN-TDQ-001]
+- node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala
+  case: store confirmations
+  line: 92
+  scenarios: [SCN-TDQ-002]
+- node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala
+  case: reply to MessageWithConfirmation after storage
+  line: 147
+  scenarios: [SCN-TDQ-003]
+- node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala
+  case: store chunked messages
+  line: 176
+  scenarios: [SCN-TDQ-004]
+- node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala
+  case: load initial state but don't resend partially stored chunked messages
+  line: 229
+  scenarios: [SCN-TDQ-005]
+- node: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/DurableProducerControllerSpec.scala
+  case: resume correctly after restart with empty unconfirmed buffer
+  line: 294
+  scenarios: [SCN-TDQ-006]
+gaps:
+- id: GAP-TDQ-001
+  kind: missing-invariant
+  issue: '#34'
+  ears_ids: [EARS-TDQ-002, EARS-TDQ-003, EARS-TDQ-006, EARS-TDQ-009, EARS-TDQ-010, EARS-TDQ-011]
+  note: >-
+    A mutant replay rejects a violation of each of these requirements (reused-sequence, incomplete-message,
+    retried-chunk, no-demand, stale-first, and stale-confirmation), and a run of its scenario fails in the same
+    mutant. No invariant of the contract breaks, because only the expectations of the runs state the requirement.
+- id: GAP-TDQ-002
+  kind: missing-negative-control
+  issue: '#34'
+  ears_ids: [EARS-TDQ-007, EARS-TDQ-008]
+  note: >-
+    No registered mutant keeps a controller alive after the last attempt or asks for a message during storage.
+    The runs of SCN-TDQ-009, SCN-TDQ-010, and SCN-TDQ-011 state both requirements. Under the retried-chunk mutant
+    only the part about the lost first chunk fails (withoutTheFirstChunkTheControllerFailsTest).

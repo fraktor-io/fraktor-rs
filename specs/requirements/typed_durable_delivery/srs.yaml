@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: typed_durable_delivery
+domain_code: TDQ
+requirements:
+- id: SRS-TDQ-000
+  parent: null
+  title: Producer controller with a durable queue
+  description: >-
+    A ProducerController with a DurableProducerQueue keeps every message that nobody has confirmed, also when the
+    producer side ends, so that the message can be delivered again.
+  status: reverse-draft
+  sources:
+  - docs/src/main/paradox/typed/reliable-delivery.md:356-363
+- id: SRS-TDQ-001
+  parent: SRS-TDQ-000
+  title: Start with the stored state
+  description: >-
+    The controller goes on where the stored state ends. It sends the complete messages that nobody has confirmed
+    again, and treats a message that was stored in part as if it had never been stored.
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:240-344
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/DurableProducerQueue.scala:104-133
+- id: SRS-TDQ-002
+  parent: SRS-TDQ-000
+  title: Storage of messages and confirmations
+  description: The queue has a message before the consumer controller or the producer hears of it, and it learns of every new confirmation.
+  status: reverse-draft
+  sources:
+  - docs/src/main/paradox/typed/reliable-delivery.md:403-405
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:535-586
+- id: SRS-TDQ-003
+  parent: SRS-TDQ-000
+  title: A queue that does not answer
+  description: The controller asks a silent queue again, and fails when it has to give up.
+  status: reverse-draft
+  sources:
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:300-313
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:588-643
+- id: SRS-TDQ-004
+  parent: SRS-TDQ-000
+  title: Demand and new connections during storage
+  description: >-
+    The demand, a new producer, and a new consumer controller keep their meaning while the queue stores a message.
+    fraktor differs from Apache Pekko v2.0.0 in one point that the owner approved on 2026-12-23 (#2394). A late
+    confirmation from a replaced consumer controller does not remove the messages held for its successor
+    (docs/pekko-differences/2394-typed-delivery-late-confirmation.yaml).
+  status: reverse-draft
+  sources:
+  - docs/src/main/paradox/typed/reliable-delivery.md:150-153
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:449-455
+  - actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:686-712
