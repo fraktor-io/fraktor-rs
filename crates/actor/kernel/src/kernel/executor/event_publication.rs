@@ -25,6 +25,7 @@
 use alloc::{
   format,
   string::{String, ToString},
+  vec,
 };
 use core::any::{self, Any};
 
@@ -40,14 +41,14 @@ use crate::kernel::{
     actor_system::configuration::{system_log_source, SYSTEM_LOG_CLASS},
     logging::event_origin::EventThread,
     logging::{empty_mdc, ActorLogClass, Debug, Error, EventSink, LogEvent, LogLevel, Warning},
-    supervision::ErrorCause,
+    supervision::{CauseLink, ErrorCause, FailureCause, FailureKind},
     UnhandledMessage,
   },
   dispatch::DispatchFailureReporting,
   event::EventStream,
   execution_host::{describe_panic_payload, with_quiet_drop},
   message::Message,
-  serialization::verification::SerializationCheckFailed,
+  serialization::{verification::SerializationCheckFailed, SerializationError},
   sync::Arc,
   user_value::UserValue,
 };
@@ -121,10 +122,25 @@ impl SharedTables {
   /// Reports a message to `receiver` that could not be written and read back,
   /// as [`report_failed_send`](Self::report_failed_send) reports a send that
   /// threw: Pekko throws the failure of the check inside the same send.
+  ///
+  /// What the serializer failed with is the cause below it, as the `getCause` of a
+  /// `SerializationCheckFailedException` (`actor/dungeon/Dispatch.scala:34-40`), so
+  /// a logger writes the reason too. Both texts are made of strings that the failure
+  /// already has. No code of the message runs for them.
   pub(crate) fn report_failed_check(&self, receiver: &ActorRef, failure: SerializationCheckFailed) {
     let cause_type = String::from(any::type_name::<SerializationCheckFailed>());
-    let error = self.failed_send(receiver, cause_type, Some(failure.to_string()), None);
-    self.report_dispatch_failure(error.with_captured_cause(ErrorCause::from_shared_arc(Arc::new(failure))));
+    let reason = failure.cause().clone();
+    let reason = CauseLink::thrown_with_type(
+      FailureKind::MessageHandling,
+      Some(String::from(reason.message())),
+      Some(any::type_name::<SerializationError>()),
+      Some(ErrorCause::from_shared_arc(Arc::new(reason))),
+    );
+    let error = self
+      .failed_send(receiver, cause_type, Some(failure.to_string()), None)
+      .with_captured_cause(ErrorCause::from_shared_arc(Arc::new(failure)))
+      .with_nested_cause(Some(FailureCause::from_chain(vec![reason])));
+    self.report_dispatch_failure(error);
   }
 
   /// Reports a raw [`PanicPayload`] caught while sending or migrating an

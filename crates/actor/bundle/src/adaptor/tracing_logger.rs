@@ -18,7 +18,7 @@
 
 use fraktor_actor_adaptor_std::tracing_callsites;
 use fraktor_actor_kernel::kernel::actor::address::AddressDisplay;
-use std::{any::type_name, collections::BTreeMap};
+use std::{any::type_name, collections::BTreeMap, iter};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -47,7 +47,8 @@ use tracing_core::metadata::Level;
 ///   log source for a string source.
 /// - The field `message` carries the message. An event with a marker has the field `marker` with
 ///   its name, and an event with a cause the field `cause` with the cause's name and message, the
-///   parts SLF4J takes as the marker and the `Throwable`.
+///   parts SLF4J takes as the marker and the `Throwable`. Each failure below the cause follows on a
+///   line `Caused by: <name>: <message>`, as a backend such as Logback prints `getCause`.
 /// - Each property of the marker is one field, written as a context value is. Pekko puts the
 ///   properties in the MDC first (`Slf4jLogger.withMdc`), then the logger's names below, then the
 ///   context, so each name has one value: one of the logger's names replaces a property of its
@@ -107,7 +108,7 @@ impl TracingLogger {
     if let Some(marker) = event.marker_name() {
       fields.push(("marker", String::from(marker)));
     }
-    if let Some(cause) = cause(record) {
+    if let Some(cause) = cause(record, event) {
       fields.push(("cause", cause));
     }
     emit(level, record.logger_name(), fields, &record.mdc(self.system.as_ref()));
@@ -153,13 +154,26 @@ impl Actor for TracingLogger {
 }
 
 /// Returns the throwable of `record` as Pekko's SLF4J backends print it without
-/// its stack: `<name>: <message>`, or the name alone when it has no message.
-fn cause(record: Slf4jRecord<'_>) -> Option<String> {
+/// its stack: `<name>: <message>`, or the name alone when it has no message, and a line
+/// `Caused by: ` with the same for each failure below it.
+fn cause(record: Slf4jRecord<'_>, event: &dyn LogEvent) -> Option<String> {
   let name = record.cause_name()?;
-  Some(match record.cause_message() {
+  let mut text = throwable(name, record.cause_message());
+  for nested in iter::successors(event.nested_cause(), |nested| nested.cause()) {
+    text.push_str("\nCaused by: ");
+    text.push_str(&match nested.cause_type() {
+      | Some(class) => throwable(class, nested.message()),
+      | None => String::from(nested.logged_name()),
+    });
+  }
+  Some(text)
+}
+
+fn throwable(name: &str, message: Option<&str>) -> String {
+  match message {
     | Some(message) => format!("{name}: {message}"),
     | None => String::from(name),
-  })
+  }
 }
 
 /// Sends one `tracing` event of `level` for `target` with the event's own

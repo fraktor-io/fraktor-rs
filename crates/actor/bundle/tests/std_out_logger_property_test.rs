@@ -32,7 +32,7 @@ use std::{
   any,
   cell::RefCell,
   collections::BTreeMap,
-  error, fmt, panic,
+  error, fmt, mem, panic,
   sync::{Arc, Mutex},
 };
 
@@ -46,12 +46,19 @@ use fraktor_actor_kernel::kernel::{
       std_out::StdOutLogger, Debug, Error, Info, LogClass, LogEvent, LogLevel, LogMarker, LogPublisher, Mdc, MdcValue,
       Warning,
     },
+    setup::ActorSystemSetup,
     supervision::{ActorError, FailureCause, FailureKind, NoStackTrace, SupervisorStrategy},
     Actor, ActorContext, Kill, Props,
   },
   event::EventClass,
   message::Message,
   routing::AskTimeoutError,
+  serialization::{
+    setup::{SerializationSetup, SerializerDetails},
+    verification::SerializationCheckFailed,
+    DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, SerializationSettings,
+    Serializer, SerializerId,
+  },
 };
 use jiff::{tz::TimeZone, Timestamp};
 
@@ -930,4 +937,76 @@ fn std_out_logger_prints_the_nested_causes_of_a_shared_actor_error() {
   let middle = ActorError::custom(String::from("middle cause")).with_cause(ActorError::custom("root cause"));
   let (printed, causes) = print_with_causes(&published(ActorError::custom("outer cause").with_cause(middle)));
   assert_eq!(causes, ["Caused by: alloc::string::String: middle cause", "Caused by: &str: root cause"], "{printed}");
+}
+
+struct Unwritable;
+
+struct FailingWriter;
+
+impl Serializer for FailingWriter {
+  fn identifier(&self) -> SerializerId {
+    SerializerId::new(3709)
+  }
+
+  fn class_name(&self) -> &str {
+    "example.FailingWriter"
+  }
+
+  fn include_manifest(&self) -> bool {
+    false
+  }
+
+  fn to_binary(&self, _message: &Message) -> Result<Vec<u8>, SerializationError> {
+    Err(SerializationError::new(SerializationErrorKind::IllegalArgument, "invalid payload"))
+  }
+
+  fn deserialize_binary(
+    &self,
+    _bytes: &[u8],
+    _manifest: Option<&SerializableType>,
+    _cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    Err(SerializationError::new(SerializationErrorKind::IllegalState, "nothing is written"))
+  }
+}
+
+// `SerializationCheckFailedException(msg, cause)` has what the serializer threw as its `getCause`
+// (`actor/dungeon/Dispatch.scala:34-40,200-204`), which `printStackTrace` writes (#3709).
+#[test]
+fn std_out_logger_prints_why_a_serializer_failed_the_check_of_a_message() {
+  let codec = SerializationSetup::new(|cx| {
+    let bound = cx.types().register::<Unwritable>("example.Unwritable");
+    vec![SerializerDetails::new("failing", Arc::new(FailingWriter), vec![bound])]
+  });
+  let setup = ActorSystemSetup::empty()
+    .with_setup(SerializationSettings::default().with_serialize_messages(true))
+    .with_setup(codec);
+  let mut system = ActorSystem::with_setup("FailedCheck", Arc::new(ChannelBoundary::new()), setup);
+  let seen: Arc<Mutex<Vec<Error>>> = Arc::default();
+  let sink = Arc::clone(&seen);
+  let listener = system.function_ref("errors", move |_sender: Option<&ActorRef>, message: Message| {
+    sink.lock().unwrap().extend(message.downcast_ref::<Error>().cloned());
+  });
+  system.event_stream().subscribe(Some(listener), EventClass::of::<Error>());
+  let receiver = system.actor_of(Props::new(|| Silent));
+  receiver.tell(Unwritable, receiver.no_sender());
+  system.run_until_idle();
+
+  let events = mem::take(&mut *seen.lock().unwrap());
+  let [event] = events.as_slice() else { panic!("one failure is logged, not {}", events.len()) };
+  let (printed, causes) = print_with_causes(event);
+  let reason = format!("Caused by: {}: invalid payload", any::type_name::<SerializationError>());
+  assert_eq!(causes, [reason], "{printed}");
+  let cause = event.cause().expect("the event has its cause");
+  let failure = (*cause).downcast_ref::<SerializationCheckFailed>().expect("the failure of the check");
+  assert!(failure.message().is::<Unwritable>(), "the event still has the message");
+  assert_eq!(event.cause_message(), Some(failure.to_string().as_str()), "the text of the failure stays that of Pekko");
+}
+
+struct Silent;
+
+impl Actor for Silent {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    panic!("the message does not arrive")
+  }
 }
