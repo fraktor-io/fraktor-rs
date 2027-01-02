@@ -32,7 +32,7 @@
 
 ## 採用した形（c）
 
-- `tools/license-headers/check_changed_origins.py`：base（`--base`、無ければ CI の `MBT_BASE_SHA`、無ければ origin/main との merge-base）から作業ツリーまでに、足した・変えた・移した crates の `.rs` を見る。
+- `tools/license-headers/check_changed_origins.py`：base（`--base`、無ければ CI の `MBT_BASE_SHA`、無ければ origin/main との merge-base）から作業ツリーまでに、足した・変えた・移した crates の `.rs` を見る。Lightbend の表示があるファイルは、変えていなくても、`ledger/nodes.yaml` か一覧の行、またはモジュールの根が変わったときに見る（#4168）。
   - 既存のファイル（変えた・移した）：base のヘッダーにあった原典の表示の行が、そのままの順で今のヘッダーに残っていること。表示を足すのはよい。消す・替えると `notice-lost` で落ちる。
   - 新しいファイル：分類スクリプトが Pekko 由来と判定し、第三者の表示を求めるなら、ヘッダーにその表示があること。無ければ `notice-missing` で落ちる。判定の規則は分類スクリプトと同じものを使う（案 B は変えない）。
   - #4168 からは、base に無かった Lightbend の表示には Pekko のはっきりした根拠が要る（`unproven-notice`）。また、誤った Lightbend の表示は 2 つの場合に直せる。条件は[ライセンスの方針](./issue-206-license-policy.ja.md)にある。

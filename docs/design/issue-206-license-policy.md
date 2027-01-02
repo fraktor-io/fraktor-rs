@@ -422,9 +422,21 @@ reports `original-header-lost` when a change removes it or puts a Pekko header i
   `notice-conflict` and the gate `notice-lost`. The gate judges the version in the base commit as well,
   at its old path and with the module root, `ledger/nodes.yaml` and origin manifest of that commit, so
   editing one of these in the same change hides nothing. An upstream file under `原典ファイル` in the
-  manifest row counts too, but can only refuse. A version that names no upstream file counts as coming from those of its ported
-  module root, so a part of a Lightbend port needs the citation in an earlier change. For a file with a manifest row, update `原典ファイル`
+  manifest row counts too, but can only refuse. A version that names no upstream file counts as coming from every one with
+  the name of the file, of a public type in it, or of a `Type.method` in its comments, whatever else its
+  comments say, and from those of its ported module root, so a part of a Lightbend port takes the notice of an ASF-only file only after an owner decision. For a file with a manifest row, update `原典ファイル`
   and `表示のハッシュ` of that row in the same change.
+- **Provenance stays as long as the notice.** The gate judges each change by its own base commit. So it
+  also reports `provenance-lost` when a file keeps a Lightbend notice and a change weakens what ties the
+  file to Pekko. Otherwise one pull request could remove the evidence and the next one the notice. A file
+  may not go from explicit evidence to a guess or to nothing. It may not lose its last guess, or its last
+  manifest row that reserves it, either. If it led to an upstream file with a Lightbend copyright, it has
+  to lead to one after the change too. Evidence may move, for example from the ledger into the body. The
+  gate also looks at files that the change does not touch, when it changes their row in `ledger/nodes.yaml`
+  or in the origin manifest, or changes or removes their module root. To fix a report, name the upstream
+  file in the body. If the evidence was wrong, take the case to the owner. This includes a file whose citation has to point from an upstream file with a
+  Lightbend copyright to an ASF-only one. The gate does not recognize a file that one change deletes and a
+  later one adds again, or that a change moves and rewrites so far that Git sees no rename.
 - Both replacements read `ledger/nodes.yaml` and the Pekko checkout: run the tool with
   `uv run --with pyyaml` and `--pekko <checkout>`.
 - **Where the rules live.** The Python scripts collect the facts, and `xtask license-origin` gives the
@@ -861,7 +873,7 @@ Note: Pending design review approval, `<skills-dir>/fraktor-migration-intake/SKI
 - Include a ``Mirrors `org.apache.pekko.…` `` line or port marker in files applied with `--kind pekko` so C3 also blocks future accidental relabeling.
 - **Run both checks before pushing** (CI runs after push, when publication has already occurred):
   1. `python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv` (must exit 0).
-  2. `uv run --with pyyaml python3 tools/license-headers/check_changed_origins.py` (must exit 0; verifies changed `.rs` files under `crates/` keep all base upstream notices and new files include required third-party notices, reading upstream from `PEKKO_REPO` or `pekko/`). Both run in the `license` stage of `scripts/check_fast_gates.sh`. If a legitimate reason exists to change notices (such as upstream re-attribution), do not add an exception; escalate to the owner through review.
+  2. `uv run --with pyyaml python3 tools/license-headers/check_changed_origins.py` (must exit 0; verifies changed `.rs` files under `crates/` keep all base upstream notices, that files with a Lightbend notice keep their Pekko evidence, and that new files include required third-party notices, reading upstream from `PEKKO_REPO` or `pekko/`). Both run in the `license` stage of `scripts/check_fast_gates.sh`. If a legitimate reason exists to change notices (such as upstream re-attribution), do not add an exception; escalate to the owner through review.
 - Include the following requirement in implementation worker briefs: "Add `Apache-2.0` license headers to every newly created `crates/**/*.rs` file and verify `python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv` passes before pushing (list any original-file candidates in the report; do not write expressions containing `MIT`)."
 ```
 

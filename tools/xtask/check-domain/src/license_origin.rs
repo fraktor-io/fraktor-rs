@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Decisions of `tools/license-headers` about an upstream notice: which Rust file may gain a
-//! Lightbend line, and which one may lose it (#4168). The Python callers read the files and say
-//! what each notice line, file and manifest row shows; every rule is here.
+//! Lightbend line, which one may lose it, and what one that keeps it has to keep as well (#4168).
+//! The Python callers read the files and say what each notice line, file and manifest row shows;
+//! every rule is here.
 
 /// Whom a line of a notice names as copyright holder.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -71,6 +72,22 @@ pub struct Sources {
   pub rendered:  bool,
 }
 
+/// What one version of a file brings to a later change of its Lightbend notice.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Provenance {
+  pub origin:    Origin,
+  pub row:       Option<ManifestRow>,
+  /// An upstream file that the version may come from is not under the ASF notice alone.
+  pub lightbend: bool,
+}
+
+/// The two versions of a file that keeps its Lightbend notice.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Kept {
+  pub base: Provenance,
+  pub now:  Provenance,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GainVerdict {
   Accepted,
@@ -102,6 +119,17 @@ pub enum SwapVerdict {
   LightbendSource,
   NoNamedSource,
   OtherSource,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeepVerdict {
+  Accepted,
+  /// Less ties the file to Pekko than before.
+  EvidenceLost,
+  /// No upstream file under a Lightbend copyright is left that the file may come from.
+  SourceLost,
+  /// The answer depends on the provenance, which the caller has not read yet.
+  ReadProvenance,
 }
 
 /// What a whole notice shows.
@@ -156,6 +184,39 @@ pub fn row_reserves(row: ManifestRow) -> bool {
   !(row.self_authored && row.apache)
 }
 
+fn is_reserved(row: Option<ManifestRow>) -> bool {
+  match row {
+    | None => false,
+    | Some(row) => row_reserves(row),
+  }
+}
+
+/// Whether `original_verdict` refuses the version because of its evidence or its row.
+fn is_held(version: Provenance) -> bool {
+  is_tied(version.origin) || is_reserved(version.row)
+}
+
+/// Decides whether a file that has a Lightbend notice before and after a change may have the new
+/// provenance. The next change is judged by this one as its base. So whatever keeps the notice has
+/// to stay as long as the notice does.
+pub fn keep_verdict(before: &[NoticeLine], now: &[NoticeLine], versions: Option<Kept>) -> KeepVerdict {
+  if !summary(before).lightbend || !summary(now).lightbend {
+    return KeepVerdict::Accepted;
+  }
+  match versions {
+    | None => KeepVerdict::ReadProvenance,
+    | Some(Kept { base, now }) => {
+      if (is_proven(base.origin) && !is_proven(now.origin)) || (is_held(base) && !is_held(now)) {
+        KeepVerdict::EvidenceLost
+      } else if base.lightbend && !now.lightbend {
+        KeepVerdict::SourceLost
+      } else {
+        KeepVerdict::Accepted
+      }
+    },
+  }
+}
+
 /// Decides whether a file may have the notice `now`. `before` has the lines of all its
 /// predecessors.
 pub fn gain_verdict(now: &[NoticeLine], before: &[NoticeLine], origin: Option<Origin>) -> GainVerdict {
@@ -182,11 +243,7 @@ pub fn original_verdict(
   before: &[NoticeLine],
   versions: Option<Versions>,
 ) -> OriginalVerdict {
-  let reserved = match row {
-    | None => false,
-    | Some(row) => row_reserves(row),
-  };
-  if reserved {
+  if is_reserved(row) {
     return OriginalVerdict::ReservedRow;
   }
   let notice = summary(before);

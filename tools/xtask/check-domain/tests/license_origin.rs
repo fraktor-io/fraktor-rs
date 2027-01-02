@@ -2,8 +2,8 @@
 //! Which fact decides each verdict about an upstream notice, and which fault is named first
 //! (#4168).
 use check_domain::license_origin::{
-  gain_verdict, original_verdict, row_reserves, swap_verdict, Evidence, GainVerdict, Holder, ManifestRow, NoticeLine,
-  Origin, OriginalVerdict, Sources, SwapVerdict, Versions,
+  gain_verdict, keep_verdict, original_verdict, row_reserves, swap_verdict, Evidence, GainVerdict, Holder, KeepVerdict,
+  Kept, ManifestRow, NoticeLine, Origin, OriginalVerdict, Provenance, Sources, SwapVerdict, Versions,
 };
 
 const TEXT: NoticeLine = NoticeLine { holder: Holder::Nobody, stays: true };
@@ -79,6 +79,66 @@ fn a_notice_of_another_holder_never_becomes_original() {
     assert_eq!(original_verdict(None, before, None), OriginalVerdict::OtherHolder, "{before:?}");
   }
   assert_eq!(original_verdict(None, &[LIGHTBEND], None), OriginalVerdict::ReadOrigin);
+}
+
+const FREE: Provenance = Provenance { origin: UNTIED, row: None, lightbend: false };
+const RESERVED: Option<ManifestRow> = Some(ManifestRow { self_authored: false, apache: true });
+const SELF_AUTHORED: Option<ManifestRow> = Some(ManifestRow { self_authored: true, apache: true });
+
+fn keep(base: Provenance, now: Provenance) -> KeepVerdict {
+  keep_verdict(&[TEXT, LIGHTBEND], &[TEXT, LIGHTBEND], Some(Kept { base, now }))
+}
+
+fn with(own: Evidence, root: Evidence) -> Provenance {
+  Provenance { origin: Origin { own, root }, ..FREE }
+}
+
+#[test]
+fn a_kept_notice_keeps_the_strength_of_the_evidence() {
+  let none = with(Evidence::Nothing, Evidence::NamesPekko);
+  let ported = with(Evidence::Nothing, Evidence::PortMarker);
+  for proof in PROOFS.map(|own| with(own, Evidence::Nothing)).into_iter().chain([ported]) {
+    for guess in GUESSES.map(|own| with(own, Evidence::Nothing)) {
+      assert_eq!(keep(proof, guess), KeepVerdict::EvidenceLost, "{proof:?} {guess:?}");
+      assert_eq!(keep(guess, proof), KeepVerdict::Accepted, "{proof:?} {guess:?}");
+      assert_eq!(keep(guess, none), KeepVerdict::EvidenceLost, "{guess:?}");
+    }
+    assert_eq!(keep(proof, none), KeepVerdict::EvidenceLost, "{proof:?}");
+    assert_eq!(keep(proof, ported), KeepVerdict::Accepted, "{proof:?}");
+  }
+  assert_eq!(keep(FREE, none), KeepVerdict::Accepted);
+}
+
+#[test]
+fn a_kept_notice_keeps_a_reserved_row_unless_evidence_takes_its_place() {
+  let reserved = Provenance { row: RESERVED, ..FREE };
+  for row in [None, SELF_AUTHORED] {
+    assert_eq!(keep(reserved, Provenance { row, ..FREE }), KeepVerdict::EvidenceLost, "{row:?}");
+    assert_eq!(keep(Provenance { row, ..FREE }, FREE), KeepVerdict::Accepted, "{row:?}");
+  }
+  assert_eq!(keep(reserved, with(Evidence::GenericWords, Evidence::Nothing)), KeepVerdict::Accepted);
+}
+
+#[test]
+fn a_kept_notice_keeps_an_upstream_file_of_lightbend() {
+  let asf_only = with(Evidence::PortMarker, Evidence::Nothing);
+  let lightbend = Provenance { lightbend: true, ..asf_only };
+  assert_eq!(keep(lightbend, asf_only), KeepVerdict::SourceLost);
+  assert_eq!(keep(lightbend, FREE), KeepVerdict::EvidenceLost);
+  for (base, now) in [(asf_only, lightbend), (lightbend, lightbend), (asf_only, asf_only)] {
+    assert_eq!(keep(base, now), KeepVerdict::Accepted);
+  }
+}
+
+#[test]
+fn provenance_matters_only_while_the_notice_of_lightbend_stays() {
+  let lost = Some(Kept { base: with(Evidence::Ledger, Evidence::Nothing), now: FREE });
+  for (before, now) in [(&[TEXT, LIGHTBEND][..], &[TEXT][..]), (&[NETTY], &[LIGHTBEND]), (&[LIGHTBEND], &[])] {
+    assert_eq!(keep_verdict(before, now, lost), KeepVerdict::Accepted);
+    assert_eq!(keep_verdict(before, now, None), KeepVerdict::Accepted);
+  }
+  assert_eq!(keep_verdict(&[SHARED], &[LIGHTBEND], None), KeepVerdict::ReadProvenance);
+  assert_eq!(keep_verdict(&[SHARED], &[LIGHTBEND], lost), KeepVerdict::EvidenceLost);
 }
 
 #[test]

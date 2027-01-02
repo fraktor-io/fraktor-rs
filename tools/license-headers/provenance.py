@@ -13,7 +13,7 @@ from pathlib import Path
 
 from header_core import DEFAULT_PEKKO_NOTICE_LINES, strip_header_for_scan
 from notice_render import leading_blocks, render_pekko_notice_lines
-from origin_evidence import classify, evidence_path, pekko_mentioned
+from origin_evidence import classify, equal_name_paths, pekko_mentioned
 from origin_pekko import PekkoIndex, source_files, third_party_evidence
 from origin_verdict import COPYRIGHT_LINE, ask, line_facts, names_lightbend, row_fact
 from source_tree import LEDGER, Tree, Version
@@ -33,6 +33,8 @@ REFUSALS = {
     "lightbend-source": "the upstream file {source} is not under the ASF notice alone",
     "no-named-source": "the file names no upstream file; cite the path of its source",
     "other-source": "the notice is not the one of the upstream file that the file names",
+    "evidence-lost": "less ties the file to Pekko than in the base commit",
+    "source-lost": "the file no longer leads to an upstream file with a Lightbend copyright",
 }
 
 
@@ -77,7 +79,7 @@ class Provenance:
         self._pekko_repo = pekko_repo
         self._stack = ExitStack()
         self._pekko = None
-        self._working_tree = Tree(self._read)
+        self.working_tree = Tree(self._read)
 
     def __enter__(self):
         return self
@@ -95,14 +97,16 @@ class Provenance:
         return self._pekko
 
     def _classify(self, version):
+        """The verdict and kind of `classify`, and the upstream files that the version may come from.
+
+        `classify` stops at the first kind of evidence, which may be a generic word. So the files are
+        looked up on their own: the ones that the version names, or else every one with an equal name.
+        """
         rel, text, tree = version
         pekko = self._open()
         body = strip_header_for_scan(text)
-        verdict, kind, snippet, _flag, _reason = classify(rel, body, "crates", tree.ledger, pekko)
-        if verdict != DERIVED:
-            return verdict, kind, []
-        hinted = [path for path in (evidence_path(snippet), snippet if kind == "原典同名" else None) if path]
-        return verdict, kind, source_files(body, tree.ledger.get(rel), hinted, pekko)
+        verdict, kind, *_rest = classify(rel, body, "crates", tree.ledger, pekko)
+        return verdict, kind, self._named_sources(version) or equal_name_paths(rel, body, pekko)
 
     def _named_sources(self, version):
         """The upstream files that the body spells out or the ledger records, without guesses from equal names."""
@@ -115,7 +119,7 @@ class Provenance:
 
     def working(self, rel, text):
         """The version of the file in the working tree."""
-        return Version(rel, text, self._working_tree)
+        return Version(rel, text, self.working_tree)
 
     def _ported_root(self, version):
         """The module root that passes its provenance on to `version`, or None."""
@@ -206,6 +210,26 @@ class Provenance:
             read = {"lightbend": source is not None, "named": bool(named), "rendered": after in notices}
             verdict = ask("swap", **facts, sources=read)
         return None if verdict == "accepted" else REFUSALS[verdict].format(source=source)
+
+    def _provenance(self, version):
+        """What a later change of the notice finds when this version is its base."""
+        return {
+            "origin": self._origin(version),
+            "row": row_fact(version.tree.manifest.get(version.rel)),
+            "lightbend": not all(map(self._is_asf_only, self._possible_sources(version))),
+        }
+
+    def keep_refusal(self, base, now, before, after):
+        """Why a file whose notice was `before` and is `after` may not have less provenance, or None if it may.
+
+        The next change has this version as its base. So evidence that goes while the Lightbend notice
+        stays would be missing when that change drops the notice.
+        """
+        facts = {"before": line_facts(before), "now": line_facts(after)}
+        verdict = ask("keep", **facts, versions=None)
+        if verdict == "read-provenance":
+            verdict = ask("keep", **facts, versions={"base": self._provenance(base), "now": self._provenance(now)})
+        return None if verdict == "accepted" else REFUSALS[verdict]
 
     def may_leave_pekko(self, versions, before):
         """Whether a reviewed original may lose the notice `before` (#3532, and #4168 for other years).

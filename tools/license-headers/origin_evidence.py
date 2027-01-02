@@ -252,6 +252,23 @@ def name_evidence(rust_path, index):
     return None
 
 
+def equal_name_paths(rust_path, text, pekko):
+    """ファイル名・宣言している公開型・コメントの `Type.method` と同じ名前を持つ原典を、すべて返す。
+
+    上の規則（原典同名、型名、H1 の 1 と 2）と同じ基準で探すが、最初の 1 件で止めない。`classify` が先に
+    別の根拠を選んでも、同名の原典が隠れないようにするため（#4168）。
+    """
+    found = [path for name in sorted(name_candidates(rust_path)) for path in pekko.stems.get(name, [])]
+    for name in RUST_DECL.findall(text):
+        for hits in (pekko.types.get(name, []), pekko.folded.get(name.lower(), [])):
+            if len(name) >= 9 and len(hits) <= 6 and any("/main/" in path for path in hits):
+                found += hits
+    for line in comment_lines(text):
+        for method in TYPE_METHOD.finditer(line):
+            found += pekko.folded.get(method.group(1).lower(), [])
+    return list(dict.fromkeys(found))
+
+
 STRONG = {"移植マーカー", "Ported from", "Port of", "Mirrors", "原典パス"}
 
 FLAG_BY_KIND = {

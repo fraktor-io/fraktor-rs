@@ -15,7 +15,7 @@ fn affected_paths() {
     ("tools/xtask/check-domain/src/license_origin.rs", "public-api python license hygiene aislop"),
     ("tools/xtask/xtask/src/license_origin.rs", "public-api python license hygiene aislop"),
     ("docs/design/issue-206-known-exceptions.md", "ledger license"),
-    ("ledger/nodes.yaml", "ledger"),
+    ("ledger/nodes.yaml", "ledger license"),
     ("docs/baseline/v2.0.0-port-targets.tsv", "ledger"),
     ("tools/pekko-source/pekko-baseline.env", "python ledger"),
     (".github/crates-io.py", "python aislop"),
@@ -186,7 +186,7 @@ fn licenses_and_pekko() {
   });
   db.write("pekko/.git", "");
   db.change("ledger/nodes.yaml", |db| {
-    db.expect(&[], "ledger");
+    db.expect(&[], "ledger license");
   });
   fs::remove_file(db.root().join("pekko/.git")).unwrap();
   db.command.env("PEKKO_REPO", db.file("elsewhere"));

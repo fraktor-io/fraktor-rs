@@ -81,7 +81,7 @@ def make_fake_pekko(root):
     files = {
         DNS_SCALA: ASF_AKKA + NETTY_BLOCK + "package org.apache.pekko.io.dns\n",
         ID_SCALA: ASF_STD + "package org.apache.pekko.io.dns\nclass IdGenerator\n",
-        CELL_SCALA: ASF_AKKA + "package org.apache.pekko.actor\n",
+        CELL_SCALA: ASF_AKKA + "package org.apache.pekko.actor\nclass ActorCell\n",
     }
     for rel, content in files.items():
         target = pekko / rel

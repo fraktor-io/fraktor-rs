@@ -7,8 +7,8 @@
 use std::io::{stdin, stdout, Read, Write};
 
 use check_domain::license_origin::{
-  gain_verdict, original_verdict, row_reserves, swap_verdict, Evidence, GainVerdict, Holder, ManifestRow, NoticeLine,
-  Origin, OriginalVerdict, Sources, SwapVerdict, Versions,
+  gain_verdict, keep_verdict, original_verdict, row_reserves, swap_verdict, Evidence, GainVerdict, Holder, KeepVerdict,
+  Kept, ManifestRow, NoticeLine, Origin, OriginalVerdict, Provenance, Sources, SwapVerdict, Versions,
 };
 use serde::Deserialize;
 
@@ -64,6 +64,21 @@ struct RowFact {
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ProvenanceFacts {
+  origin:    OriginFact,
+  row:       Option<RowFact>,
+  lightbend: bool,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeptFacts {
+  base: ProvenanceFacts,
+  now:  ProvenanceFacts,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SourceFacts {
   lightbend: bool,
   named:     bool,
@@ -75,6 +90,7 @@ struct SourceFacts {
 enum Question {
   Row { row: RowFact },
   Gain { now: Vec<LineFact>, before: Vec<LineFact>, origin: Option<OriginFact> },
+  Keep { before: Vec<LineFact>, now: Vec<LineFact>, versions: Option<KeptFacts> },
   Original { row: Option<RowFact>, before: Vec<LineFact>, versions: Option<VersionFacts> },
   Swap { before: Vec<LineFact>, now: Vec<LineFact>, sources: Option<SourceFacts> },
 }
@@ -108,6 +124,10 @@ fn manifest_row(fact: RowFact) -> ManifestRow {
   ManifestRow { self_authored: fact.self_authored, apache: fact.apache }
 }
 
+fn provenance(facts: ProvenanceFacts) -> Provenance {
+  Provenance { origin: origin(facts.origin), row: facts.row.map(manifest_row), lightbend: facts.lightbend }
+}
+
 fn answer(question: &Question) -> &'static str {
   match question {
     | Question::Row { row } => {
@@ -122,6 +142,15 @@ fn answer(question: &Question) -> &'static str {
         | GainVerdict::Accepted => "accepted",
         | GainVerdict::Unproven => "unproven",
         | GainVerdict::ReadOrigin => "read-origin",
+      }
+    },
+    | Question::Keep { before, now, versions } => {
+      let read = versions.map(|read| Kept { base: provenance(read.base), now: provenance(read.now) });
+      match keep_verdict(&lines(before), &lines(now), read) {
+        | KeepVerdict::Accepted => "accepted",
+        | KeepVerdict::EvidenceLost => "evidence-lost",
+        | KeepVerdict::SourceLost => "source-lost",
+        | KeepVerdict::ReadProvenance => "read-provenance",
       }
     },
     | Question::Original { row, before, versions } => {

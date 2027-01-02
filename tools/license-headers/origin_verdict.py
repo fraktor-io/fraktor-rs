@@ -19,6 +19,7 @@ COMMAND = ("cargo", "run", "--quiet", "--locked", "--manifest-path", str(ROOT / 
 VERDICTS = {
     "row": {"reserved", "free"},
     "gain": {"accepted", "unproven", "read-origin"},
+    "keep": {"accepted", "evidence-lost", "source-lost", "read-provenance"},
     "original": {"accepted", "reserved-row", "other-holder", "tied-to-pekko", "read-origin"},
     "swap": {
         "accepted",
