@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
@@ -346,26 +346,111 @@ fn a_scatter_gather_failure_needs_no_thread_of_the_default_dispatcher() {
   assert!(reply.as_ref().is_ok_and(is_ask_timeout), "{reply:?}");
 }
 
-/// The promise of the original takes the first of the reply and the failure,
-/// and the failure comes when its task runs (`AskSupport.scala:615-630`,
-/// `TailChopping.scala:104-106`).
+/// Reports the address that each question wants its answer at.
+struct Addressed(Sender<ActorRef>);
+
+impl Actor for Addressed {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    self.0.send(context.sender()).unwrap_or(());
+    Ok(())
+  }
+}
+
+/// A question that waits for the only thread of its tail-chopping router.
+///
+/// The deadline of the delivery counts from the send, and that of the round
+/// from the moment the thread asks the routee (`TailChopping.scala:91-104`).
+struct WaitingQuestion {
+  addresses: Receiver<ActorRef>,
+  replies: Receiver<Message>,
+  /// Lets the thread ask the routee. It is occupied again right after that.
+  ask: Sender<()>,
+  is_occupied: Receiver<()>,
+  release: Sender<()>,
+}
+
+fn waiting_question(system: &mut ActorSystem, within: Duration) -> WaitingQuestion {
+  let (sender, addresses) = channel();
+  let pool = RouterConfig::new(PoolKind::TailChopping { within, interval: LIMIT * 10 }, 1);
+  let props = Props::new(move || Addressed(sender.clone())).with_router(pool.with_router_dispatcher("router"));
+  let router = system.actor_of(props);
+  let (client, replies) = forward(system);
+  let ask = occupy(system, "router");
+  router.tell("question", client);
+  let (next, is_occupied, release) = occupying();
+  system.actor_of(next.with_dispatcher("router")).tell("start", system.dead_letters());
+  WaitingQuestion { addresses, replies, ask, is_occupied, release }
+}
+
+/// The ask of a round expires on `ExecutionContext.parasitic`
+/// (`AskSupport.scala:727-745`) and fails the promise (`TailChopping.scala:96`)
+/// while the router's dispatcher has no thread. Only the pipe to the client
+/// waits for one (`TailChopping.scala:113`). An answer that comes in between is
+/// a dead letter (`AskSupport.scala:615-619`).
+#[test]
+fn a_round_expires_without_a_thread_of_the_routers_dispatcher() {
+  let mut system = system_with_router_thread("TailChoppingLateReply", 3);
+  let question = waiting_question(&mut system, dilated(DEADLINE * 3));
+  question.ask.send(()).expect("let the router ask");
+  let address = question.addresses.recv_timeout(dilated(LIMIT)).expect("the routee is asked");
+  question.is_occupied.recv_timeout(dilated(LIMIT)).expect("the router's dispatcher is occupied");
+
+  let asked = Instant::now();
+  while !address.is_terminated() {
+    assert!(asked.elapsed() < dilated(LIMIT), "the round expires");
+    thread::sleep(dilated(Duration::from_millis(10)));
+  }
+  address.tell("answer", system.dead_letters());
+  assert!(stays_quiet(&question.replies), "the failure waits for a thread");
+  question.release.send(()).expect("let the router's dispatcher go");
+
+  let reply = question.replies.recv_timeout(dilated(LIMIT)).expect("the failure arrives");
+  let cause = reply.downcast_ref::<Status>().and_then(Status::cause).expect("a failure");
+  let failure = cause.downcast_ref::<AskTimeoutError>().expect("a failure of an ask").message();
+  assert!(failure.contains("]. Message of type [&str]."), "the round has failed, not the delivery: {failure}");
+  assert!(stays_quiet(&question.replies), "one failure arrives");
+}
+
+/// Answers at the address of the question on the thread of the scheduler.
+struct AnswerLate {
+  addresses: Mutex<Receiver<ActorRef>>,
+  is_answered: Sender<bool>,
+  sender: ActorRef,
+}
+
+impl SchedulerTask for AnswerLate {
+  fn run(&self) {
+    let address = self.addresses.lock().expect("lock the addresses").try_recv();
+    let is_waiting = address.is_ok_and(|address| {
+      let is_waiting = !address.is_terminated();
+      address.tell("answer", self.sender.clone());
+      is_waiting
+    });
+    self.is_answered.send(is_waiting).unwrap_or(());
+  }
+}
+
+/// The expiry of the delivery fails the promise when its task runs on the
+/// router's dispatcher (`TailChopping.scala:104-105`). Until then the answer of
+/// a round that still waits wins. The scheduler answers between the two
+/// deadlines, so their order does not depend on how fast the test runs.
 #[test]
 fn a_reply_after_the_deadline_wins_while_the_expiry_waits_for_a_thread() {
-  let mut system = system_with_router_thread("TailChoppingLateReply", 3);
-  let (routee, is_asked, answer) = occupying();
-  let pool = RouterConfig::new(PoolKind::TailChopping { within: dilated(DEADLINE * 3), interval: LIMIT }, 1);
-  let router = system.actor_of(routee.with_router(pool.with_router_dispatcher("router")));
-  let (client, replies) = forward(&mut system);
-  router.tell("question", client);
-  is_asked.recv_timeout(dilated(LIMIT)).expect("the routee is asked");
-  let release = occupy(&mut system, "router");
+  let mut system = system_with_router_thread("TailChoppingWaitingExpiry", 3);
+  let (within, lag) = (dilated(DEADLINE * 10), dilated(DEADLINE * 2));
+  let WaitingQuestion { addresses, replies, ask, is_occupied, release } = waiting_question(&mut system, within);
+  let (is_answered, answered) = channel();
+  let answer = AnswerLate { addresses: Mutex::new(addresses), is_answered, sender: system.dead_letters() };
+  let _booked = system
+    .scheduler()
+    .schedule_once(within + lag / 2, Arc::new(answer), Arc::new(InPlace))
+    .expect("the answer is booked");
+  thread::sleep(lag);
+  ask.send(()).expect("let the router ask");
+  is_occupied.recv_timeout(dilated(LIMIT)).expect("the router's dispatcher is occupied");
 
-  assert!(stays_quiet(&replies), "the expiry waits for a thread");
-  answer.send(()).expect("let the routee answer");
-  // Let the routee complete the tail-chopping promise before freeing `"router"`
-  // so the winning reply beats the queued expiry task when `"router"` resumes
-  // piping (`TailChopping.scala:104-112`).
-  thread::sleep(dilated(Duration::from_millis(20)));
+  assert!(answered.recv_timeout(dilated(LIMIT)).expect("the answer is sent"), "the round still waits");
+  assert!(stays_quiet(&replies), "the answer waits for a thread, as the expiry does");
   release.send(()).expect("let the router's dispatcher go");
   let reply = replies.recv_timeout(dilated(LIMIT)).expect("the answer arrives");
   assert_eq!(reply.downcast_ref::<&str>(), Some(&"answer"), "{reply:?}");
