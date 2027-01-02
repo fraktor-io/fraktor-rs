@@ -20,9 +20,13 @@
 use alloc::{boxed::Box, string::String, vec::Vec};
 use core::{error::Error, fmt, iter, num::NonZeroUsize, time::Duration};
 
-use fraktor_actor_kernel::kernel::actor::{
-  logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher},
-  scheduler::Cancellable,
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher},
+    scheduler::Cancellable,
+  },
+  drop_one_by_one::DropOneByOne,
+  UserValue,
 };
 use fraktor_stream_domain::{
   graph_ops::PortName,
@@ -118,9 +122,9 @@ impl<Out: Send + 'static> Source<Out> {
   where
     Out: Clone + Sync,
   {
-    let elements = Arc::new(elements);
+    let (elements, error) = (Arc::new(DropOneByOne(elements)), UserValue::new(error));
     let source = RecoverSource::<Out>::from_graph(move || {
-      let (elements, mut error) = (elements.clone(), Some(error.clone()));
+      let (elements, mut error) = (elements.clone(), DropOneByOne(Some(error.clone())));
       let mut next = 0;
       iter::from_fn(move || {
         let element = elements.get(next).cloned();
