@@ -21,6 +21,7 @@ use crate::kernel::envelope::{EnvelopeError, EnvelopeHeader, HeaderRef, Outbound
 use crate::kernel::{
   compression::{AssociationCompression, OutboundCompression},
   control::ControlCodec,
+  serialization::SerializerFailure,
 };
 use alloc::vec::Vec;
 use fraktor_actor_kernel::kernel::sync::Arc;
@@ -74,10 +75,11 @@ impl EnvelopeEncoder {
     if remaining.is_none() {
       return Err(EncodeFailure::Oversized);
     }
-    let written = serializer.serialize(message, &mut |bytes| remaining = append_chunk(frame, remaining, bytes));
+    let mut append = |bytes: &[u8]| remaining = append_chunk(frame, remaining, bytes);
+    let written = SerializerFailure::catching(|| serializer.serialize(message, &mut append));
     // In Pekko the full buffer throws while the serializer still writes, so this comes first.
     let size = limit - remaining.ok_or(EncodeFailure::Oversized)?;
-    written.map_err(EncodeFailure::Payload)?;
+    written.map_err(EncodeFailure::Serializer)?;
     frame[..FrameLength::WIDTH].copy_from_slice(&FrameLength::encode_header(size as u32));
     Ok(())
   }

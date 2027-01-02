@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::sync::Arc;
 use fraktor_remote_port::RemoteSerializerPort;
 
 use super::{EnvelopeError, EnvelopeHeader, HeaderRef};
-use crate::kernel::compression::InboundCompression;
+use crate::kernel::{compression::InboundCompression, serialization::SerializerFailure};
 
 /// The header of a decoded envelope and the buffer holding its payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,8 +82,7 @@ impl InboundEnvelope {
     serializer: &impl RemoteSerializerPort<M>,
     manifest: &str,
   ) -> Result<M, EnvelopeError> {
-    serializer
-      .deserialize(self.header.serializer, manifest, self.payload())
+    SerializerFailure::catching(|| serializer.deserialize(self.header.serializer, manifest, self.payload()))
       .map_err(|_| EnvelopeError::InvalidUserPayload)
   }
 

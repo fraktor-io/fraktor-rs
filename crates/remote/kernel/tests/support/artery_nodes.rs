@@ -45,7 +45,7 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{SystemMessage, INTERNAL_DISPATCHER_ID},
   event::EventClass,
   message::Message,
-  serialization::SerializationError,
+  serialization::{SerializationError, SerializationErrorKind},
   Done,
 };
 use fraktor_actor_port::Clock;
@@ -75,6 +75,8 @@ use super::{stage_pipe::Pipe, test_host::TestBoundary};
 const MAXIMUM_FRAME_SIZE: usize = 256 * 1024;
 
 type Outbox = Arc<Mutex<VecDeque<OutboundEnvelope<Message>>>>;
+/// An error event: its text, the kind of its cause and the text of its cause.
+pub(crate) type LoggedError = (String, Option<SerializationErrorKind>, String);
 type Instruments = Arc<dyn Fn() -> RemoteInstruments<Message> + Send + Sync>;
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -193,7 +195,7 @@ pub(crate) struct ArteryNode {
   address: UniqueAddress,
   provider: Arc<dyn ActorRefProvider>,
   outbox: Outbox,
-  errors: Arc<Mutex<Vec<(String, String)>>>,
+  errors: Arc<Mutex<Vec<LoggedError>>>,
   instruments: Instruments,
 }
 
@@ -231,7 +233,8 @@ impl ArteryNode {
     let listener = system.function_ref("errors", move |_, message| {
       let error = message.downcast_ref::<Error>().expect("an error");
       let text = error.message().map(ToString::to_string).unwrap_or_default();
-      lock(&noted).push((text, error.cause_message().unwrap_or_default().to_string()));
+      let kind = error.with_cause_ref(SerializationError::kind).expect("nobody else reads the cause");
+      lock(&noted).push((text, kind, error.cause_message().unwrap_or_default().to_string()));
     });
     assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<Error>()));
     let address = UniqueAddress::new(address, u64::from(port));
@@ -360,8 +363,8 @@ impl ArteryNodes {
     b.assert_returned();
   }
 
-  /// Takes the errors that the systems have logged since the last call, each as its text and its cause.
-  pub(crate) fn take_errors(&self) -> [Vec<(String, String)>; 2] {
+  /// Takes the errors that the systems have logged since the last call.
+  pub(crate) fn take_errors(&self) -> [Vec<LoggedError>; 2] {
     self.0.each_ref().map(|side| mem::take(&mut *lock(&side.node.errors)))
   }
 }

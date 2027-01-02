@@ -17,8 +17,9 @@
 //! Encoders that get the messages of Artery itself.
 
 use super::{
-  codec_pipeline::{pipe, record_reports},
+  codec_pipeline::{pipe, record_reports, Failures, Report},
   flush_serializer::FlushSerializer,
+  scripted_failure::ScriptedFailure,
   serializing_system,
 };
 use fraktor_actor_domain::actor::Address;
@@ -52,33 +53,41 @@ pub enum FailedStep {
   Size,
 }
 
+/// How the serializer refuses the envelope.
+#[derive(Clone, Copy)]
+pub struct Refusal {
+  pub step: FailedStep,
+  pub panics: bool,
+  pub failures: Failures,
+}
+
 #[derive(Clone)]
-struct Refusing(FailedStep);
+struct Refusing(Refusal);
 
 impl Refusing {
-  fn check(&self, step: FailedStep) -> Result<(), &'static str> {
-    if self.0 == step {
-      Err("refused")
-    } else {
-      Ok(())
+  fn check(&self, step: FailedStep) -> Result<(), ScriptedFailure> {
+    match self.0 {
+      | Refusal { step: failed, .. } if failed != step => Ok(()),
+      | Refusal { panics: true, failures, .. } => failures.panic("refused"),
+      | Refusal { failures, .. } => Err(failures.returned("refused")),
     }
   }
 }
 
 impl RemoteSerializerPort<Message> for Refusing {
-  type Error = &'static str;
-  fn identifier(&self, _: &Message) -> Result<u32, &'static str> {
+  type Error = ScriptedFailure;
+  fn identifier(&self, _: &Message) -> Result<u32, ScriptedFailure> {
     self.check(FailedStep::Identifier).map(|()| 17)
   }
-  fn manifest<'a>(&'a self, _: &'a Message) -> Result<Cow<'a, str>, &'static str> {
+  fn manifest<'a>(&'a self, _: &'a Message) -> Result<Cow<'a, str>, ScriptedFailure> {
     self.check(FailedStep::Manifest).map(|()| ArteryMessageSerializer::SYSTEM_MESSAGE_ENVELOPE_MANIFEST.into())
   }
-  fn serialize(&self, _: &Message, write: &mut dyn FnMut(&[u8])) -> Result<(), &'static str> {
-    write(&[0; 513][..if self.0 == FailedStep::Size { 513 } else { 1 }]);
+  fn serialize(&self, _: &Message, write: &mut dyn FnMut(&[u8])) -> Result<(), ScriptedFailure> {
+    write(&[0; 513][..if self.0.step == FailedStep::Size { 513 } else { 1 }]);
     self.check(FailedStep::Payload)
   }
-  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Result<Message, &'static str> {
-    Err("unreadable")
+  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Result<Message, ScriptedFailure> {
+    Err(Failures::default().returned("unreadable"))
   }
 }
 
@@ -86,18 +95,18 @@ impl RemoteSerializerPort<Message> for Refusing {
 struct OwnBinding;
 
 impl RemoteSerializerPort<Message> for OwnBinding {
-  type Error = &'static str;
-  fn identifier(&self, _: &Message) -> Result<u32, &'static str> {
+  type Error = ScriptedFailure;
+  fn identifier(&self, _: &Message) -> Result<u32, ScriptedFailure> {
     Ok(FlushSerializer::ID)
   }
-  fn manifest<'a>(&'a self, _: &'a Message) -> Result<Cow<'a, str>, &'static str> {
+  fn manifest<'a>(&'a self, _: &'a Message) -> Result<Cow<'a, str>, ScriptedFailure> {
     Ok(FlushSerializer::MANIFEST.into())
   }
-  fn serialize(&self, _: &Message, _: &mut dyn FnMut(&[u8])) -> Result<(), &'static str> {
+  fn serialize(&self, _: &Message, _: &mut dyn FnMut(&[u8])) -> Result<(), ScriptedFailure> {
     Ok(())
   }
-  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Result<Message, &'static str> {
-    Err("unreadable")
+  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Result<Message, ScriptedFailure> {
+    Err(Failures::default().returned("unreadable"))
   }
 }
 
@@ -140,12 +149,12 @@ pub fn compresses(message: Message) -> bool {
 }
 
 /// Returns whether the stage failed, and what the event stream carried.
-pub fn encode_system_envelope(step: FailedStep) -> (bool, Vec<String>) {
+pub fn encode_system_envelope(refusal: Refusal) -> (bool, Vec<Report>) {
   let mut system = serializing_system::start_system();
   let reports = record_reports(&mut system);
   let frames = Arc::new(EnvelopeBufferPool::new(512, 1));
   let slots = Arc::new(OutboundEnvelopePool::new(1));
-  let mut encoder = pipe(EncoderStage::new(system.downgrade(), 4, frames.clone(), Refusing(step)));
+  let mut encoder = pipe(EncoderStage::new(system.downgrade(), 4, frames.clone(), Refusing(refusal)));
   let peer = UniqueAddress::new(Address::with_host_port("pekko", "peer", "remote", 2500), 4);
   let envelope = SystemMessageDeliveryEnvelope::new(Message::new(String::from("watch")), 1, peer);
   let lease = slots.acquire(OutboundEnvelope::new(Message::new(envelope)));

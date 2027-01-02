@@ -16,6 +16,11 @@
 
 //! Why an envelope is rejected.
 
+use core::{
+  error::Error,
+  fmt::{Display, Formatter, Result},
+};
+
 use fraktor_remote_domain::envelope_header::EnvelopeHeaderError;
 
 /// A malformed envelope.
@@ -39,3 +44,21 @@ pub enum EnvelopeError {
   /// The stage holds no undecoded buffer.
   NothingToDecode,
 }
+
+impl Display for EnvelopeError {
+  fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+    f.write_str(match self {
+      | Self::Header(EnvelopeHeaderError::TooShort) => "the fixed header is short",
+      | Self::Header(EnvelopeHeaderError::UnsupportedVersion) => "the header is from a newer protocol version",
+      | Self::TruncatedSection => "the envelope ends inside a section",
+      | Self::InvalidLiteral => "a literal is too long or not US-ASCII",
+      | Self::InvalidControlPayload => "the control message is unknown or lacks a field",
+      | Self::UnknownActorRef => "no table has the compressed actor reference",
+      | Self::UnknownManifest => "no table has the compressed manifest",
+      | Self::InvalidUserPayload => "the serializer did not read the message",
+      | Self::NothingToDecode => "there is no envelope to decode",
+    })
+  }
+}
+
+impl Error for EnvelopeError {}

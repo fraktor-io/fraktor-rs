@@ -72,7 +72,7 @@ impl RemoteTransportPort for Socket {
   }
 }
 
-/// Strings with serializer `99` and the supplied manifest.
+/// Strings with serializer `99` and the supplied manifest. It panics when it reads `"panic"`.
 struct Strings<'a>(&'a str);
 
 impl RemoteSerializerPort<String> for Strings<'_> {
@@ -92,6 +92,7 @@ impl RemoteSerializerPort<String> for Strings<'_> {
   }
 
   fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<String, ()> {
+    assert_ne!(bytes, b"panic", "the deserializer panics");
     (serializer == 99 && manifest == self.0).then(|| String::from_utf8(bytes.to_vec()).ok()).flatten().ok_or(())
   }
 }
@@ -480,7 +481,7 @@ fn a_pull_during_completion_is_served_after_the_callback() {
   assert!(!socket.drain().is_empty());
 }
 
-/// Strings; `"partial"` writes some bytes and then fails.
+/// Strings; `"partial"` writes some bytes and then fails, and `"panic"` writes some and panics.
 struct FailsAfterWriting;
 
 impl RemoteSerializerPort<String> for FailsAfterWriting {
@@ -496,6 +497,7 @@ impl RemoteSerializerPort<String> for FailsAfterWriting {
 
   fn serialize(&self, message: &String, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {
     write(message.as_bytes());
+    assert_ne!(message, "panic", "the serializer panics");
     if message == "partial" {
       Err(())
     } else {
@@ -514,10 +516,10 @@ fn bytes_of_a_failed_serialization_do_not_reach_the_next_frame() {
   let socket = Socket::default();
   let mut connection =
     OutboundConnection::new(socket.clone(), FailsAfterWriting, TcpMagic::DEFAULT, StreamId::Ordinary, 7);
-  for message in ["first", "partial", "second"] {
+  for message in ["first", "partial", "panic", "second"] {
     connection.push(OutboundItem::User(OutboundEnvelope::new(message.to_owned())));
   }
-  assert_eq!(connection.dropped_messages(), 1);
+  assert_eq!(connection.dropped_messages(), 2);
   let mut framing = TcpFramingDecoder::new(&[TcpMagic::DEFAULT], FrameLimits::DEFAULT);
   framing.offer(&socket.drain()).expect("well-formed frames");
   let mut payloads = Vec::new();
@@ -828,6 +830,7 @@ fn an_undecodable_envelope_is_dropped_and_the_next_frame_is_read() {
     (future_version, EnvelopeError::Header(EnvelopeHeaderError::UnsupportedVersion)),
     (negative_literal, EnvelopeError::InvalidLiteral),
     (unrestorable, EnvelopeError::InvalidControlPayload),
+    (user("panic"), EnvelopeError::InvalidUserPayload),
   ] {
     for split in [false, true] {
       let mut sender = System::new(a.clone(), b.address().clone());

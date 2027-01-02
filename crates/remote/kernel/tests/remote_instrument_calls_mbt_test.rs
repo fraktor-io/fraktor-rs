@@ -240,11 +240,13 @@ impl RemoteClockPort for Ticking {
   }
 }
 
-/// Texts, of which two fail.
+/// Texts, of which four fail.
 struct Texts;
 
 const UNSERIALIZABLE: &str = "unserializable";
 const UNREADABLE: &str = "unreadable";
+const PANICS_WHEN_WRITTEN: &str = "panics when written";
+const PANICS_WHEN_READ: &str = "panics when read";
 
 impl RemoteSerializerPort<String> for Texts {
   type Error = ();
@@ -259,6 +261,7 @@ impl RemoteSerializerPort<String> for Texts {
 
   fn serialize(&self, message: &String, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {
     write(message.as_bytes());
+    assert_ne!(message, PANICS_WHEN_WRITTEN, "the serializer panics");
     if message == UNSERIALIZABLE {
       Err(())
     } else {
@@ -268,6 +271,7 @@ impl RemoteSerializerPort<String> for Texts {
 
   fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<String, ()> {
     assert_eq!((serializer, manifest), (99, "s"));
+    assert_ne!(bytes, PANICS_WHEN_READ.as_bytes(), "the serializer panics");
     String::from_utf8(bytes.to_vec()).ok().filter(|text| text != UNREADABLE).ok_or(())
   }
 }
@@ -610,6 +614,26 @@ fn a_system_message_and_its_reply_arrive_as_they_were_sent() {
       assert_eq!(payload.varint(1), Ok(Some(4)));
     }
     assert_eq!(systems.receive(), (Outcome::Handled, Some(system(message, "text"))));
+  }
+}
+
+// `Codecs.scala:175-184, 693-710`: what the serializer throws does not leave the connection.
+#[test]
+fn a_panic_of_the_serializer_costs_a_system_message_what_an_error_costs() {
+  let mut systems = Systems::new();
+  systems.handshake();
+  for (text, is_sent) in
+    [(UNSERIALIZABLE, false), (PANICS_WHEN_WRITTEN, false), (UNREADABLE, true), (PANICS_WHEN_READ, true)]
+  {
+    let envelope = OutboundEnvelope::new(system(Kind::SystemEnvelope, text));
+    assert_eq!(systems.control.send_system(&envelope), is_sent, "{text}");
+    systems.wire = systems.socket.frame(StreamId::Control).map(|frame| (StreamId::Control, frame));
+    assert_eq!(systems.wire.is_some(), is_sent, "{text}");
+    if is_sent {
+      assert_eq!(systems.receive(), (Outcome::Rejected, None), "{text}");
+    }
+    systems.send(Kind::SystemEnvelope, StreamId::Control, Fault::Nothing, false);
+    assert_eq!(systems.receive(), (Outcome::Handled, Some(system(Kind::SystemEnvelope, "text"))), "after {text}");
   }
 }
 

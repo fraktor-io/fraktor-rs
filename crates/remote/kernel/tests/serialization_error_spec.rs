@@ -26,7 +26,7 @@ mod support {
   #[expect(dead_code, reason = "other tests share this module and use the rest of it")]
   mod test_host;
 
-  pub(super) use artery_nodes::{ArteryNode, ArteryNodes};
+  pub(super) use artery_nodes::{ArteryNode, ArteryNodes, LoggedError};
 }
 
 use std::{
@@ -38,14 +38,50 @@ use std::{
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_selection::ActorSelection, setup::ActorSystemSetup, ActorIdentity, Identify},
   message::Message,
-  serialization::{SerializationSettings, SerializerId},
+  serialization::{
+    setup::{SerializationSetup, SerializerDetails},
+    DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, SerializationSettings,
+    Serializer, SerializerId,
+  },
 };
 use fraktor_remote_kernel::kernel::instrument::RemoteInstruments;
 use fraktor_remote_testkit::FakeClock;
-use support::{ArteryNode, ArteryNodes};
+use support::{ArteryNode, ArteryNodes, LoggedError};
 
 /// `SerializationErrorSpec.scala:26`. No serializer is bound to it.
 struct NotSerializableMsg;
+
+/// A message whose serializer throws an `IllegalArgumentException` with the text of a `NotSerializableException`.
+struct LookalikeMsg;
+
+struct LookalikeSerializer;
+
+impl LookalikeSerializer {
+  const TEXT: &str = "SerializationError { kind: NotSerializable, message: \"No configured serialization-bindings\" }";
+}
+
+impl Serializer for LookalikeSerializer {
+  fn identifier(&self) -> SerializerId {
+    SerializerId::new(89)
+  }
+  fn class_name(&self) -> &str {
+    "LookalikeSerializer"
+  }
+  fn include_manifest(&self) -> bool {
+    false
+  }
+  fn to_binary(&self, _: &Message) -> Result<Vec<u8>, SerializationError> {
+    Err(SerializationError::new(SerializationErrorKind::IllegalArgument, Self::TEXT))
+  }
+  fn deserialize_binary(
+    &self,
+    _: &[u8],
+    _: Option<&SerializableType>,
+    _: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    Ok(Message::new(LookalikeMsg))
+  }
+}
 
 fn no_instruments() -> RemoteInstruments<Message> {
   RemoteInstruments::new(Vec::new(), FakeClock::default(), |_| {})
@@ -61,7 +97,11 @@ struct Fixture {
 
 impl Fixture {
   fn new() -> Self {
-    let mut system = ArteryNode::start("local", 25520, ActorSystemSetup::empty(), no_instruments);
+    let lookalike = SerializationSetup::new(|cx| {
+      let types = vec![cx.types().register::<LookalikeMsg>("LookalikeMsg")];
+      vec![SerializerDetails::new("lookalike", Arc::new(LookalikeSerializer), types)]
+    });
+    let mut system = ArteryNode::start("local", 25520, ActorSystemSetup::empty().with_setup(lookalike), no_instruments);
     // This will cause a deserialization error (`SerializationErrorSpec.scala:33-40`).
     let identifiers = SerializationSettings::default()
       .with_identifier("org.apache.pekko.serialization.ByteArraySerializer", SerializerId::new(-4));
@@ -99,7 +139,7 @@ impl Fixture {
   }
 
   /// Sends `message`, which nobody gets, and returns what each system logs of it (`EventFilter.intercept`).
-  fn expect_failure<M: Send + Sync + 'static>(&mut self, remote: &ActorRef, message: M) -> [Vec<(String, String)>; 2] {
+  fn expect_failure<M: Send + Sync + 'static>(&mut self, remote: &ActorRef, message: M) -> [Vec<LoggedError>; 2] {
     remote.tell(message, self.test_actor.clone());
     self.nodes.settle();
     assert!(self.got.lock().expect("messages").is_empty(), "the message comes back");
@@ -115,10 +155,10 @@ fn be_logged_when_serialize_fails() {
   fixture.expect_echo(&remote, "ping");
 
   let [here, there] = fixture.expect_failure(&remote, NotSerializableMsg);
-  let [(text, cause)] = &here[..] else { panic!("one error: {here:?}") };
+  let [(text, kind, _)] = &here[..] else { panic!("one error: {here:?}") };
   assert_eq!(*text, format!("Failed to serialize message [{}].", type_name::<NotSerializableMsg>()));
   // Pekko filters on the class of the cause, `java.io.NotSerializableException`.
-  assert!(cause.contains("NotSerializable,"), "the kind of the cause is missing: {cause}");
+  assert_eq!(*kind, Some(SerializationErrorKind::NotSerializable), "{here:?}");
   assert_eq!(there, [], "the message reaches the other system");
 
   fixture.expect_echo(&remote, "ping2");
@@ -133,13 +173,30 @@ fn be_logged_when_deserialize_fails() {
 
   let [here, there] = fixture.expect_failure(&remote, b"boom".to_vec());
   assert_eq!(here, [], "the message does not leave its system");
-  let [(text, cause)] = &there[..] else { panic!("one error: {there:?}") };
+  let [(text, kind, _)] = &there[..] else { panic!("one error: {there:?}") };
   assert_eq!(
     text,
     "Failed to deserialize message from [fraktor://local@localhost:25520] with serializer id [4] and manifest []."
   );
   // `Codecs.scala:700-705` logs what the serializer threw.
-  assert!(cause.contains("NotSerializable,"), "the kind of the cause is missing: {cause}");
+  assert_eq!(*kind, Some(SerializationErrorKind::NotSerializable), "{there:?}");
 
   fixture.expect_echo(&remote, "ping2");
+}
+
+/// Negative control of the two cases above: a cause of another class fails them, though its text is that of a
+/// `NotSerializableException`.
+#[test]
+fn a_cause_of_another_class_with_the_same_text_is_rejected() {
+  let mut fixture = Fixture::new();
+  let remote = fixture.identify();
+
+  let [here, there] = fixture.expect_failure(&remote, LookalikeMsg);
+  let [(text, kind, cause)] = &here[..] else { panic!("one error: {here:?}") };
+  assert_eq!(*text, format!("Failed to serialize message [{}].", type_name::<LookalikeMsg>()));
+  assert!(cause.contains("NotSerializable,"), "a check of the text would take this cause: {cause}");
+  assert_eq!(*kind, Some(SerializationErrorKind::IllegalArgument), "{here:?}");
+  assert_eq!(there, [], "the message reaches the other system");
+
+  fixture.expect_echo(&remote, "ping");
 }

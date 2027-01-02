@@ -20,14 +20,16 @@ extern crate fraktor_remote_testkit;
 
 mod support {
   mod codec_pipeline;
-  pub(super) use codec_pipeline::{Binding, Packet, Pipeline};
+  pub(super) use codec_pipeline::{Binding, Failures, Packet, Pipeline};
   mod flush_serializer;
+  mod scripted_failure;
+  pub(super) use scripted_failure::FailureKind;
   mod serializing_system;
   mod stage_pipe;
   mod system_envelopes;
-  pub(super) use system_envelopes::{compresses, encode_system_envelope, log_of_sent, FailedStep};
+  pub(super) use system_envelopes::{compresses, encode_system_envelope, log_of_sent, FailedStep, Refusal};
 }
-use fraktor_actor_kernel::kernel::{actor::logging::LogLevel, message::Message};
+use fraktor_actor_kernel::kernel::{actor::logging::LogLevel, bytes::ByteBufferError, message::Message};
 use fraktor_remote_domain::artery_codec_stage::partition_inbound_lane;
 use fraktor_remote_kernel::kernel::{
   envelope::{EnvelopeHeader, HeaderRef},
@@ -36,10 +38,12 @@ use fraktor_remote_kernel::kernel::{
 use std::{
   any::type_name,
   fmt::{Display, Formatter, Result as FmtResult},
-  panic::{catch_unwind, AssertUnwindSafe},
   time::Duration,
 };
-use support::{compresses, encode_system_envelope, log_of_sent, Binding, FailedStep, Packet, Pipeline};
+use support::{
+  compresses, encode_system_envelope, log_of_sent, Binding, FailedStep, FailureKind, Failures, Packet, Pipeline,
+  Refusal,
+};
 
 #[test]
 fn initial_handshake_and_flush_repeat_in_lane_order() {
@@ -85,15 +89,21 @@ fn cancellation_reclaims_each_pending_copy() {
   stream.assert_returned();
 }
 
+/// `Codecs.scala:175-210, 693-710`: the buffer goes back, and the next message passes on the same stream.
 #[test]
-fn serializer_and_deserializer_unwind_return_their_buffers() {
-  for n in [254, 255] {
+fn serializer_and_deserializer_unwind_return_their_buffers_and_resume() {
+  for (failed, calls) in [(Packet::EncodePanic, &["write"][..]), (Packet::DecodePanic, &["write", "sent"])] {
     let mut stream = Pipeline::new(2, None);
-    let outcome = catch_unwind(AssertUnwindSafe(|| stream.send(Packet::Data(n))));
-    assert!(outcome.is_err() || outcome.unwrap().is_empty());
+    assert!(stream.send(failed).is_empty());
     stream.assert_returned();
-    let events = stream.events.lock().unwrap();
-    assert_eq!(events.as_slice(), if n == 254 { &["write"][..] } else { &["write", "sent"][..] });
+    assert_eq!(stream.events.lock().unwrap().as_slice(), calls);
+    let reports = stream.take_reports();
+    let [(text, Some(FailureKind::IllegalState))] = reports.as_slice() else { panic!("{failed:?}: {reports:?}") };
+    assert!(text.ends_with("serializer unwound"), "{text}");
+    for n in 1..=2 {
+      assert_eq!(stream.send(Packet::Data(n)), [(partition_inbound_lane(2, 2, 4), Packet::Data(n))]);
+      stream.assert_returned();
+    }
   }
 }
 
@@ -217,13 +227,14 @@ fn an_encoding_failure_is_reported_before_the_next_message() {
   let mut stream = Pipeline::new(2, None);
   let name = type_name::<Packet>();
   for (failed, reason) in [
-    (Packet::Data(250), r#"no serializer took the message: "no serializer""#),
-    (Packet::Data(251), r#"the serializer gave no manifest: "no manifest""#),
-    (Packet::Data(252), "the envelope header was not written: InvalidLiteral"),
-    (Packet::EncodeError, r#"the serializer did not write the message: "not serializable""#),
+    (Packet::Data(250), ("no serializer", Some(FailureKind::NotSerializable))),
+    (Packet::Data(251), ("no manifest", Some(FailureKind::NotSerializable))),
+    (Packet::Data(252), ("a literal is too long or not US-ASCII", None)),
+    (Packet::EncodeError, ("not serializable", Some(FailureKind::NotSerializable))),
   ] {
+    let (reason, kind) = reason;
     assert!(stream.encode(failed).is_none());
-    assert_eq!(stream.take_reports(), [format!("Failed to serialize message [{name}]. {reason}")]);
+    assert_eq!(stream.take_reports(), [(format!("Failed to serialize message [{name}]. {reason}"), kind)]);
     stream.assert_returned();
   }
   assert_eq!(stream.send(Packet::Data(1)).len(), 1);
@@ -242,8 +253,8 @@ fn an_oversized_message_is_reported_and_published_as_dropped() {
   assert_eq!(
     stream.take_reports(),
     [
-      format!("Failed to serialize oversized message [{name}]. {reason}"),
-      format!("Data(253) from Some(7) to 2: {reason}"),
+      (format!("Failed to serialize oversized message [{name}]. {reason}"), None),
+      (format!("Data(253) from Some(7) to 2: {reason}"), None),
     ]
   );
   stream.assert_returned();
@@ -253,15 +264,19 @@ fn an_oversized_message_is_reported_and_published_as_dropped() {
 #[test]
 fn every_encoding_failure_of_a_system_message_fails_the_stage() {
   let name = type_name::<SystemMessageDeliveryEnvelope>();
-  for (step, reason) in [
-    (FailedStep::Identifier, r#"no serializer took the message: "refused""#),
-    (FailedStep::Manifest, r#"the serializer gave no manifest: "refused""#),
-    (FailedStep::Payload, r#"the serializer did not write the message: "refused""#),
-    (FailedStep::Size, "the frame exceeds its limit"),
+  let overflow = ByteBufferError::Overflow.to_string();
+  for (step, reason, kind) in [
+    (FailedStep::Identifier, "refused", Some(FailureKind::NotSerializable)),
+    (FailedStep::Manifest, "refused", Some(FailureKind::NotSerializable)),
+    (FailedStep::Payload, "refused", Some(FailureKind::NotSerializable)),
+    (FailedStep::Size, overflow.as_str(), None),
   ] {
-    let (failed, reports) = encode_system_envelope(step);
-    assert_eq!(reports, [format!("Failed to serialize system message [{name}]. {reason}")]);
-    assert!(failed, "the stage goes on after {reason}");
+    for panics in [false, true] {
+      let (failed, reports) = encode_system_envelope(Refusal { step, panics, failures: Failures::default() });
+      let kind = if panics { kind.map(|_| FailureKind::IllegalState) } else { kind };
+      assert_eq!(reports, [(format!("Failed to serialize system message [{name}]. {reason}"), kind)]);
+      assert!(failed, "the stage goes on after {reason}");
+    }
   }
 }
 
@@ -292,9 +307,9 @@ fn a_rejected_payload_is_reported_before_the_next_frame() {
     stream.assert_returned();
     let report = format!(
       "Failed to deserialize message from [{from}] with serializer id [71] and manifest [data]. \
-       the serializer did not read the message: \"unreadable\""
+       unreadable"
     );
-    assert_eq!(stream.take_reports(), [report]);
+    assert_eq!(stream.take_reports(), [(report, Some(FailureKind::NotSerializable))]);
     assert_eq!(stream.send(Packet::Data(1)).len(), 1);
     assert!(stream.take_reports().is_empty());
     stream.associate();

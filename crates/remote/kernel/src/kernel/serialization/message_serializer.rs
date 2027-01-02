@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::sync::{LockFactory, RawLock};
 use fraktor_remote_port::RemoteSerializerPort;
 
-use super::{payload_support::PayloadSupport, SerializedMessage};
+use super::{payload_support::PayloadSupport, SerializedMessage, SerializerFailure};
 use crate::kernel::sync::LockCell;
 
 /// Carries messages over the wire with the serializers of an actor system.
@@ -68,10 +68,11 @@ impl MessageSerializer {
   /// # Errors
   ///
   /// `NotSerializable` when no serializer is bound to the message, and otherwise an error that names
-  /// the message and holds the text of the serializer's own error.
+  /// the message and holds the text of the serializer's own error or panic.
   pub fn serialize(&self, message: &Message) -> Result<SerializedMessage, SerializationError> {
     let serializer = self.serialization()?.find_serializer_for(message)?;
-    PayloadSupport::new(&self.system).serialize(message).map_err(|error| {
+    SerializerFailure::catching(|| PayloadSupport::new(&self.system).serialize(message)).map_err(|failure| {
+      let error = failure.into_error();
       SerializationError::new(
         SerializationErrorKind::Other,
         format!(

@@ -29588,6 +29588,10 @@ nodes:
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/serialization_error_spec.rs
+    tests_not_counted:
+    - test: a_cause_of_another_class_with_the_same_text_is_rejected
+      kind: auxiliary
+      reason: 'Rust negative control for the typed cause of the logged error (#4240): another class with the same text does not match.'
   goal: null
   verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/SerializationTransportInformationSpec.scala
