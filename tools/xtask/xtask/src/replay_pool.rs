@@ -21,7 +21,7 @@ use std::{
 use check_domain::replay_shards::{Shard, SHARDS};
 use plan::Plan;
 pub(crate) use plan::{items, registered_rows};
-use suites::SUITES;
+use suites::all_suites;
 
 use crate::matrix_plan::parse_shard;
 
@@ -61,7 +61,7 @@ fn run(plan: Plan) -> Result<ExitCode, Failure> {
   let root = env::current_dir().map_err(|error| format!("read the current directory: {error}"))?;
   let lists = lists_directory()?;
   let mut tests = Vec::new();
-  for (index, suite) in SUITES.iter().enumerate().filter(|(_, suite)| plan.runs(suite)) {
+  for (index, suite) in all_suites().enumerate().filter(|(_, suite)| plan.runs(suite)) {
     println!("::group::{}", suite.command().join(" "));
     let started = Instant::now();
     let listed = listing::build_and_list(suite, &root, &plan);
@@ -78,7 +78,7 @@ fn run(plan: Plan) -> Result<ExitCode, Failure> {
   }
   // A job may have more shards than crate groups. A shard without a suite still records the plan,
   // so that `mbt-trace-evidence` can tell it from a shard that lost its lists.
-  if plan.is_cached() && !SUITES.iter().any(|suite| plan.runs(suite)) {
+  if plan.is_cached() && !all_suites().any(|suite| plan.runs(suite)) {
     println!("shard {} has no suite", plan.label());
     listing::write_plan(&lists.join("quint-mbt-no-suite.json"), &plan)?;
   }

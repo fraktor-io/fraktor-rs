@@ -4,6 +4,8 @@
 //! Two jobs of `ci.yml` run them: `quint` generates the traces, and `itf-mbt` reads them from
 //! `itf-cache/`. `shards` is the shard of `quint`, and `plan.rs` gives a group its shard of
 //! `itf-mbt`.
+mod tools_suites;
+
 use check_domain::replay_shards::{Group, Shards};
 
 /// `cargo test <args> <filter> -- --ignored`, whose list is recorded under `step` of
@@ -34,10 +36,15 @@ impl Suite {
   }
 }
 
+/// Returns every registered replay suite in build and pool start order.
+pub(super) fn all_suites() -> impl Iterator<Item = &'static Suite> {
+  CRATE_SUITES.iter().chain(tools_suites::TOOLS_SUITES.iter())
+}
+
 /// In the order in which a shard builds them and its pool starts their tests. The actor kernel is
 /// last: its tests are many and short, so they fill the CPUs beside the few long tests of the other
 /// suites.
-pub(super) const SUITES: &[Suite] = &[
+const CRATE_SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(1),
     group:  Group::Actor,
@@ -823,281 +830,5 @@ pub(super) const SUITES: &[Suite] = &[
     step:   "Logged event drop MBT",
     args:   &["-p", "fraktor-actor", "--test", "logged_event_drop_mbt_test"],
     filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "ITF cache domain MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "itf_cache_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "ITF cache layout MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "itf_cache_layout_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "ITF cache push MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "itf_cache_push_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "ITF cache size cap MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "itf_cache_size_cap_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "ITF cache mutant guard MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "itf_cache_mutant_guard_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "Spec layout domain MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "spec_layout_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "Quint PR checks domain MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "quint_pr_checks_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "Spec version domain MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "qnt_spec_lint_version_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "Cluster family domain MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "cluster_family_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "Crate layout domain MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "crate_layout_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "Crate maturity domain MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "crate_maturity_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "Cluster domain MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/actor-architecture/Cargo.toml",
-      "-p",
-      "actor-architecture",
-      "--test",
-      "quint_replays",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "Proof part domain MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "proof_part_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "Release notes domain MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "release_notes_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "Release path MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "release_path_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Tools,
-    step:   "Evidence audit MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/xtask/Cargo.toml",
-      "-p",
-      "workflow-verify",
-      "--test",
-      "selection_mbt",
-    ],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(1),
-    group:  Group::Actor,
-    step:   "Coordination MBT",
-    args:   &["-p", "fraktor-coordination", "--test", "coordination"],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(4),
-    group:  Group::ActorTyped,
-    step:   "Typed delivery MBT",
-    args:   &["--locked", "-p", "fraktor-testkit-typed", "--test", "reliable_delivery_spec"],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::One(4),
-    group:  Group::ActorTyped,
-    step:   "Work pulling MBT",
-    args:   &["-p", "fraktor-actor-typed-kernel", "--test", "work_pulling_mbt_test"],
-    filter: None,
-  },
-  Suite {
-    shards: Shards::Each,
-    group:  Group::KernelSource,
-    step:   "quint-connect MBT",
-    args:   &[
-      "--locked",
-      "--manifest-path",
-      "tools/kernel-source-tests/Cargo.toml",
-      "--lib",
-      "--no-default-features",
-      "--features",
-      "test-support,blocking-api",
-    ],
-    filter: Some("_mbt_test::"),
   },
 ];

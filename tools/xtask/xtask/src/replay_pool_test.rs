@@ -17,7 +17,7 @@ use super::{
   listing::tests_of_shard,
   plan::Plan,
   shard_from,
-  suites::{Suite, SUITES},
+  suites::{all_suites, Suite},
   JOB,
 };
 
@@ -60,15 +60,17 @@ fn misplaced(suites: &[Suite], replays: &[Value]) -> Vec<String> {
 #[test]
 fn one_suite_runs_each_registered_replay() {
   let replays = replays();
+  let suites: Vec<Suite> = all_suites().copied().collect();
   assert!(!replays.is_empty());
-  assert_eq!(misplaced(SUITES, &replays), Vec::<String>::new());
+  assert_eq!(misplaced(&suites, &replays), Vec::<String>::new());
 }
 
 #[test]
 fn a_dropped_or_repeated_suite_is_noticed() {
   let replays = replays();
-  for (index, suite) in SUITES.iter().enumerate() {
-    let mut suites = SUITES.to_vec();
+  let all: Vec<Suite> = all_suites().copied().collect();
+  for (index, suite) in all.iter().enumerate() {
+    let mut suites = all.clone();
     suites.remove(index);
     assert!(!misplaced(&suites, &replays).is_empty(), "nothing misses {:?}", suite.command());
     suites.extend([*suite, *suite]);
@@ -79,10 +81,11 @@ fn a_dropped_or_repeated_suite_is_noticed() {
 /// `scripts/mbt_test_selection.py check` knows one owner for a crate.
 #[test]
 fn the_suites_of_a_crate_run_on_one_shard() {
-  let alone = SUITES.iter().filter(|suite| suite.shards != Shards::Each).count();
+  let alone = all_suites().filter(|suite| suite.shards != Shards::Each).count();
+  let total_suites = all_suites().count();
   let live = Plan::live(Shard { number: 1, shards: SHARDS });
   let mut jobs = vec![(live, alone)];
-  jobs.extend(MatrixSize::ALL.map(|size| (cached(size).remove(0), SUITES.len())));
+  jobs.extend(MatrixSize::ALL.map(|size| (cached(size).remove(0), total_suites)));
   for (job, count) in jobs {
     let mut owners = BTreeMap::<&str, BTreeSet<usize>>::new();
     for (unit, owner) in job.unit_owners() {
@@ -97,7 +100,7 @@ fn the_suites_of_a_crate_run_on_one_shard() {
 
 /// The rows of `replays` that a suite of the shard runs, by their position.
 fn runs_on(plan: &Plan, replays: &[Value]) -> BTreeSet<usize> {
-  let run = |replay: &Value| SUITES.iter().any(|suite| plan.runs(suite) && builds(suite, replay));
+  let run = |replay: &Value| all_suites().any(|suite| plan.runs(suite) && builds(suite, replay));
   replays.iter().enumerate().filter(|(_, replay)| run(replay)).map(|(at, _)| at).collect()
 }
 
@@ -109,7 +112,7 @@ fn the_cached_shards_together_run_each_registered_replay_once() {
     let mut runs: Vec<_> = plans.iter().flat_map(|plan| runs_on(plan, &replays)).collect();
     runs.sort_unstable();
     assert_eq!(runs, (0..replays.len()).collect::<Vec<_>>(), "{size:?}");
-    for suite in SUITES {
+    for suite in all_suites() {
       let shards = plans.iter().filter(|plan| plan.runs(suite)).count();
       assert_eq!(shards, 1, "{size:?}: {:?}", suite.command());
     }
@@ -127,7 +130,7 @@ fn the_planned_shards_end_with_the_heaviest_group() {
   let size = automatic(&items, BUDGET);
   let plans = cached(size);
   let load = |plan: &Plan| {
-    let owns = |group: &Group| SUITES.iter().any(|suite| suite.group == *group && plan.runs(suite));
+    let owns = |group: &Group| all_suites().any(|suite| suite.group == *group && plan.runs(suite));
     Group::ALL.iter().zip(&items).filter(|(group, _)| owns(group)).map(|(_, item)| item.weight).sum::<u64>()
   };
   let loads: Vec<_> = plans.iter().map(load).collect();
@@ -189,10 +192,10 @@ fn a_suite_names_the_group_of_its_crate() {
     }
   }
   let own = |suite: &&Suite| !suite.args.contains(&"--manifest-path");
-  for suite in SUITES.iter().filter(own) {
+  for suite in all_suites().filter(own) {
     assert_eq!(format!("{:?}", suite.group).to_lowercase(), groups[suite.unit()], "{}", suite.unit());
   }
-  let kernel = SUITES.iter().find(|suite| suite.unit() == "tools/kernel-source-tests/Cargo.toml").unwrap();
+  let kernel = all_suites().find(|suite| suite.unit() == "tools/kernel-source-tests/Cargo.toml").unwrap();
   assert_eq!(kernel.group, Group::KernelSource);
 }
 
