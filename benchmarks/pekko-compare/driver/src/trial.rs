@@ -17,6 +17,7 @@ use super::{
   process_usage::ProcessUsage,
   protocol::Backend,
   scenarios::{hold_actors, mpsc_contention, ping_pong, spawn_lifecycle, tell_throughput, Repeat},
+  stream::Streams,
 };
 
 /// Whether any thread panicked. The actor runtime catches the panics of its workers.
@@ -72,12 +73,59 @@ impl Repeat for Batches<'_> {
   }
 }
 
-fn resources(backend: &mut dyn Backend, plan: &Plan, progress: &dyn Fn()) -> Value {
-  let mut batches = Batches { count: plan.memory_batches, progress };
-  ping_pong(&mut batches, backend);
-  tell_throughput(&mut batches, backend);
+/// What a trial measures, started.
+enum Workloads {
+  Actors(Box<dyn Backend>),
+  Streams(Streams),
+}
+
+impl Workloads {
+  fn start(suite: Suite) -> Self {
+    let executor = Executor::ForkJoin(NonZeroUsize::MIN);
+    match suite {
+      | Suite::Classic => Self::Actors(Box::new(FraktorClassic::new(executor))),
+      | Suite::Typed => Self::Actors(Box::new(FraktorTyped::new(executor))),
+      | Suite::Stream => Self::Streams(Streams::new()),
+    }
+  }
+
+  fn run(&mut self, name: &str, batches: &mut impl Repeat) -> Result<(), String> {
+    let unknown = || format!("unknown trial {name:?}");
+    match self {
+      | Self::Actors(backend) => match name {
+        | "ping_pong" => ping_pong(batches, backend.as_mut()),
+        | "tell_throughput" => tell_throughput(batches, backend.as_mut()),
+        | "mpsc_contention" => mpsc_contention(batches, backend.as_mut()),
+        | "spawn_lifecycle" => spawn_lifecycle(batches, backend.as_mut()),
+        | _ => return Err(unknown()),
+      },
+      | Self::Streams(streams) => streams.run(name, batches).ok_or_else(unknown)?,
+    }
+    Ok(())
+  }
+
+  /// Runs `holding` while `count` actors or streams are idle.
+  fn hold(&mut self, count: usize, holding: impl FnOnce()) {
+    match self {
+      | Self::Actors(backend) => hold_actors(backend.as_mut(), count, holding),
+      | Self::Streams(streams) => streams.hold(count, holding),
+    }
+  }
+
+  fn shutdown(self) {
+    match self {
+      | Self::Actors(backend) => backend.shutdown(),
+      | Self::Streams(streams) => streams.shutdown(),
+    }
+  }
+}
+
+fn resources(suite: Suite, workloads: &mut Workloads, plan: &Plan, progress: &dyn Fn()) -> Result<Value, String> {
+  for scenario in suite.mixed() {
+    workloads.run(scenario.id, &mut Batches { count: plan.memory_batches, progress })?;
+  }
   let mut idle = 0.0;
-  hold_actors(backend, plan.actors, || {
+  workloads.hold(plan.held, || {
     progress();
     // Lets the workers park, and the JIT compiler of a JVM finish.
     sleep(plan.settle);
@@ -88,32 +136,28 @@ fn resources(backend: &mut dyn Backend, plan: &Plan, progress: &dyn Fn()) -> Val
     idle = cpu.as_secs_f64() / start.elapsed().as_secs_f64() * 100.0;
     progress();
   });
-  json!({ "held_actors": plan.actors, "idle_cpu_pct": idle, "max_rss_kib": ProcessUsage::read().max_rss_kib })
+  let mut figures = json!({ "idle_cpu_pct": idle, "max_rss_kib": ProcessUsage::read().max_rss_kib });
+  figures[format!("held_{}", suite.held())] = json!(plan.held);
+  Ok(figures)
 }
 
 fn measure(suite: Suite, name: &str, plan: &Plan, progress: &dyn Fn()) -> Result<(Vec<f64>, Value), String> {
-  let executor = Executor::ForkJoin(NonZeroUsize::MIN);
-  let mut backend: Box<dyn Backend> = match suite {
-    | Suite::Classic => Box::new(FraktorClassic::new(executor)),
-    | Suite::Typed => Box::new(FraktorTyped::new(executor)),
+  let mut workloads = Workloads::start(suite);
+  progress();
+  let result = if name == RESOURCES {
+    Some((Vec::new(), resources(suite, &mut workloads, plan, progress)?))
+  } else {
+    let mut sampler = Sampler { plan, progress, result: None };
+    workloads.run(name, &mut sampler)?;
+    sampler.result
   };
   progress();
-  let mut sampler = Sampler { plan, progress, result: None };
-  match name {
-    | "ping_pong" => ping_pong(&mut sampler, backend.as_mut()),
-    | "tell_throughput" => tell_throughput(&mut sampler, backend.as_mut()),
-    | "mpsc_contention" => mpsc_contention(&mut sampler, backend.as_mut()),
-    | "spawn_lifecycle" => spawn_lifecycle(&mut sampler, backend.as_mut()),
-    | RESOURCES => sampler.result = Some((Vec::new(), resources(backend.as_mut(), plan, progress))),
-    | _ => return Err(format!("unknown trial {name:?}")),
-  }
-  progress();
-  backend.shutdown();
-  sampler.result.ok_or_else(|| format!("{name} ran no batches"))
+  workloads.shutdown();
+  result.ok_or_else(|| format!("{name} ran no batches"))
 }
 
-/// Measures `name`, a scenario or [`RESOURCES`]. It panics when a message is lost, a reply is late
-/// or an actor does not stop, and calls `progress` after every batch and every phase.
+/// Measures `name`, a scenario or [`RESOURCES`]. It panics when a message or an element is lost, a
+/// reply is late or an actor does not stop, and calls `progress` after every batch and every phase.
 pub(super) fn run(suite: Suite, name: &str, plan: &Plan, progress: &dyn Fn()) -> Result<Value, String> {
   let report_panic = take_hook();
   set_hook(Box::new(move |panic| {

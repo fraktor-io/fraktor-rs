@@ -53,19 +53,29 @@ trait Backend:
   def shutdown(): Long
 
 object Backend:
-  /** The settings of both APIs: one actor thread, which takes up to five messages from a mailbox in a row. */
-  val config: Config = ConfigFactory
-    .parseString("""
-      pekko.loglevel = OFF
-      pekko.stdout-loglevel = OFF
-      pekko.log-dead-letters = off
-      pekko.actor.default-dispatcher {
-        executor = fork-join-executor
-        fork-join-executor { parallelism-min = 1, parallelism-max = 1 }
-        throughput = 5
-      }
-    """)
-    .withFallback(ConfigFactory.load())
+  /** The settings of every suite: one actor thread, which takes up to five messages from a mailbox in a row.
+    *
+    * All modules of Pekko share the class path, and the `reference.conf` of each adds its extensions to every actor
+    * system. That of `pekko-actor-typed` changes the logger too. Therefore only `extension` is loaded, as in an
+    * application that does not use the other modules. What remains of those are the serializers that they register,
+    * and no trial serializes anything.
+    */
+  def config(extension: Option[String], slf4j: Boolean = false): Config =
+    val extensions = "org.apache.pekko.serialization.SerializationExtension$" +: extension.toSeq
+    ConfigFactory
+      .parseString(s"""
+        pekko.library-extensions = ${extensions.mkString("[\"", "\", \"", "\"]")}
+        pekko.use-slf4j = $slf4j
+        pekko.loglevel = OFF
+        pekko.stdout-loglevel = OFF
+        pekko.log-dead-letters = off
+        pekko.actor.default-dispatcher {
+          executor = fork-join-executor
+          fork-join-executor { parallelism-min = 1, parallelism-max = 1 }
+          throughput = 5
+        }
+      """)
+      .withFallback(ConfigFactory.load())
 
 /** Asks a counter of dead letters for its total. */
 final case class ReadUndelivered(reply: BlockingQueue[Long])

@@ -33,7 +33,9 @@ io.get-coursier:interface 1.0.29-M4 interface-1.0.29-M4.jar a9173f8348005f7a64ae
 nl.big-o:liqp 0.9.2.3 liqp-0.9.2.3.jar 1f7dc450a0e116dcf9be7f7285f531bd59c6f9a88a85377bb0f716678e2d838a MIT
 org.apache.pekko:pekko-actor-typed_3 2.0.0 pekko-actor-typed_3-2.0.0.jar c8519078a39c4b7427deb06fdd8774309db2499126d5b86eab561ab38ffa998a Apache-2.0
 org.apache.pekko:pekko-actor_3 2.0.0 pekko-actor_3-2.0.0.jar 51c1662c80c1318b3843e2687052725c1f13e3768787f8e4002c05cccdef960a Apache-2.0
+org.apache.pekko:pekko-protobuf-v3_3 2.0.0 pekko-protobuf-v3_3-2.0.0.jar 1f247980b810eb7899fcf45e5a8806f3f33fff8eeab65fa9b310d05e1d0c93cb Apache-2.0
 org.apache.pekko:pekko-slf4j_3 2.0.0 pekko-slf4j_3-2.0.0.jar 237922dceee5227f3d34518e77e612123d1cbf64cc5a23a4e4189bd066c424ea Apache-2.0
+org.apache.pekko:pekko-stream_3 2.0.0 pekko-stream_3-2.0.0.jar 461df395b50f6d63852e9f6e8678576f1a56ea5c8991969b441f9ebf2e9d81d4 Apache-2.0
 org.jetbrains:annotations 24.0.1 annotations-24.0.1.jar 61666dbce7e42e6c85b43c04fcfb8293a21dcb55b3c80e869270ce42c01a6b35 Apache-2.0
 org.jline:jline-native 4.0.14 jline-native-4.0.14.jar 72f9da7bef7c2f3c0dbb4eda3f4c0bd012caa047755452a7f40f25e61187fc08 BSD-3-Clause
 org.jline:jline-reader 4.0.14 jline-reader-4.0.14.jar 1c7f57caf0521cdb708c1bb9e4dce2c0988f49672b7bbff1df8edcac7517e073 BSD-3-Clause
@@ -41,6 +43,7 @@ org.jline:jline-terminal 4.0.14 jline-terminal-4.0.14.jar 9698961d2f512b55c47054
 org.jline:jline-terminal-jni 4.0.14 jline-terminal-jni-4.0.14.jar 5af4a6ebb3b935bcef2f9ceb43a544c28810ccb91d2cad1419603fc69f6a64b4 BSD-3-Clause
 org.jsoup:jsoup 1.22.2 jsoup-1.22.2.jar 596785996d3c6df16f544c232d10a9a1d88783b2a4740cf5251cb616f2be704d MIT
 org.nibor.autolink:autolink 0.6.0 autolink-0.6.0.jar a80be030f6386f18111cad9161c0b6983157352a1b59a59e6002172f0d321c04 MIT
+org.reactivestreams:reactive-streams 1.0.4 reactive-streams-1.0.4.jar f75ca597789b3dac58f61857b9ac2e1034a68fa672db35055a8fb4509e325f28 MIT-0
 org.scala-lang.modules:scala-asm 9.9.0-scala-1 scala-asm-9.9.0-scala-1.jar 75ac366e8ecb691e06a7e85041eed0f67919a646e5262fa0901225698c104375 BSD-3-Clause
 org.scala-lang.modules:scala-xml_3 2.1.0 scala-xml_3-2.1.0.jar 48f22343575f4b1d6550eecc42d4b7f0a0d30223c72f015d8d893feab4cbeecd Apache-2.0
 org.scala-lang:scala-library 3.9.0 scala-library.jar b844bf6fb3080c73df6b9c523b7a69b9ef4a980bb15e5c37c35443d1d0b0e0cd Apache-2.0

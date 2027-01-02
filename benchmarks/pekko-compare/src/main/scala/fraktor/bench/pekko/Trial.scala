@@ -8,7 +8,7 @@ final case class Plan(
     warmUpBatches: Int,
     samples: Int,
     batchesPerSample: Int,
-    actors: Int,
+    held: Int,
     settle: FiniteDuration,
     idle: FiniteDuration,
     memoryBatches: Int,
@@ -40,31 +40,28 @@ object Trial:
     val escaped = text.map(c => if c.isControl then ' ' else c).replace("\\", "\\\\").replace("\"", "\\\"")
     s"\"$escaped\""
 
-  /** Measures `name`, a scenario or `resources`, on a fresh backend. It fails when any message is lost, and calls
+  /** Measures `name`, a scenario or `resources`, of `suite`. It fails when a message or an element is lost, and calls
     * `progress` after every batch and every phase.
     */
-  def run(name: String, plan: Plan, timeout: FiniteDuration, progress: () => Unit, start: () => Backend): Trial =
+  def run(suite: Suite, name: String, plan: Plan, timeout: FiniteDuration, progress: () => Unit): Trial =
     // The first reading links the system call and loads classes, which must not count as work of the backend.
     ProcessUsage.read(): Unit
     JvmTotals.read(): Unit
-    val backend = start()
+    val workloads = suite.start(timeout)
     progress()
-    val scenarios = Scenarios(backend, timeout)
-    val (samples, figures) = Scenario.values.find(_.id == name) match
-      case Some(scenario) =>
+    val (samples, figures) =
+      if name == "resources" then (Vector.empty, resources(suite, workloads, plan, progress))
+      else
         val sampler = Sampler(plan, progress)
-        scenarios.run(scenario, sampler)
+        workloads.run(name, sampler)
         sampler.result()
-      case None if name == "resources" => (Vector.empty, resources(scenarios, plan, progress))
-      case None                        => throw IllegalArgumentException(s"unknown trial $name")
     progress()
-    val undelivered = backend.shutdown()
-    if undelivered != 0 then throw ScenarioFailure(s"$undelivered messages became dead letters")
-    Trial(backend.name, name, samples, figures, describeJvm())
+    workloads.shutdown()
+    Trial(workloads.name, name, samples, figures, describeJvm())
 
-  private def resources(scenarios: Scenarios, plan: Plan, progress: () => Unit): Vector[(String, Double)] =
-    for scenario <- Seq(Scenario.PingPong, Scenario.TellThroughput) do
-      scenarios.run(
+  private def resources(suite: Suite, workloads: Workloads, plan: Plan, progress: () => Unit) =
+    for scenario <- suite.mixed do
+      workloads.run(
         scenario,
         batch =>
           for _ <- 0 until plan.memoryBatches do
@@ -72,7 +69,7 @@ object Trial:
             progress(),
       )
     var idle = 0.0
-    scenarios.holdActors(plan.actors):
+    workloads.hold(plan.held):
       progress()
       // Lets the JIT compiler finish and the workers park.
       Thread.sleep(plan.settle.toMillis)
@@ -82,7 +79,7 @@ object Trial:
       val cpu = (after.user + after.system - before.user - before.system).toNanos
       idle = cpu.toDouble / (System.nanoTime() - start) * 100
     Vector(
-      "held_actors" -> plan.actors.toDouble,
+      s"held_${suite.held}" -> plan.held.toDouble,
       "idle_cpu_pct" -> idle,
       "max_rss_kib" -> ProcessUsage.read().maxRssKib.toDouble,
     )

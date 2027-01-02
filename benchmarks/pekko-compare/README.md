@@ -2,9 +2,9 @@
 
 English | [日本語](README.ja.md)
 
-Compares `fraktor-rs` with Apache Pekko v2.0.0 on the JVM (#4187). One driver runs both, alternately and on the same machine. It covers the four default scenarios of `benchmarks/actor-compare`, for the classic and for the typed actors.
+Compares `fraktor-rs` with Apache Pekko v2.0.0 on the JVM (#4187). One driver runs both, alternately and on the same machine. It covers the four default scenarios of `benchmarks/actor-compare`, for the classic and for the typed actors, and the six scenarios of `benchmarks/stream-compare`.
 
-[`benchmarks/actor-compare`](../actor-compare/README.md) compares Rust actor implementations. Do not put its figures next to these: they come from other runs, and there the warm-up is too short for a JVM.
+[`benchmarks/actor-compare`](../actor-compare/README.md) and [`benchmarks/stream-compare`](../stream-compare/README.md) compare Rust implementations. Do not put their figures next to these: they come from other runs, and there the warm-up is too short for a JVM.
 
 ## Running
 
@@ -15,6 +15,7 @@ export JAVA_HOME=/path/to/jdk-25
 benchmarks/pekko-compare/run.sh --smoke /tmp/pekko-compare-smoke
 benchmarks/pekko-compare/run.sh /tmp/pekko-compare
 benchmarks/pekko-compare/run.sh --suite typed /tmp/pekko-compare-typed
+benchmarks/pekko-compare/run.sh --suite stream /tmp/pekko-compare-stream
 ```
 
 `--suite` chooses what is compared. Without it, the classic actors are measured.
@@ -23,11 +24,12 @@ benchmarks/pekko-compare/run.sh --suite typed /tmp/pekko-compare-typed
 | --- | --- |
 | `classic` | `fraktor_classic_std` and `pekko_classic_jvm` |
 | `typed` | `fraktor_typed_std` and `pekko_typed_jvm` |
-| `all` | all four, in one run |
+| `stream` | `fraktor_stream_std` and `pekko_stream_jvm` |
+| `all` | all six, in one run |
 
-`--smoke` takes seconds after the build. It shows that both sides work; its figures mean nothing. The full run takes about 10 minutes per suite. `run.sh` exits 1 when a trial fails, after it has run the other trials and written the files.
+`--smoke` takes seconds after the build. It shows that both sides work; its figures mean nothing. The full run takes about 10 minutes for `classic` and for `typed`, and about 15 minutes for `stream`, which is estimated from single trials. `run.sh` exits 1 when a trial fails, after it has run the other trials and written the files.
 
-To measure one scenario of the JVM side only, run this in `benchmarks/pekko-compare`. The argument is `ping_pong`, `tell_throughput`, `mpsc_contention`, `spawn_lifecycle` or `resources`, with `--smoke` before it for a quick check and `--suite typed` before it for the typed actors. The trial prints its figures as JSON on the last line of standard output:
+To measure one scenario of the JVM side only, run this in `benchmarks/pekko-compare`. The argument is `ping_pong`, `tell_throughput`, `mpsc_contention`, `spawn_lifecycle` or `resources`, with `--smoke` before it for a quick check and `--suite typed` before it for the typed actors. With `--suite stream` it is one of the [stream scenarios](#streams) or `resources`. The trial prints its figures as JSON on the last line of standard output:
 
 ```sh
 sbt --server --java-home "$JAVA_HOME" writeRuntimeClasspath
@@ -45,6 +47,8 @@ cargo test --release --locked --manifest-path benchmarks/pekko-compare/driver/Ca
 `sbt test` skips suites whose result sbt has cached; `testFull` runs all of them.
 
 ## What Is Measured
+
+### Actors
 
 Both sides do the work that [`benchmarks/actor-compare`](../actor-compare/README.md#measured-scenarios) describes. The driver compiles the Rust scenarios of that benchmark, and [`Scenarios.scala`](src/main/scala/fraktor/bench/pekko/Scenarios.scala) repeats them with the same message counts, senders and checks.
 
@@ -75,9 +79,42 @@ The typed actors have the same number of threads and messages per turn. They dif
 
 Every send creates a new immutable message on both sides.
 
-`pekko-actor-typed` is always on the class path of the JVM side. Its `reference.conf` would give the classic actor system typed extensions and the SLF4J logger too, so `ClassicBackend.scala` takes both out again.
+### Streams
 
-**Work is checked, not assumed.** Each actor counts its messages and adds up their values, and every batch compares both with the expected result. A trial fails when a message is lost, a value is wrong, a reply takes longer than 30 s, or Pekko reports a dead letter, which includes the messages left in the mailboxes at the end. The sums also keep the compilers from removing the work. The tests run the scenarios with actors that drop a message, that count without reading, and that never answer, and expect the matching error.
+Both sides do the work that [`benchmarks/stream-compare`](../stream-compare/README.md#measured-scenarios) describes. The driver compiles the Rust graphs and checks of that benchmark, and [`StreamProtocol.scala`](src/main/scala/fraktor/bench/pekko/StreamProtocol.scala) and [`StreamBackend.scala`](src/main/scala/fraktor/bench/pekko/StreamBackend.scala) repeat them. One batch materializes a stream, sends 10,000 elements through it and waits for its completion. The unit is `ns/elem`, the time of the batch divided by 10,000.
+
+| Scenario | Graph | Check |
+| --- | --- | --- |
+| `linear_pipeline` | source, `map` (`x * 3`), `filter` (even values), fold, without an asynchronous boundary | 5,000 elements, checksum depends on the order |
+| `bounded_backpressure` | fast source, asynchronous boundary with a buffer of 64, slow consumer | 10,000 elements, checksum depends on the order |
+| `map_async` | 8 futures in flight, results in the order of the elements | 10,000 elements, checksum depends on the order |
+| `map_async_unordered` | 8 futures in flight, results in the order of completion | 10,000 elements, checksum does not depend on the order |
+| `batch` | fast source, aggregates of up to 32 elements, slow consumer behind a buffer of 1 | all 10,000 elements in 313 to 9,999 aggregates, checksum |
+| `conflate` | the same with aggregates without a limit | all 10,000 elements in 1 to 9,999 aggregates, checksum |
+
+The slow consumer spends 256 rounds of integer arithmetic on each element or aggregate.
+
+| Setting | `fraktor_stream_std` | `pekko_stream_jvm` |
+| --- | --- | --- |
+| Threads and messages per turn | as for the actors: 1 and 5 | as for the actors: 1 and 5 |
+| Materializer | `SystemMaterializer` | `SystemMaterializer` |
+| Buffer of an asynchronous boundary | `Attributes::input_buffer(64, 64)`, and `(1, 1)` before the consumer of aggregates | `Attributes.inputBuffer(64, 64)`, and `(1, 1)` before the consumer of aggregates |
+| `map_async` | the future suspends once and is woken at once | the future runs as a task of its own on the dispatcher |
+| `resources` | each of the six scenarios, then 1,000 idle streams | each of the six scenarios, then 1,000 idle streams |
+
+Note these points when you read the figures:
+
+- **Futures are never complete when the operator gets them.** Pekko passes the result of a completed future on at once, without its bookkeeping, so `Future.successful` would measure a shortcut. Here the future runs on the one dispatcher thread, which is still busy with the operator. A test counts completed futures and expects none.
+- **Buffers.** A test measures that the source gets exactly 64 elements ahead of the consumer. Pekko's default buffer is 16.
+- **`conflate` and `batch` depend on scheduling.** The consumer works once per aggregate, so an implementation that aggregates more leaves its consumer less to do. The harness checks the number of aggregates, but does not report it.
+- **Values.** The elements of Pekko's operators are objects, and its fold creates a new tally for each element. `fraktor-rs` holds elements and tally in place. Both are what the APIs offer.
+- **`filter` of `fraktor-rs`** belongs to `FlowWithContext`, so its `linear_pipeline` carries a context without a size.
+
+### Both
+
+All modules of Pekko share the class path of the JVM side. The `reference.conf` of `pekko-stream` adds the system materializer to every actor system, and that of `pekko-actor-typed` adds the typed extensions and the SLF4J logger. `Backend.config` in [`Protocol.scala`](src/main/scala/fraktor/bench/pekko/Protocol.scala) therefore loads only what the measured API needs. Only the serializers of the other modules remain registered.
+
+**Work is checked, not assumed.** Each actor counts its messages and adds up their values, and every batch compares both with the expected result. A trial fails when a message is lost, a value is wrong, a reply takes longer than 30 s, or Pekko reports a dead letter, which includes the messages left in the mailboxes at the end. The sums also keep the compilers from removing the work. The tests run the scenarios with actors that drop a message, that count without reading, and that never answer, and expect the matching error. A stream reports the number of its elements and a checksum when it completes, and every batch checks both. The tests run the streams with an element missing, with two elements swapped and without aggregation, and expect the matching error.
 
 **Warm-up.** Every trial runs 1,000 batches before its first sample. The JVM then goes on until it is steady, which takes at least 10 s:
 
@@ -97,16 +134,16 @@ A JVM that is not steady after 120 s fails the trial. It is never measured cold.
 
 | File | Content |
 | --- | --- |
-| `results.json` | The time or rate of each scenario, with the fields of the `results.json` of `benchmarks/actor-compare` and `p999`. |
-| `resource-results.json` | Memory and CPU time, with the fields of the `resource-results.json` of `benchmarks/actor-compare`. |
+| `results.json` | The time or rate of each scenario, with the fields of the `results.json` of `benchmarks/actor-compare` and `benchmarks/stream-compare`, and `p999`. |
+| `resource-results.json` | Memory and CPU time, with the fields of the `resource-results.json` of the same benchmarks. |
 | `trials.json` | What every process printed: all samples, CPU time in user and kernel mode, warm-up time, and for the JVM the number and time of garbage collections and the time of the JIT compiler while the samples were taken. |
 
 The [columns](../actor-compare/README.md#statistics-tables) are defined as in `benchmarks/actor-compare`. Note these points:
 
-- A sample is the mean of 500 batches, so the percentiles describe the spread of the samples and **not the latency of single messages**. A full run has 45 samples per scenario, so `p99` and `p999` lie between the two slowest (or, for a rate, fastest) samples.
+- A sample is the mean of 500 batches, so the percentiles describe the spread of the samples and **not the latency of single messages or elements**. A full run has 45 samples per scenario, so `p99` and `p999` lie between the two slowest (or, for a rate, fastest) samples.
 - `low` and `high` enclose the median with 95% confidence, from the order statistics of the samples. Samples of one process depend on each other, so the real uncertainty is larger.
 - `req_per_s` is the rate at the mean time.
-- `resource-results.json` holds only what means the same on both sides: `max_rss_kib`, `idle_cpu_pct`, and the CPU load, CPU time per million messages and kernel share of the three message scenarios. The heap figures of `benchmarks/actor-compare` come from a counting Rust allocator and have no JVM counterpart.
+- `resource-results.json` holds only what means the same on both sides: `max_rss_kib`, `idle_cpu_pct`, and the CPU load, CPU time per million messages or elements and kernel share of the three message scenarios and of the six stream scenarios. The heap figures of the Rust benchmarks come from a counting allocator and have no JVM counterpart.
 - CPU time and RSS come from `getrusage(RUSAGE_SELF)` on both sides. They include every thread of the process, so also the garbage collector and the JIT compiler. `cpu_batches` is the number of measured batches, and `warm_up_batches` leaves out the additional warm-up of the JVM.
 - `ping_pong` with one actor thread says little about the speed of an application. Compare figures only within one run.
 
@@ -121,7 +158,7 @@ Scala 3.9 is the latest LTS line that Apache Pekko v2.0.0 runs its tests on; its
 [`dependencies.lock`](dependencies.lock) lists every artifact that the build resolves, the Scala compiler and its tools included, with its version, SHA-256 and SPDX license. `sbt dependencyAuditCheck` compares the resolved artifacts with it and runs before every compilation and test, and before `run.sh` measures. It fails when
 
 - an artifact is missing, new or changed, or
-- the license in a POM is not one of `Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `Unicode-3.0` and `MPL-2.0`. Unknown names, unknown URLs and missing licenses fail as well. The only exception is `MIT-0` for `org.reactivestreams:reactive-streams`, which `pekko-stream` needs; the present build does not resolve it.
+- the license in a POM is not one of `Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `Unicode-3.0` and `MPL-2.0`. Unknown names, unknown URLs and missing licenses fail as well. The only exception is `MIT-0` for `org.reactivestreams:reactive-streams`, which `pekko-stream` needs. No other artifact may carry it.
 
 The audit does not cover sbt itself and the JDK, which are tools and not part of this repository. The dependencies of the driver are checked by `cargo deny` like those of every other `Cargo.lock`.
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Builds both sides and measures them alternately:
-# run.sh [--smoke] [--suite classic|typed|all] <output directory>. The default suite is `classic`.
+# run.sh [--smoke] [--suite classic|typed|stream|all] <output directory>. The default suite is `classic`.
 set -euo pipefail
 
-options='^((--smoke|--suite (classic|typed|all))( |$))*$'
+options='^((--smoke|--suite (classic|typed|stream|all))( |$))*$'
 if [[ $# -lt 1 || ${*: -1} == -* ]] || ! [[ "${*:1:$#-1}" =~ $options ]]; then
-  echo "usage: run.sh [--smoke] [--suite classic|typed|all] <output directory>" >&2
+  echo "usage: run.sh [--smoke] [--suite classic|typed|stream|all] <output directory>" >&2
   exit 2
 fi
 : "${JAVA_HOME:?set JAVA_HOME to a JDK 25}"

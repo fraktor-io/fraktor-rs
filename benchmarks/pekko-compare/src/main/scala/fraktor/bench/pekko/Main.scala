@@ -3,10 +3,26 @@ package fraktor.bench.pekko
 
 import scala.concurrent.duration.*
 
-/** Which API of the actors a trial measures, and how to start its backend. */
-enum Suite(val id: String, val start: FiniteDuration => Backend):
-  case Classic extends Suite("classic", ClassicBackend(_))
-  case Typed extends Suite("typed", TypedBackend(_))
+/** Which API a trial measures, and how to start it. */
+enum Suite(val id: String, val start: FiniteDuration => Workloads):
+  case Classic extends Suite("classic", timeout => Scenarios(ClassicBackend(timeout), timeout))
+  case Typed extends Suite("typed", timeout => Scenarios(TypedBackend(timeout), timeout))
+  case Stream extends Suite("stream", timeout => StreamScenarios(StreamBackend(timeout), timeout))
+
+  /** The scenarios, each of which has a trial of its own. */
+  def scenarios: Seq[String] = this match
+    case Classic | Typed => Scenario.values.toSeq.map(_.id)
+    case Stream          => Workload.values.toSeq.map(_.id)
+
+  /** The scenarios that the `resources` trial runs. */
+  def mixed: Seq[String] = this match
+    case Classic | Typed => Seq(Scenario.PingPong, Scenario.TellThroughput).map(_.id)
+    case Stream          => scenarios
+
+  /** What the `resources` trial holds idle. */
+  def held: String = this match
+    case Classic | Typed => "actors"
+    case Stream          => "streams"
 
 /** Runs one trial in this process and prints it as the last line of standard output. */
 object Main:
@@ -17,7 +33,7 @@ object Main:
     */
   private val StallLimit = 90.seconds
 
-  /** What to run: the trial, how much of it, and with which API, or `None` when `args` ask for nothing valid. */
+  /** What to run: the trial, how much of it, and of which suite, or `None` when `args` ask for nothing valid. */
   def parse(args: Seq[String], plan: Plan = Plan.Full, suite: Suite = Suite.Classic): Option[(String, Plan, Suite)] =
     args match
       case "--smoke" +: rest       => parse(rest, Plan.Smoke, suite)
@@ -32,7 +48,7 @@ object Main:
         watchdog.start: () =>
           System.err.println(s"the trial made no progress for $StallLimit")
           Runtime.getRuntime.halt(1)
-        try println(Trial.run(name, plan, Timeout, () => watchdog.progress(), () => suite.start(Timeout)).json)
+        try println(Trial.run(suite, name, plan, Timeout, () => watchdog.progress()).json)
         catch
           case failure: Exception =>
             System.err.println(failure)
@@ -40,5 +56,6 @@ object Main:
       case None =>
         System.err.println(
           s"usage: [--smoke] [--suite ${Suite.values.map(_.id).mkString("|")}] " +
-            s"<${Scenario.values.map(_.id).mkString("|")}|resources>")
+            "<name>, where <name> is resources or a scenario: " +
+            Suite.values.map(suite => suite.scenarios.mkString(s"${suite.id}: ", "|", "")).mkString(", "))
         sys.exit(2)

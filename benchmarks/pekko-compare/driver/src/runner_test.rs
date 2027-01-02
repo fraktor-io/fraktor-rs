@@ -26,7 +26,7 @@ fn printed() -> Value {
 }
 
 fn read(output: &Value) -> Result<Value, String> {
-  read_output(&Plan::SMOKE, PEKKO, "ping_pong", &format!("a line of the log\n{output}\n"))
+  read_output(&Plan::SMOKE, Suite::Classic, PEKKO, "ping_pong", &format!("a line of the log\n{output}\n"))
 }
 
 #[test]
@@ -56,23 +56,49 @@ fn a_trial_that_did_other_work_is_refused() {
 
 #[test]
 fn a_trial_of_the_other_suite_is_refused() {
-  let refusal = read_output(&Plan::SMOKE, Suite::Typed.pekko(), "ping_pong", &printed().to_string());
+  let refusal = read_output(&Plan::SMOKE, Suite::Typed, Suite::Typed.pekko(), "ping_pong", &printed().to_string());
   assert_eq!(refusal, Err("the trial printed the figures of \"pekko_classic_jvm\"/\"ping_pong\"".into()));
 }
 
 #[test]
 fn every_trial_of_fraktor_prints_what_the_driver_reads() {
-  for suite in [Suite::Classic, Suite::Typed] {
-    for name in SCENARIOS.iter().map(|scenario| scenario.id).chain([RESOURCES]) {
+  for suite in [Suite::Classic, Suite::Typed, Suite::Stream] {
+    for name in suite.trials() {
       let steps = Cell::new(0);
       let output = trial::run(suite, name, &Plan::SMOKE, &|| steps.set(steps.get() + 1)).expect("run the trial");
-      // The start, the end and every batch. `resources` runs two batches and holds idle actors, whose
-      // start and end count.
-      let batches = if name == RESOURCES { 2 } else { Plan::SMOKE.warm_up_batches + Plan::SMOKE.measured_batches() };
+      // The start, the end and every batch. `resources` runs one batch of some scenarios and holds
+      // idle actors or streams, whose start and end count.
+      let mixed = if suite == Suite::Stream { 6 } else { 2 };
+      let batches =
+        if name == RESOURCES { mixed } else { Plan::SMOKE.warm_up_batches + Plan::SMOKE.measured_batches() };
       let held = if name == RESOURCES { 2 } else { 0 };
       assert_eq!(steps.get(), 2 + batches + held, "{suite:?} {name}");
-      read_output(&Plan::SMOKE, suite.fraktor(), name, &output.to_string())
+      read_output(&Plan::SMOKE, suite, suite.fraktor(), name, &output.to_string())
         .unwrap_or_else(|error| panic!("{suite:?} {name}: {error}"));
     }
+  }
+}
+
+#[test]
+fn a_trial_that_holds_the_wrong_things_is_refused() {
+  let printed = json!({
+    "implementation": Suite::Stream.pekko(),
+    "trial": RESOURCES,
+    "samples_ns": [],
+    "figures": { "held_streams": 16, "idle_cpu_pct": 0.5, "max_rss_kib": 1024 },
+  });
+  let read =
+    |suite, output: &Value| read_output(&Plan::SMOKE, suite, Suite::Stream.pekko(), RESOURCES, &output.to_string());
+  assert_eq!(read(Suite::Stream, &printed), Ok(printed.clone()));
+  assert_eq!(read(Suite::Classic, &printed), Err("held_actors is null, not 16".into()));
+  let mut fewer = printed;
+  fewer["figures"]["held_streams"] = json!(15);
+  assert_eq!(read(Suite::Stream, &fewer), Err("held_streams is 15, not 16".into()));
+}
+
+#[test]
+fn a_scenario_of_another_suite_is_refused() {
+  for (suite, name) in [(Suite::Classic, "batch"), (Suite::Typed, "map_async"), (Suite::Stream, "ping_pong")] {
+    assert_eq!(trial::run(suite, name, &Plan::SMOKE, &|| ()), Err(format!("unknown trial {name:?}")));
   }
 }

@@ -15,6 +15,7 @@ scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-Werror", "-Wun
 libraryDependencies ++= Seq(
   "org.apache.pekko" %% "pekko-actor" % "2.0.0",
   "org.apache.pekko" %% "pekko-actor-typed" % "2.0.0",
+  "org.apache.pekko" %% "pekko-stream" % "2.0.0",
   "org.scalatest" %% "scalatest-funsuite" % "3.2.20" % Test,
 )
 

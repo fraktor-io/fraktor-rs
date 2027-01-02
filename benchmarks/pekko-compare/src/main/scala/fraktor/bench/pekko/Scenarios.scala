@@ -9,6 +9,21 @@ import scala.concurrent.duration.FiniteDuration
 trait Repeat:
   def repeat(batch: () => Unit): Unit
 
+/** The scenarios of a suite on a running implementation. */
+trait Workloads:
+  /** The name of the implementation. */
+  def name: String
+
+  def run(scenario: String, batches: Repeat): Unit
+
+  /** Runs `holding` while `count` actors or streams are idle, each of which has handled one message or element. */
+  def hold(count: Int)(holding: => Unit): Unit
+
+  /** Stops everything and fails when a message was not delivered. */
+  def shutdown(): Unit
+
+def unknownTrial(name: String): Nothing = throw IllegalArgumentException(s"unknown trial $name")
+
 enum Scenario(val id: String, val messagesPerBatch: Long):
   case PingPong extends Scenario("ping_pong", 2 * Scenario.Rounds)
   case TellThroughput extends Scenario("tell_throughput", Scenario.Messages)
@@ -22,17 +37,26 @@ object Scenario:
   val Producers = 4
 
 /** The scenarios of `benchmarks/actor-compare/benches/actor_compare/scenarios.rs`, with the same checks. */
-final class Scenarios(backend: Backend, timeout: FiniteDuration):
+final class Scenarios(backend: Backend, timeout: FiniteDuration) extends Workloads:
   import Scenario.*
+
+  override val name: String = backend.name
+
+  override def run(scenario: String, batches: Repeat): Unit =
+    run(Scenario.values.find(_.id == scenario).getOrElse(unknownTrial(scenario)), batches)
+
+  override def shutdown(): Unit =
+    val undelivered = backend.shutdown()
+    if undelivered != 0 then throw ScenarioFailure(s"$undelivered messages became dead letters")
 
   def run(scenario: Scenario, batches: Repeat): Unit = scenario match
     case PingPong       => pingPong(batches)
     case TellThroughput => receiveBatches(batches, tellRange(_, 0, Messages))
     case MpscContention => mpscContention(batches)
-    case SpawnLifecycle => batches.repeat(() => holdActors(Actors)(()))
+    case SpawnLifecycle => batches.repeat(() => hold(Actors)(()))
 
   /** Spawns `count` actors, waits until each has answered one message, runs `holding`, and stops them. */
-  def holdActors(count: Int)(holding: => Unit): Unit =
+  override def hold(count: Int)(holding: => Unit): Unit =
     val actors = Running(count, None)
     val reply = replies[Receipt]()
     for (actor, id) <- actors.refs.zipWithIndex do actor.send(Work.Probe(id, reply))

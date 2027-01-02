@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Measures `fraktor-rs` and Apache Pekko on the JVM alternately, one process per trial, and writes
 //! `results.json`, `resource-results.json` and `trials.json`. The fraktor side compiles the
-//! scenarios, the checks and the backend of `benchmarks/actor-compare`.
+//! scenarios, the checks and the backends of `benchmarks/actor-compare` and
+//! `benchmarks/stream-compare`.
 
 use std::{
   env::{args, var},
@@ -28,6 +29,7 @@ mod sample_statistics;
 #[path = "../../../actor-compare/benches/actor_compare/scenarios.rs"]
 #[expect(dead_code, reason = "the pair and burst scenarios belong to the thread-count comparison")]
 mod scenarios;
+mod stream;
 mod trial;
 mod watchdog;
 
@@ -40,7 +42,7 @@ use watchdog::Watchdog;
 /// timeouts in a row, so that a missing reply is reported as such. `Main.scala` has the same limit.
 const STALL_LIMIT: Duration = Duration::from_secs(90);
 
-const USAGE: &str = "usage: fraktor-pekko-compare-driver [--smoke] [--suite classic|typed|all] \
+const USAGE: &str = "usage: fraktor-pekko-compare-driver [--smoke] [--suite classic|typed|stream|all] \
                      (--classpath <file> --out <dir> | --trial <name>)";
 
 struct Options {
