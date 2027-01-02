@@ -29,12 +29,12 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::error::IllegalStateError;
-use fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider;
-use fraktor_actor_kernel::kernel::actor::Status;
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, ClassicActorSystemProvider, Props, Status};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::{ErrorMessage, StatusReply, StatusReplyAck};
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
-use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behaviors};
+use fraktor_actor_typed_kernel::{actor_ref::ActorRef, adapter::classic::ClassicActorRefOps, behavior::Behaviors};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -173,6 +173,21 @@ fn produce_asked_elements_in_order() {
   kit.shutdown_test_kit();
 }
 
+/// A classic actor that stops at once.
+struct Stopping;
+
+impl Actor for Stopping {
+  fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let me = ctx.self_ref();
+    ctx.stop(&me);
+    Ok(())
+  }
+
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
 /// A question that a narrowed reference turns into the one of its actor.
 struct Whisper(String, ActorRef<String>);
 
@@ -200,6 +215,54 @@ fn a_narrowed_target_gets_converted_questions() {
   kit.shutdown_test_kit();
   assert_eq!(replies.unwrap(), ["HELLO!!!"; 2]);
   assert_eq!(pairs.unwrap(), Vec::from_iter((0..3).map(|n| ("HELLO!!!".to_owned(), n))));
+}
+
+/// Asks `target`, which has terminated, one question, and checks the dead letter and the failure that it ends with.
+fn assert_asks_a_terminated_target(kit: &mut ActorTestKit, target: &ActorRef<Whisper>, within: Timeout) {
+  let dead_letters = kit.create_dead_letter_probe();
+  let classic = target.classic_ref().expect("a classic reference");
+  let system_dead_letters = kit.system().classic_system().dead_letters();
+  let asked = Arc::new(Mutex::new(None));
+  let seen = Arc::clone(&asked);
+  let flow = ActorFlow::ask(1, target, within, move |text, to: ActorRef<String>| {
+    *seen.lock().unwrap() = to.classic_ref();
+    Whisper(text, to)
+  });
+  let failure = collect(kit, vec!["hello".to_owned()], flow.unwrap(), || {}).unwrap_err();
+
+  let letter = dead_letters.receive_message();
+  let text = letter.with_message(|Asking(text, _): &Asking| text.clone());
+  assert_eq!(text.as_deref(), Some("HELLO"), "the actor of {classic} takes another type of question");
+  assert_eq!(letter.recipient(), &classic);
+  // `AbstractDispatcher.scala:51` puts the dead letters in the place of no sender.
+  assert_eq!(letter.sender(), &system_dead_letters, "the question names a sender");
+  assert_eq!(asked.lock().unwrap().as_ref(), Some(&system_dead_letters), "nobody takes the reply");
+  let question = type_name::<Whisper>();
+  assert_eq!(failure, format!("Recipient [{classic}] had already been terminated. Message of type [{question}]."));
+}
+
+// `AskSupport.scala:403-406` sends the question to a terminated recipient with `actorRef ! message`, where no sender is
+// in scope, and then fails the ask with a text that names the type of the question. It looks at the recipient before
+// it looks at the timeout.
+#[test]
+fn a_terminated_target_gets_converted_questions_from_no_sender() {
+  let mut kit = ActorTestKit::new("ActorFlowTerminated");
+  let typed = kit.spawn(Behaviors::stopped::<Asking>());
+  let system = kit.system().classic_system().downgrade();
+  let adapted = system.system_actor_of(Props::new(|| Stopping), "adapted").unwrap().to_typed::<Asking>();
+  for target in [typed, adapted] {
+    let classic = target.classic_ref().expect("a classic reference");
+    let deadline = Instant::now() + dilated(Duration::from_secs(5));
+    while !classic.is_terminated() {
+      assert!(Instant::now() < deadline, "{classic} goes on");
+      system.run_until_idle();
+      yield_now();
+    }
+    for within in [timeout(), Timeout::new(Duration::ZERO)] {
+      assert_asks_a_terminated_target(&mut kit, &target.narrow::<Whisper>(), within);
+    }
+  }
+  kit.shutdown_test_kit();
 }
 
 #[test]
