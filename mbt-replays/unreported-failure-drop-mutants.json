@@ -23,10 +23,11 @@
     "crates/actor/kernel/src/kernel/executor/executor_value.rs",
     "crates/actor/kernel/src/kernel/executor/internal_task_executor.rs",
     "crates/actor/kernel/src/kernel/executor/timing/reply_address.rs",
+    "crates/actor/kernel/src/kernel/pattern/ask_protocol.rs",
     "crates/actor/kernel/src/kernel/quiet_drop.rs",
     "crates/actor/kernel/src/kernel/routing/routed_endpoint.rs",
     "crates/actor/kernel/src/kernel/routing/scatter_gather/reply.rs",
-    "crates/actor/kernel/src/kernel/routing/tail_chopping/reply.rs"
+    "crates/actor/kernel/src/kernel/routing/tail_chopping/routees.rs"
   ],
   "manifest": "tools/kernel-source-tests/Cargo.toml",
   "target": "kernel_source_tests",

@@ -32,6 +32,7 @@ use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel::kernel::actor::Actor;
@@ -39,11 +40,13 @@ use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Status;
 use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
-use fraktor_actor_kernel::kernel::routing::{AskTimeoutError, Broadcast};
+use fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic;
+use fraktor_actor_kernel::kernel::routing::{AskTimeoutError, Broadcast, Routee, Router};
 use fraktor_actor_port::Clock;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::{TestLatch, TestProbe};
@@ -425,4 +428,138 @@ fn tail_chopping_rejects_zero_interval_without_asking_routees() {
   assert_eq!(received.len(), 1);
   let status = received[0].downcast_ref::<Status>().expect("Status::Failure");
   assert!(status.cause().is_some_and(|cause| cause.is::<ScheduleError>()));
+}
+
+/// Keeps the address that each question came from, and answers nothing by itself.
+struct Silent(Arc<Mutex<Vec<ActorRef>>>);
+
+impl Actor for Silent {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    self.0.lock().unwrap().push(context.sender());
+    Ok(())
+  }
+}
+
+/// Makes `count` silent routees, and returns them with the addresses that they are asked from.
+fn silent_routees(system: &mut ActorSystem, count: usize) -> (Vec<ActorRef>, Arc<Mutex<Vec<ActorRef>>>) {
+  let asked = Arc::<Mutex<Vec<ActorRef>>>::default();
+  let routees = (0..count)
+    .map(|_| {
+      let asked = Arc::clone(&asked);
+      system.actor_of(Props::new(move || Silent(Arc::clone(&asked))))
+    })
+    .collect();
+  system.run_until_idle();
+  (routees, asked)
+}
+
+fn dead_letters_of(system: &mut ActorSystem) -> Arc<Mutex<Vec<DeadLetter>>> {
+  let letters = Arc::<Mutex<Vec<DeadLetter>>>::default();
+  let heard = Arc::clone(&letters);
+  let listener = system.function_ref("letters", move |_, message| {
+    heard.lock().unwrap().extend(message.downcast_ref::<DeadLetter>().cloned());
+  });
+  assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()));
+  letters
+}
+
+/// Sends a question to `routees` with a `within` of 300 ms and an interval of 100 ms.
+fn chop(system: &mut ActorSystem, routees: &[ActorRef], asker: &ActorRef) {
+  let logic = TailChoppingRoutingLogic::new(Duration::from_millis(300), Duration::from_millis(100));
+  let routees = routees.iter().cloned().map(Routee::ActorRef).collect();
+  Router::new(Arc::new(logic), routees).route(Message::new("question"), asker.clone(), &system.dead_letters());
+  system.run_until_idle();
+}
+
+fn ask_failure(reply: &Message) -> String {
+  let cause = reply.downcast_ref::<Status>().and_then(Status::cause).expect("a failure");
+  cause.downcast_ref::<AskTimeoutError>().expect("a failure of the ask").message().to_owned()
+}
+
+// `promise.completeWith(ref.ask(message))` (`TailChopping.scala:95-96`) fails at once for a routee that
+// `isTerminated` (`AskSupport.scala:371-374`), and the routee gets the question without a sender.
+#[test]
+fn a_terminated_routee_fails_the_delivery_at_once() {
+  let (mut system, clock, probe, replies) = new_world("TailChoppingTerminatedSpec");
+  let (routees, asked) = silent_routees(&mut system, 2);
+  let letters = dead_letters_of(&mut system);
+  system.stop(&routees[0]);
+  system.stop(&routees[1]);
+  system.run_until_idle();
+
+  chop(&mut system, &routees, &probe);
+
+  let failure = ask_failure(replies.lock().unwrap().first().expect("the sender is answered without a deadline"));
+  let of = |routee: &ActorRef| format!("Recipient [{routee}] had already been terminated. Message of type [&str].");
+  assert!(routees.iter().any(|routee| failure == of(routee)), "{failure}");
+  assert_eq!(letters.lock().unwrap().len(), 1, "the question is a dead letter");
+  assert!(routees.contains(letters.lock().unwrap()[0].recipient()));
+
+  clock.advance(Duration::from_secs(1));
+  system.run_until_idle();
+  assert_eq!(replies.lock().unwrap().len(), 1, "nobody else is asked, and no deadline follows");
+  assert!(asked.lock().unwrap().is_empty());
+  assert_eq!(letters.lock().unwrap().len(), 1);
+}
+
+// `PromiseActorRef` ends `within` after its own question (`AskSupport.scala:724-746`). What comes later is a
+// dead letter that names the address (`AskSupport.scala:615-619`).
+#[test]
+fn a_reply_after_the_deadline_of_its_round_is_a_dead_letter() {
+  let (mut system, clock, probe, replies) = new_world("TailChoppingLateReplySpec");
+  let (routees, asked) = silent_routees(&mut system, 1);
+  let letters = dead_letters_of(&mut system);
+  chop(&mut system, &routees, &probe);
+  let address = asked.lock().unwrap()[0].clone();
+
+  clock.advance(Duration::from_millis(299));
+  system.run_until_idle();
+  assert!(!address.is_terminated(), "the address waits until its deadline");
+  clock.advance(Duration::from_millis(1));
+  system.run_until_idle();
+  assert!(address.is_terminated(), "the deadline stops the address");
+  // Both deadlines are due in one tick. That of the delivery goes to the dispatcher of the router
+  // (`LightArrayRevolverScheduler.scala:403-407`), and that of the ask ends on the scheduler itself
+  // (`AskSupport.scala:727`), so the asker hears of the routee.
+  let failure = ask_failure(&replies.lock().unwrap()[0]);
+  assert!(
+    failure.starts_with(&format!("Ask timed out on [{}] after [300 ms]. Message of type [", routees[0])),
+    "{failure}"
+  );
+
+  address.tell("late", routees[0].clone());
+  system.run_until_idle();
+
+  let letters = letters.lock().unwrap();
+  assert_eq!(letters.len(), 1, "the late reply is a dead letter");
+  assert_eq!(letters[0].message().downcast_ref::<&str>(), Some(&"late"));
+  assert_eq!(letters[0].recipient(), &address);
+  assert_eq!(letters[0].sender(), &routees[0]);
+  assert_eq!(replies.lock().unwrap().len(), 1);
+}
+
+// The `onComplete` of the promise cancels the rounds and the deadline of the delivery alone
+// (`TailChopping.scala:106-111`), so the second address still takes a reply for an interval.
+#[test]
+fn the_address_of_a_later_round_outlives_the_delivery() {
+  let (mut system, clock, probe, replies) = new_world("TailChoppingLaterRoundSpec");
+  let (routees, asked) = silent_routees(&mut system, 2);
+  let letters = dead_letters_of(&mut system);
+  chop(&mut system, &routees, &probe);
+  for _ in 0..3 {
+    clock.advance(Duration::from_millis(100));
+    system.run_until_idle();
+  }
+  assert_eq!(replies.lock().unwrap().len(), 1, "the delivery has timed out");
+  let second = asked.lock().unwrap()[1].clone();
+  assert!(!second.is_terminated(), "the second round has its own deadline");
+
+  second.tell("late", second.no_sender());
+  assert!(letters.lock().unwrap().is_empty(), "the ask of the second round takes the reply");
+  assert!(second.is_terminated());
+  second.tell("later", second.no_sender());
+  system.run_until_idle();
+
+  assert_eq!(letters.lock().unwrap().len(), 1, "an address takes one reply");
+  assert_eq!(replies.lock().unwrap().len(), 1);
 }

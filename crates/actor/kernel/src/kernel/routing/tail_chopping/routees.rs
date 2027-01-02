@@ -21,18 +21,20 @@ use core::time::Duration;
 
 use fraktor_actor_domain::routing::{TailChoppingSchedule, TailChoppingStep};
 
-use super::{TailChoppingReply, TailChoppingRequest};
+use super::TailChoppingRequest;
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::scheduler::{ScheduleError, TaskExecutor};
+use crate::kernel::actor::scheduler::{InlineTaskExecutor, ScheduleError, TaskExecutor};
 use crate::kernel::actor::Status;
 use crate::kernel::draw_count::{draw, DrawCount};
 use crate::kernel::drop_one_by_one::DropOneByOne;
-use crate::kernel::execution_context::{submit, SubmitFailure};
+use crate::kernel::execution_context::{report_panic_of, submit, SubmitFailure};
 use crate::kernel::execution_host::resume_panic;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::{Message, UntakenMessage};
+use crate::kernel::pattern::AskError;
 use crate::kernel::routing::{AskTimeoutError, CustomRoutee, Routee, RouterDeliveryError};
 use crate::kernel::sync::{Arc, Weak};
+use crate::kernel::timing::timeout::Timeout;
 use crate::kernel::UserValue;
 
 #[cfg(test)]
@@ -216,18 +218,9 @@ impl Rounds {
     let TailChoppingStep::SendTo(index) = step else {
       return;
     };
-    // `TailChopping.scala:84,96` asks with `Timeout(within)`, which checks `within` against the
-    // scheduler before sending to the routee (`AskSupport.scala:728`).
-    if let Err(cause) = system.check_router_delay(self.within) {
-      self.request.complete(Message::new(Status::failure(cause)));
-      return;
-    }
     let routee = self.order.get(index).and_then(|&position| self.routees.get(position)).map(|routee| &**routee);
-    if let (Some(routee @ (Routee::ActorRef(_) | Routee::ActorSelection(_))), Some(message)) =
-      (routee, self.message.as_ref())
-    {
-      let reply = TailChoppingReply::start(&system, &self.request);
-      routee.send(message.clone(), reply);
+    if let (Some(routee), Some(message)) = (routee, self.message.as_ref()) {
+      self.ask(routee, message.clone());
     }
     if !arm_next {
       return;
@@ -236,6 +229,40 @@ impl Rounds {
     if let Ok(key) = system.arm_router_deadline(self.interval, Some(&self.context), Box::new(move || next.run())) {
       request.set_interval_key(generation, key);
     }
+  }
+
+  /// Asks `routee`, and completes the request with what its ask ends with, as
+  /// `promise.completeWith(ref.ask(message))` does (`TailChopping.scala:93-102`).
+  ///
+  /// The ask has a reply address and a deadline of its own, `within` after this round begins
+  /// (`AskSupport.scala:724-746`), and both outlive the request. A routee that has already been
+  /// terminated, and a deadline that the scheduler does not take, fail the ask and the request at
+  /// once (`AskSupport.scala:371-382`). A routee that is neither an actor nor a selection is not
+  /// asked, and the round passes.
+  fn ask(&self, routee: &Routee, message: Message) {
+    let (within, question) = (Timeout::new(self.within), message.payload_type_name());
+    let asked = match routee {
+      | Routee::ActorRef(actor) => actor.ask_question(within, question, None, |_| message),
+      | Routee::ActorSelection(selection) => selection.ask_question(within, question, None, |_| message),
+      | Routee::Several(_) | Routee::Custom(_) | Routee::NoRoutee => return,
+    };
+    let request = Arc::clone(&self.request);
+    // `completeWith` runs on the parasitic context, whose reporter prints the panic of a report. The
+    // routee that replies goes on.
+    asked.into_on_complete(move |result| {
+      report_panic_of(|| request.complete(Self::answer_of(result)), &InlineTaskExecutor::new());
+    });
+  }
+
+  /// What `pipeTo` sends for the end of an ask (`PipeToSupport.scala:31-36`).
+  fn answer_of(result: Result<Message, AskError>) -> Message {
+    let failure = match result {
+      | Ok(reply) => return reply,
+      | Err(AskError::AskTimedOut(cause)) => Status::failure(cause),
+      | Err(AskError::Failed(cause)) => Status::from_cause_arc(cause),
+      | Err(error @ AskError::WaitTimedOut) => Status::failure(error),
+    };
+    Message::new(failure)
   }
 }
 

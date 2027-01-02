@@ -15,20 +15,18 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Tail-chopping router: the routing logic, its per-message routees, and the
-//! request, reply, and state that track one delivery.
+//! request and state that track one delivery.
 //!
 //! Mirrors `org.apache.pekko.routing.TailChoppingRoutingLogic` and
 //! `TailChoppingRoutees` (`TailChopping.scala`).
 
 mod dispatched_routing_logic;
-mod reply;
 mod request;
 mod routees;
 mod state;
 mod tail_chopping_routing_logic;
 
 pub(crate) use dispatched_routing_logic::DispatchedTailChoppingRoutingLogic;
-pub(crate) use reply::TailChoppingReply;
 pub(crate) use request::TailChoppingRequest;
 pub(crate) use routees::TailChoppingRoutees;
 pub(crate) use state::TailChoppingState;

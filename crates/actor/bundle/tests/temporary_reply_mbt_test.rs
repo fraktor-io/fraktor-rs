@@ -21,12 +21,14 @@
 //! model remembers beside them, such as a deadline or a watch, shows in one of
 //! them in a later step: a deadline that is gone gives no outcome, and a watch
 //! that is gone gives no notice.
+//!
+//! `tail_chopping_ask_mbt_test` replays the reply addresses of a tail-chopping router.
 
 mod support {
-  #[expect(dead_code, reason = "this replay plays the runs of the spec and takes no random walks")]
   mod replay_trail;
   pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
 }
+mod tail_chopping_ask_mbt_test;
 
 use std::cell::RefCell;
 use std::error::Error;

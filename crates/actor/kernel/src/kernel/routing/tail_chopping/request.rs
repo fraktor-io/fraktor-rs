@@ -58,10 +58,6 @@ impl TailChoppingRequest {
     }
   }
 
-  pub(crate) fn dead_letters(&self) -> &ActorRef {
-    &self.dead_letters
-  }
-
   /// Advances the candidate schedule by one step and returns the next step,
   /// whether another interval timer should be armed, and the generation token
   /// for that interval timer.
@@ -117,23 +113,18 @@ impl TailChoppingRequest {
     }
   }
 
-  /// Completes this request with `message` if it has not yet completed.
-  pub(crate) fn complete(&self, message: Message) {
-    self.complete_with(message, || {});
-  }
-
-  /// Completes this request with `message`, invokes `on_completion` outside the
-  /// lock, cancels pending timers, and pipes the winning message to `sender` on
-  /// the router's dispatcher (`routing/TailChopping.scala:112`).
+  /// Completes this request with `message` if it has not yet completed: cancels
+  /// pending timers outside the lock, and pipes the winning message to `sender` on
+  /// the router's dispatcher (`routing/TailChopping.scala:106-112`). The asks of
+  /// the rounds go on to their own end.
   ///
   /// # Panics
   ///
   /// Panics when the report of a dispatcher that refuses to send does. It stands for the one of
   /// the `onComplete` on the same future (`routing/TailChopping.scala:108-112`), and leaves
-  /// whatever completes the promise: the task of the deadline, or the reply of a routee.
-  pub(crate) fn complete_with(&self, message: Message, on_completion: impl FnOnce()) {
+  /// whatever completes the promise: the task of the deadline, or the ask of a round.
+  pub(crate) fn complete(&self, message: Message) {
     let (winner, timers) = self.end();
-    on_completion();
     self.cancel_timers(timers);
     if let Some(recipient) = winner {
       let sender = self.dead_letters.clone();

@@ -18,6 +18,7 @@ use alloc::string::String;
 use core::any::Any;
 use core::time::Duration;
 use std::panic::{panic_any, resume_unwind};
+use std::sync::Mutex;
 
 use fraktor_actor_port::thread::{NewThread, ThreadFactory};
 use fraktor_actor_port::{Clock, WakeSignal, WakeSignalFactory};
@@ -30,9 +31,7 @@ use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::error::ActorInitializationError;
-use crate::kernel::actor::scheduler::{
-  FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler, TaskExecutor,
-};
+use crate::kernel::actor::scheduler::{FnSchedulerTask, LightArrayRevolverScheduler, Scheduler, TaskExecutor};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
@@ -46,7 +45,7 @@ use crate::kernel::executor::{FunctionBoundary, ShardBoundary};
 use crate::kernel::message::Message;
 use crate::kernel::routing::routed_endpoint::RoutedEndpoint;
 use crate::kernel::routing::scatter_gather::{ScatterGatherReply, ScatterGatherRequest};
-use crate::kernel::routing::tail_chopping::{TailChoppingReply, TailChoppingRequest};
+use crate::kernel::routing::tail_chopping::TailChoppingRoutingLogic;
 use crate::kernel::routing::{CustomRoutee, Resizer, RoundRobinRoutingLogic, Routee, Router};
 use crate::kernel::tests::{ChannelBoundary, CondvarSignal, StdLockFactory, UnwindCatcher};
 
@@ -144,12 +143,18 @@ pub(super) fn end_gathered_reply(faults: &Faults) {
 }
 
 pub(super) fn end_tail_reply(faults: &Faults) {
-  let system = system();
-  let tables = tables_of(&system);
-  let context = Arc::new(InlineTaskExecutor::new());
-  let (sender, dead_letters) = (system.dead_letters(), system.dead_letters());
-  let request = Arc::new(TailChoppingRequest::new(1, sender, dead_letters, Arc::downgrade(&tables), context));
-  end_watched_reply(faults, &system, &TailChoppingReply::start(&tables, &request));
+  let mut system = system();
+  let asked = Arc::new(Mutex::new(None));
+  let address = Arc::clone(&asked);
+  let routee = system.function_ref("routee", move |sender: Option<&ActorRef>, _: Message| {
+    *address.lock().unwrap() = sender.cloned();
+  });
+  let logic = TailChoppingRoutingLogic::new(Duration::from_secs(60), Duration::from_secs(1));
+  let router = Router::new(Arc::new(logic), [Routee::ActorRef(routee)].into());
+  router.route(Message::new("work"), system.dead_letters(), &system.dead_letters());
+  system.run_until_idle();
+  let reply = asked.lock().unwrap().take().expect("the routee is asked");
+  end_watched_reply(faults, &system, &reply);
 }
 
 /// A clock that panics once the test says so.

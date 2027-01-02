@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/tail_chopping_ask_contract.qnt",
+  "source": "crates/actor/bundle/tests/tail_chopping_ask_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "temporary_reply_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "positive",
+  "negative_controls": [
+    "tail-chopping-ask-mutants"
+  ],
+  "test": "tail_chopping_ask_mbt_test::tail_chopping_ask_matches_quint_spec"
+}
