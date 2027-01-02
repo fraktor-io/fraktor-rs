@@ -51,7 +51,7 @@ The settings match those of `fraktor_classic_std` in that benchmark:
 
 Every send creates a new immutable message on both sides.
 
-**Work is checked, not assumed.** Each actor counts its messages and adds up their values, and every batch compares both with the expected result. A trial fails when a message is lost, a value is wrong, a reply takes longer than 30 s, or Pekko reports a dead letter. The sums also keep the compilers from removing the work. The tests run the scenarios with actors that drop a message, that count without reading, and that never answer, and expect the matching error.
+**Work is checked, not assumed.** Each actor counts its messages and adds up their values, and every batch compares both with the expected result. A trial fails when a message is lost, a value is wrong, a reply takes longer than 30 s, or Pekko reports a dead letter, which includes the messages left in the mailboxes at the end. The sums also keep the compilers from removing the work. The tests run the scenarios with actors that drop a message, that count without reading, and that never answer, and expect the matching error.
 
 **Warm-up.** Every trial runs 1,000 batches before its first sample. The JVM then goes on until it is steady, which takes at least 10 s:
 
@@ -60,6 +60,8 @@ Every send creates a new immutable message on both sides.
 - the heap in use after a garbage collection did not grow by more than 5% in them. Without two collections in these windows there is nothing to compare, and the rule does not apply.
 
 A JVM that is not steady after 120 s fails the trial. It is never measured cold.
+
+**Stalls.** A trial has no fixed time limit as long as it makes progress. When no batch and no other step ends for 90 s, the process reports the stall and exits 1.
 
 **One trial, one process.** A trial runs one scenario and takes 15 samples of 500 batches, so that no scenario affects the JIT compiler or the heap of another. The trial `resources` measures memory and idle CPU instead: it runs a few batches, holds 1,000 idle actors for 1 s, and then reads the CPU time of the next 200 ms. Run it without `-Xms` and `-Xmx`, because a fixed heap would decide the result.
 

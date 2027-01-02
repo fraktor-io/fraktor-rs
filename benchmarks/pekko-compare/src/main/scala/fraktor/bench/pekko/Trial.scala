@@ -40,29 +40,40 @@ object Trial:
     val escaped = text.map(c => if c.isControl then ' ' else c).replace("\\", "\\\\").replace("\"", "\\\"")
     s"\"$escaped\""
 
-  /** Measures `name`, a scenario or `resources`, on a fresh backend. It fails when any message is lost. */
-  def run(name: String, plan: Plan, timeout: FiniteDuration, start: () => Backend): Trial =
+  /** Measures `name`, a scenario or `resources`, on a fresh backend. It fails when any message is lost, and calls
+    * `progress` after every batch and every phase.
+    */
+  def run(name: String, plan: Plan, timeout: FiniteDuration, progress: () => Unit, start: () => Backend): Trial =
     // The first reading links the system call and loads classes, which must not count as work of the backend.
     ProcessUsage.read(): Unit
     JvmTotals.read(): Unit
     val backend = start()
+    progress()
     val scenarios = Scenarios(backend, timeout)
     val (samples, figures) = Scenario.values.find(_.id == name) match
       case Some(scenario) =>
-        val sampler = Sampler(plan)
+        val sampler = Sampler(plan, progress)
         scenarios.run(scenario, sampler)
         sampler.result()
-      case None if name == "resources" => (Vector.empty, resources(scenarios, plan))
+      case None if name == "resources" => (Vector.empty, resources(scenarios, plan, progress))
       case None                        => throw IllegalArgumentException(s"unknown trial $name")
+    progress()
     val undelivered = backend.shutdown()
     if undelivered != 0 then throw ScenarioFailure(s"$undelivered messages became dead letters")
     Trial(backend.name, name, samples, figures, describeJvm())
 
-  private def resources(scenarios: Scenarios, plan: Plan): Vector[(String, Double)] =
+  private def resources(scenarios: Scenarios, plan: Plan, progress: () => Unit): Vector[(String, Double)] =
     for scenario <- Seq(Scenario.PingPong, Scenario.TellThroughput) do
-      scenarios.run(scenario, batch => for _ <- 0 until plan.memoryBatches do batch())
+      scenarios.run(
+        scenario,
+        batch =>
+          for _ <- 0 until plan.memoryBatches do
+            batch()
+            progress(),
+      )
     var idle = 0.0
     scenarios.holdActors(plan.actors):
+      progress()
       // Lets the JIT compiler finish and the workers park.
       Thread.sleep(plan.settle.toMillis)
       val (before, start) = (ProcessUsage.read(), System.nanoTime())
@@ -84,13 +95,16 @@ object Trial:
     )
 
 /** Warms the JVM up until it is steady, then times the samples. */
-final class Sampler(plan: Plan) extends Repeat:
+final class Sampler(plan: Plan, progress: () => Unit) extends Repeat:
   private var measured: Option[(Vector[Double], Vector[(String, Double)])] = None
 
   def result(): (Vector[Double], Vector[(String, Double)]) =
     measured.getOrElse(throw ScenarioFailure("the scenario ran no batches"))
 
-  override def repeat(batch: () => Unit): Unit =
+  override def repeat(work: () => Unit): Unit =
+    val batch = () =>
+      work()
+      progress()
     for _ <- 0 until plan.warmUpBatches do batch()
     val windows = warmUp(batch)
     val samples = Array.ofDim[Double](plan.samples)

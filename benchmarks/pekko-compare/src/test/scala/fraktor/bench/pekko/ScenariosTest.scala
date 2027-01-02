@@ -5,13 +5,12 @@ import scala.concurrent.duration.*
 
 import org.scalatest.funsuite.AnyFunSuite
 
+import TestTime.{ dilated, timeout }
+
 /** Runs the scenarios on real actor systems, with correct and with deliberately broken actors. */
 final class ScenariosTest extends AnyFunSuite:
-  private val factor = sys.env.get("FRAKTOR_TEST_TIME_FACTOR").fold(1)(_.toInt)
-  private val timeout = (30 * factor).seconds
-
   /** How long a batch with a lost message is waited for. */
-  private val lossTimeout = (2 * factor).seconds
+  private val lossTimeout = 2.seconds.dilated
 
   private def failure(scenario: Scenario, timeout: FiniteDuration)(worker: ActorInit => Worker): String =
     val backend = ClassicBackend(timeout, worker)
@@ -49,18 +48,19 @@ final class ScenariosTest extends AnyFunSuite:
     assert(failure(Scenario.PingPong, lossTimeout)(DeafWorker(_)) == s"ping-pong: no reply within $lossTimeout")
   }
 
-  test("a message to a stopped actor counts as undelivered") {
-    val backend = ClassicBackend(timeout)
-    val stopped = replies[Receipt]()
-    val actor = backend.spawnBatch(Vector(ActorInit(0, stopped, None))).head
-    actor ! Work.Stop
-    awaitReply(stopped, "stop", timeout)
-    // One thread runs all actors, so the answer of the guardian comes after the actor has closed its mailbox.
-    backend.spawnBatch(Vector.empty)
-    actor ! Work.Tell(1)
-    backend.spawnBatch(Vector.empty)
-    assert(backend.shutdown() == 1)
-  }
+  for (moment, worker) <- Seq[(String, ActorInit => Worker)](
+      "right before" -> (Worker(_)),
+      "during" -> (LingeringWorker(_)),
+    )
+  do
+    test(s"messages that become dead letters $moment the shutdown count as undelivered") {
+      for round <- 1 to 5 do
+        val backend = ClassicBackend(timeout, worker)
+        val actor = backend.spawnBatch(Vector(ActorInit(0, replies(), None))).head
+        actor ! Work.Stop
+        for value <- 1 to 1_000 do actor ! Work.Tell(value)
+        assert(backend.shutdown() == 1_000, s"in round $round")
+    }
 
 /** Loses one message. */
 private final class DroppingWorker(init: ActorInit) extends Worker(init):
@@ -73,3 +73,10 @@ private final class IdleWorker(init: ActorInit) extends Worker(init):
 /** Ignores everything. */
 private final class DeafWorker(init: ActorInit) extends Worker(init):
   override def receive: Receive = { case _ => () }
+
+/** Keeps its mailbox open for a while after it was told to stop, so that the messages in it become dead letters late. */
+private final class LingeringWorker(init: ActorInit) extends Worker(init):
+  override def receive: Receive = { case Work.Stop =>
+    super.receive(Work.Stop)
+    Thread.sleep(100.millis.dilated.toMillis)
+  }

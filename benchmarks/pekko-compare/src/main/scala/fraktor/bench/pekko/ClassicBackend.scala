@@ -2,13 +2,13 @@
 package fraktor.bench.pekko
 
 import java.util.concurrent.BlockingQueue
-import java.util.concurrent.atomic.AtomicLong
 
 import scala.concurrent.Await
 import scala.concurrent.duration.FiniteDuration
 
 import com.typesafe.config.ConfigFactory
 import org.apache.pekko.actor.{ Actor, ActorRef, ActorSystem, AllDeadLetters, Props, SupervisorStrategy }
+import org.apache.pekko.pattern.gracefulStop
 
 private final case class SpawnBatch(actors: Vector[ActorInit], reply: BlockingQueue[Vector[ActorRef]])
 
@@ -19,17 +19,24 @@ private final class Guardian(worker: ActorInit => Worker) extends Actor:
     reply.put(actors.map(init => context.actorOf(Props(worker(init)))))
   }
 
-private final class DeadLetterCounter(undelivered: AtomicLong) extends Actor:
-  override def receive: Receive = { case _: AllDeadLetters => undelivered.incrementAndGet() }
+private final case class ReadUndelivered(reply: BlockingQueue[Long])
+
+private final class DeadLetterCounter extends Actor:
+  private var undelivered = 0L
+
+  override def receive: Receive = {
+    case _: AllDeadLetters      => undelivered += 1
+    case ReadUndelivered(reply) => reply.put(undelivered)
+  }
 
 /** Apache Pekko's classic actors on one dispatcher thread, as `fraktor_classic_std` runs. */
 final class ClassicBackend(timeout: FiniteDuration, worker: ActorInit => Worker = Worker(_)) extends Backend:
   override val name: String = "pekko_classic_jvm"
 
-  private val undelivered = AtomicLong()
   private val system = ActorSystem("CompareClassic", ClassicBackend.config)
   private val guardian = system.actorOf(Props(Guardian(worker)))
-  system.eventStream.subscribe(system.actorOf(Props(DeadLetterCounter(undelivered))), classOf[AllDeadLetters])
+  private val deadLetters = system.actorOf(Props(DeadLetterCounter()))
+  system.eventStream.subscribe(deadLetters, classOf[AllDeadLetters])
 
   override def spawnBatch(actors: Vector[ActorInit]): Vector[ActorRef] =
     val reply = replies[Vector[ActorRef]]()
@@ -37,8 +44,14 @@ final class ClassicBackend(timeout: FiniteDuration, worker: ActorInit => Worker 
     awaitReply(reply, "spawn", timeout)
 
   override def shutdown(): Long =
-    Await.result(system.terminate(), timeout)
-    undelivered.get()
+    try
+      // Stops the workers first: whatever is left in their mailboxes has then been published as dead letters. The
+      // counter reads its messages in order, so that its reply covers all of them.
+      Await.result(gracefulStop(guardian, timeout), timeout)
+      val reply = replies[Long]()
+      deadLetters.tell(ReadUndelivered(reply), ActorRef.noSender)
+      awaitReply(reply, "shutdown", timeout)
+    finally Await.result(system.terminate(), timeout): Unit
 
 private object ClassicBackend:
   private val config = ConfigFactory
