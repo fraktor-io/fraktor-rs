@@ -37,11 +37,11 @@ const IN_CHILD: &str = "FRAKTOR_REGISTRY_AND_WAIT_CHILD";
 /// How the failure of a spec without a registry reads.
 pub(super) const REGISTRY_MISSING: &str = "the spec uses an EventSinkRegistry";
 /// No case takes so long.
-const AMPLE: Duration = Duration::from_secs(5);
+pub(super) const AMPLE: Duration = Duration::from_secs(5);
 /// Long enough for a call to start its wait.
-const SHORT: Duration = Duration::from_millis(20);
+pub(super) const SHORT: Duration = Duration::from_millis(20);
 
-fn dilated(time: Duration) -> Duration {
+pub(super) fn dilated(time: Duration) -> Duration {
   TestTimeFactor::from_env().dilated(time)
 }
 
@@ -83,13 +83,13 @@ impl Reader {
 }
 
 /// An event of the test that runs `on_level` once, as the registry asks for its level.
-struct Asked<F> {
+pub(super) struct Asked<F> {
   on_level: Cell<Option<F>>,
   mdc: Mdc,
 }
 
 impl<F> Asked<F> {
-  fn new(on_level: F) -> Self {
+  pub(super) fn new(on_level: F) -> Self {
     Self { on_level: Cell::new(Some(on_level)), mdc: empty_mdc() }
   }
 }
