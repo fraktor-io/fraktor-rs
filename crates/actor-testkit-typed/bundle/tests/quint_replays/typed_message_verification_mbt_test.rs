@@ -339,7 +339,7 @@ fn register(types: &mut SerializableTypes) -> Vec<SerializableType> {
     types.register::<GetRoutees>(GET_ROUTEES),
     types.register::<&'static str>(TEXT_NAME),
   ];
-  types.register_no_verification::<Sample<MARKED>>("replay.Marked");
+  types.register_no_verification::<Sample<MARKED>>("replay.Marked").expect("the name is free");
   types.register::<Sample<PEKKO_NAMED>>("org.apache.pekko.PekkoNamed");
   types.register::<Sample<PEKKO_SERIALIZABLE>>("org.apache.pekko.PekkoSerializable");
   types.register::<Sample<JAVA_SERIALIZABLE>>("replay.JavaSerializable");

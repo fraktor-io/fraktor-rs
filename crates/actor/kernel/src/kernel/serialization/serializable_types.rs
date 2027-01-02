@@ -18,6 +18,8 @@
 
 use alloc::{
   collections::{BTreeMap, BTreeSet},
+  format,
+  string::String,
   vec::Vec,
 };
 use core::any::{Any, TypeId};
@@ -29,7 +31,7 @@ use crate::kernel::{
   sync::{arc_dyn, Arc},
 };
 
-use super::SerializableType;
+use super::{SerializableType, SerializationError, SerializationErrorKind};
 
 /// How a message of a type becomes the scope of a deployment. Pekko casts with the class at run time.
 type ScopeCast = fn(&Message) -> Option<Arc<dyn Scope>>;
@@ -141,16 +143,45 @@ impl SerializableTypes {
   /// `org.apache.pekko.actor.NoSerializationVerificationNeeded`, as a class that
   /// mixes in the marker is one in Pekko.
   ///
-  /// Returns the type descriptor used by programmatic bindings.
+  /// Returns the type descriptor used by programmatic bindings. Registering the
+  /// type again under the same name changes nothing.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics as [`register`](Self::register) does.
-  pub fn register_no_verification<T: NoSerializationVerificationNeeded>(&mut self, name: &str) -> SerializableType {
+  /// Returns an error of the kind [`SerializationErrorKind::IllegalArgument`],
+  /// and registers nothing, when `name` belongs to another type, to an abstract
+  /// type or to the marker itself, when the name of the marker belongs to a
+  /// concrete type, or when the marker is declared as a subtype of `T`.
+  pub fn register_no_verification<T: NoSerializationVerificationNeeded>(
+    &mut self,
+    name: &str,
+  ) -> Result<SerializableType, SerializationError> {
+    if let Some(conflict) = self.marker_conflict(TypeId::of::<T>(), name) {
+      return Err(SerializationError::new(SerializationErrorKind::IllegalArgument, conflict));
+    }
     let ty = self.register_name::<T>(name);
     self.register_abstract(Self::NO_VERIFICATION_NEEDED);
     self.declare_subclass(name, Self::NO_VERIFICATION_NEEDED);
-    ty
+    Ok(ty)
+  }
+
+  /// Returns why the concrete type `type_id` cannot get the marker under `name`, if it cannot.
+  fn marker_conflict(&self, type_id: TypeId, name: &str) -> Option<String> {
+    let marker_name = Self::NO_VERIFICATION_NEEDED;
+    if name == marker_name {
+      return Some(format!("serialization name [{name}] belongs to the marker"));
+    }
+    if self.by_name(name).is_some_and(|existing| existing.type_id != Some(type_id)) {
+      return Some(format!("serialization name [{name}] belongs to another type"));
+    }
+    let marker = self.by_name(marker_name)?;
+    if marker.type_id.is_some() {
+      return Some(format!("serialization name [{marker_name}] belongs to a concrete type"));
+    }
+    let marked = SerializableType { type_id: Some(type_id), name: Arc::from(name) };
+    self
+      .is_assignable_from(&marked, marker)
+      .then(|| format!("inheritance cycle detected: [{name}] cannot inherit from [{marker_name}]"))
   }
 
   /// The scope that a message is. `None` when its type was not registered with

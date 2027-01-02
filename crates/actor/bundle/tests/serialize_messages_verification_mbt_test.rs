@@ -309,7 +309,7 @@ impl World {
       cx.types().register::<Writable>(WRITABLE);
       cx.types().register::<WriterThrows>(WRITER_THROWS);
       cx.types().register::<ReaderThrows>(READER_THROWS);
-      cx.types().register_no_verification::<Marked>("replay.Marked");
+      cx.types().register_no_verification::<Marked>("replay.Marked").expect("the name is free");
       cx.types().register::<PekkoNamed>("org.apache.pekko.PekkoNamed");
       cx.types().register::<PekkoSerializable>(PEKKO_SERIALIZABLE);
       cx.types().register::<JavaSerializable>(JAVA_SERIALIZABLE);
