@@ -18,7 +18,7 @@ use crate::{
   rules::{
     body_uses::Body,
     drop_isolated_field::{self, GUARDS, TypeParams, held_types, is_one_of},
-    user_params::{FUNCTIONS, Function, is_bounded, names_function, param_name},
+    user_params::{FUNCTIONS, Function, is_bounded, is_owned, names_function, param_name},
   },
   sink::Sink,
   source_file::SourceFile,
@@ -63,9 +63,10 @@ impl Rule for DropIsolatedFunctions {
 }
 
 /// The names that stand for a function of the user in one file, whatever item they belong to.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct FunctionNames {
-  /// Type parameters that a `struct`, an `enum` or an `impl` bounds by `Fn`, `FnMut` or `FnOnce`.
+  /// Type parameters that a `struct`, an `enum` or an `impl` bounds by `Fn`, `FnMut` or `FnOnce`. Those of a function
+  /// count in that function only.
   params: BTreeSet<String>,
   /// The `type` aliases of a function, and the names of `HOLDERS` whose function has no guard.
   aliases: BTreeSet<String>,
@@ -83,10 +84,24 @@ impl FunctionNames {
     self.params.extend(params.filter(|name| is_bounded(generics, name, &FUNCTIONS)).map(Ident::to_string));
   }
 
+  /// The names in `function`, whose own bounds count as well. A function that is `Copy` has no `Drop`.
+  fn within(&self, function: &Function<'_>) -> Self {
+    let mut names = self.clone();
+    for name in function.type_params() {
+      if function.is_bounded(name, &["Copy"]) {
+        names.params.remove(&name.to_string());
+      } else if function.is_bounded(name, &FUNCTIONS) {
+        names.params.insert(name.to_string());
+      }
+    }
+    names
+  }
+
   /// Whether the drop of a `ty` drops a function of the user outside a guard.
   fn holds_function(&self, ty: &Type) -> bool {
     let is_function = match ty {
       | Type::TraitObject(object) => names_function(&object.bounds),
+      | Type::ImplTrait(code) => names_function(&code.bounds),
       | Type::Path(path) => {
         path.path.get_ident().is_some_and(|name| self.params.contains(&name.to_string()))
           || path.path.segments.last().is_some_and(|last| self.aliases.contains(&last.ident.to_string()))
@@ -185,11 +200,13 @@ fn is_side_by_side(are_functions: impl Iterator<Item = bool>) -> bool {
 
 /// Reports the parameters that one `move` closure takes side by side.
 fn check_closures(function: &Function<'_>, names: &FunctionNames, sink: &mut Sink) {
-  let body = Body::of(function.block);
-  let params = function.user_params().filter_map(|param| {
+  let names = names.within(function);
+  let body = Body::with_captures(function.block);
+  let scope = function.scope();
+  let params = function.typed_params().filter_map(|param| {
     let name = param_name(param);
-    let is_function = function.is_function(param) || names.holds_function(&param.ty);
-    (!body.is_kept_first(&name)).then_some((name, is_function))
+    let is_function = names.holds_function(&param.ty);
+    ((is_function || is_owned(param, &scope)) && !body.is_kept_first(&name)).then_some((name, is_function))
   });
   Closures { function: &function.sig.ident, params: params.collect(), sink }.visit_block(function.block);
 }

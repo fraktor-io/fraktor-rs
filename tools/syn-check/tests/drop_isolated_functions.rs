@@ -185,3 +185,25 @@ pub struct ActorRefBackpressureSink<T> {
     .replace(": Message,", ": UserValue<Message>,");
   assert_eq!(named(&after), NOTHING);
 }
+
+/// The bound of one function says nothing about a type parameter of the same name elsewhere.
+#[test]
+fn the_bound_of_a_function_stays_in_that_function() {
+  let bounded = "fn run<F: Fn(), M>(f: Box<F>, m: M) {\n  spawn(move || send(f, m));\n}\n";
+  let others = "struct Pair<F, M> {\n  first: F,\n  second: M,\n}\nfn keep<F, M>(f: Box<F>, m: M) {\n  spawn(move || send(f, m));\n}\n";
+  assert_eq!(named(bounded), ["f", "m"]);
+  let found = findings(FILE, &format!("{bounded}{others}"));
+  assert_eq!(found.iter().map(|(line, _)| *line).collect::<Vec<_>>(), [2, 2]);
+}
+
+/// A guard that the closure makes does not exist until somebody calls the closure.
+#[test]
+fn a_guard_counts_only_outside_the_closure_that_takes_the_value() {
+  let guards = "let f = UserValue::new(f); let g = UserValue::new(g);";
+  let run = |outside: &str, inside: &str| {
+    named(&format!("fn run(f: impl Fn(), g: impl Fn()) {{ {outside} spawn(move || {{ {inside} f(); g(); }}) }}"))
+  };
+  assert_eq!(run("", guards), ["f", "g"]);
+  assert_eq!(run(guards, ""), NOTHING);
+  assert_eq!(run(guards, guards), NOTHING);
+}

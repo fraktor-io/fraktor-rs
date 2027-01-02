@@ -57,6 +57,7 @@ drop-isolated-local crates/stream/kernel/src/kernel/sync/lock_cell.rs 1 #4157
 drop-isolated-functions crates/actor-testkit-typed/bundle/src/behavior_test_kit/effect_queue.rs 2 #4157
 drop-isolated-functions crates/actor-testkit-typed/bundle/src/behavior_test_kit/stubbed/timer_scheduler.rs 3 #4157
 drop-isolated-functions crates/actor-typed/kernel/src/behavior/behaviors.rs 2 #4157
+drop-isolated-functions crates/actor-typed/kernel/src/eventstream/conversions.rs 2 #4157
 drop-isolated-functions crates/actor-typed/kernel/src/routing/group_router.rs 2 #4157
 drop-isolated-functions crates/actor/adaptor-std/src/affinity_pool/affinity_pool_executor_factory.rs 2 #4157
 drop-isolated-functions crates/actor/kernel/src/kernel/actor/actor_system/coordinated_shutdown/coordinated_shutdown_value.rs 2 #4157

@@ -5,8 +5,9 @@
 use std::collections::BTreeMap;
 
 use proc_macro2::{TokenStream, TokenTree};
+use quote::ToTokens;
 use syn::{
-  Block, Expr, ExprCall, ExprLit, ExprMethodCall, ExprPath, Ident, Item, Lit, Macro, Token,
+  Block, Expr, ExprCall, ExprClosure, ExprLit, ExprMethodCall, ExprPath, Ident, Item, Lit, Macro, Token,
   punctuated::Punctuated,
   visit::{self, Visit},
 };
@@ -46,6 +47,8 @@ pub(super) struct Body {
   pub(super) shown: Vec<(String, String)>,
   /// How many arguments of a guard are around the current expression.
   guards: usize,
+  /// Whether a name in a `move` closure is used as it is, whatever guard is inside or around the closure.
+  takes_captures: bool,
   /// Each plain name that is used, and where its first use is.
   first_uses: BTreeMap<String, FirstUse>,
 }
@@ -53,6 +56,14 @@ pub(super) struct Body {
 impl Body {
   pub(super) fn of(block: &Block) -> Self {
     let mut body = Self::default();
+    body.visit_block(block);
+    body
+  }
+
+  /// Reads the names in a `move` closure as what the closure takes. A guard inside does not exist before a call of the
+  /// closure, and one around the closure drops all that it took in one go.
+  pub(super) fn with_captures(block: &Block) -> Self {
+    let mut body = Self { takes_captures: true, ..Self::default() };
     body.visit_block(block);
     body
   }
@@ -139,6 +150,15 @@ impl<'ast> Visit<'ast> for Body {
       self.use_name(name.to_string());
     }
     visit::visit_expr_path(self, expr);
+  }
+
+  fn visit_expr_closure(&mut self, closure: &'ast ExprClosure) {
+    if !self.takes_captures || closure.capture.is_none() {
+      return visit::visit_expr_closure(self, closure);
+    }
+    let guards = std::mem::take(&mut self.guards);
+    self.read_tokens(closure.body.to_token_stream());
+    self.guards = guards;
   }
 
   fn visit_expr_call(&mut self, call: &'ast ExprCall) {
