@@ -38,9 +38,6 @@ fraktor-actor-adaptor-std = { workspace = true }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-port = { workspace = true }
 fraktor-testkit = { path = "../../actor-testkit/bundle" }
-fraktor-testkit-itf = { workspace = true }
-quint-connect = "0.1.2"
-serde = { version = "1.0", features = ["derive"] }
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "sync", "time"] }
 
 # Links the bundle by the one line that the guides show, so nothing else may name
@@ -63,11 +60,6 @@ required-features = ["tokio"]
 [[test]]
 name = "serialize_messages_payload_test"
 path = "tests/serialize_messages_payload_test.rs"
-required-features = ["std"]
-
-[[test]]
-name = "kept_message_clone_mbt_test"
-path = "tests/kept_message_clone_mbt_test.rs"
 required-features = ["std"]
 
 [[test]]

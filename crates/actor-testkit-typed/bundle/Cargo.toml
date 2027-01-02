@@ -128,6 +128,10 @@ name = "typed_group_router_mbt_test"
 path = "tests/typed_group_router_mbt_test.rs"
 
 [[test]]
+name = "kept_message_clone_mbt_test"
+path = "tests/kept_message_clone_mbt_test.rs"
+
+[[test]]
 name = "typed_leftover_drop_mbt_test"
 path = "tests/typed_leftover_drop/main.rs"
 

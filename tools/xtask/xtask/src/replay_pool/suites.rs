@@ -81,7 +81,7 @@ pub(super) const SUITES: &[Suite] = &[
     shards: Shards::One(4),
     group:  Group::ActorTyped,
     step:   "Kept message clone MBT",
-    args:   &["-p", "fraktor-actor-typed", "--test", "kept_message_clone_mbt_test"],
+    args:   &["-p", "fraktor-testkit-typed", "--test", "kept_message_clone_mbt_test"],
     filter: None,
   },
   Suite {

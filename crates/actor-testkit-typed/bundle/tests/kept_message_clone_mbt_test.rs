@@ -63,7 +63,7 @@ use serde::Deserialize;
 use support::{differences_after, Compared, Differences, Fields, Trail};
 
 const MODEL: &str = "kept_message_clone_boundary";
-const SPEC: &str = "../kernel/specs/boundary/kept_message_clone_boundary.qnt";
+const SPEC: &str = "../../actor-typed/kernel/specs/boundary/kept_message_clone_boundary.qnt";
 const CLONE_PANIC: &str = "the clone panics (expected)";
 
 #[derive(Debug, Clone, Deserialize)]
