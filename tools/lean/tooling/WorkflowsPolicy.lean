@@ -2,6 +2,7 @@
 import WorkflowsPolicy.Funs
 import WorkflowsPolicy.CheckNeeds
 import WorkflowsPolicy.CheckTestsSetup
+import WorkflowsPolicy.ItfCacheFetch
 import WorkflowsPolicy.ItfCachePublish
 import WorkflowsPolicy.ReleaseTags
 

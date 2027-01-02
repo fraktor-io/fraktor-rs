@@ -44,6 +44,7 @@ mod claude_review;
 mod draft_ready;
 mod fast_gates_job;
 mod heavy_dispatch;
+mod itf_cache_fetch;
 mod itf_cache_publish;
 mod lint_jobs;
 mod matrix_plan;
@@ -474,6 +475,7 @@ fn validate(needs: Option<Value>) -> Check {
   crate::workflow_route::check()?;
   issue_readers(&ci, &caller)?;
   sccache::check(&ci, &caller)?;
+  itf_cache_fetch::check(&ci, &caller)?;
   let selector = &ci["jobs"]["pr-ci-jobs"];
   let steps = selector["steps"].as_array().ok_or("missing CI selector steps")?;
   if selector["timeout-minutes"] != SELECTOR_TIMEOUT_MINUTES

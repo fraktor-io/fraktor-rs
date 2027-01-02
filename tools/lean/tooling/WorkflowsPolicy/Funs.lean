@@ -1078,6 +1078,419 @@ def heavy.hourly_runs.HourlyRuns.due
             let quint ← heavy.hourly_runs.goes_first waited_quint none
             ok { ci, lean, quint }
 
+/-- [workflows_domain::itf_cache_fetch::masks_every_form]:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 155:0-157:1 -/
+def itf_cache_fetch.masks_every_form
+  (masks : itf_cache_fetch.MaskForms) : Result Bool := do
+  if masks.url
+  then
+    if masks.authority
+    then if masks.host
+         then ok masks.lower_case
+         else ok false
+    else ok false
+  else ok false
+
+/-- [workflows_domain::itf_cache_fetch::reads_no_credential]:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 159:0-161:1 -/
+def itf_cache_fetch.reads_no_credential
+  (reads : itf_cache_fetch.InputUse) : Result Bool := do
+  if reads.endpoint
+  then ok false
+  else
+    if reads.key_id
+    then ok false
+    else if reads.secret_key
+         then ok false
+         else ok (¬ reads.other)
+
+/-- [workflows_domain::itf_cache_fetch::reads_only_its_inputs]:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 165:0-172:1 -/
+def itf_cache_fetch.reads_only_its_inputs
+  (step : itf_cache_fetch.FetchStep) : Result Bool := do
+  match step.command with
+  | itf_cache_fetch.FetchCommand.Build =>
+    itf_cache_fetch.reads_no_credential step.reads
+  | itf_cache_fetch.FetchCommand.Mask =>
+    if step.reads.endpoint
+    then
+      if step.reads.key_id
+      then ok false
+      else if step.reads.secret_key
+           then ok false
+           else ok (¬ step.reads.other)
+    else ok false
+  | itf_cache_fetch.FetchCommand.Fetch =>
+    if step.reads.endpoint
+    then
+      if step.reads.key_id
+      then if step.reads.secret_key
+           then ok (¬ step.reads.other)
+           else ok false
+      else ok false
+    else ok false
+  | itf_cache_fetch.FetchCommand.Other =>
+    itf_cache_fetch.reads_no_credential step.reads
+
+/-- [workflows_domain::itf_cache_fetch::credentials_are_masked]: loop 0:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 178:2-191:1 -/
+@[rust_loop]
+def itf_cache_fetch.credentials_are_masked_loop
+  (steps : Slice itf_cache_fetch.FetchStep) (masked : Bool) (index : Std.Usize)
+  :
+  Result Bool
+  := do
+  let i := Slice.len steps
+  if index < i
+  then
+    let step ← Slice.index_usize steps index
+    let b ← itf_cache_fetch.reads_only_its_inputs step
+    if b
+    then
+      let b1 ←
+        match step.command with
+        | itf_cache_fetch.FetchCommand.Build => ok false
+        | itf_cache_fetch.FetchCommand.Mask => ok true
+        | itf_cache_fetch.FetchCommand.Fetch => ok false
+        | itf_cache_fetch.FetchCommand.Other => ok false
+      if b1
+      then
+        let index1 ← index + 1#usize
+        itf_cache_fetch.credentials_are_masked_loop steps true index1
+      else
+        if masked
+        then
+          let index1 ← index + 1#usize
+          itf_cache_fetch.credentials_are_masked_loop steps masked index1
+        else
+          let b2 ← itf_cache_fetch.reads_no_credential step.reads
+          if b2
+          then
+            let index1 ← index + 1#usize
+            itf_cache_fetch.credentials_are_masked_loop steps masked index1
+          else ok false
+    else ok false
+  else ok true
+partial_fixpoint
+
+/-- [workflows_domain::itf_cache_fetch::credentials_are_masked]:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 175:0-191:1 -/
+@[reducible]
+def itf_cache_fetch.credentials_are_masked
+  (steps : Slice itf_cache_fetch.FetchStep) : Result Bool := do
+  itf_cache_fetch.credentials_are_masked_loop steps false 0#usize
+
+/-- [workflows_domain::itf_cache_fetch::masks_are_complete]: loop 0:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 195:2-202:1 -/
+@[rust_loop]
+def itf_cache_fetch.masks_are_complete_loop
+  (steps : Slice itf_cache_fetch.FetchStep) (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len steps
+  if index < i
+  then
+    let fs ← Slice.index_usize steps index
+    let b ←
+      match fs.command with
+      | itf_cache_fetch.FetchCommand.Build => ok false
+      | itf_cache_fetch.FetchCommand.Mask => ok true
+      | itf_cache_fetch.FetchCommand.Fetch => ok false
+      | itf_cache_fetch.FetchCommand.Other => ok false
+    if b
+    then
+      let b1 ← itf_cache_fetch.masks_every_form fs.masks
+      if b1
+      then
+        let index1 ← index + 1#usize
+        itf_cache_fetch.masks_are_complete_loop steps index1
+      else ok false
+    else
+      let index1 ← index + 1#usize
+      itf_cache_fetch.masks_are_complete_loop steps index1
+  else ok true
+partial_fixpoint
+
+/-- [workflows_domain::itf_cache_fetch::masks_are_complete]:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 193:0-202:1 -/
+@[reducible]
+def itf_cache_fetch.masks_are_complete
+  (steps : Slice itf_cache_fetch.FetchStep) : Result Bool := do
+  itf_cache_fetch.masks_are_complete_loop steps 0#usize
+
+/-- [workflows_domain::itf_cache_fetch::reviewed_steps]:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 205:0-213:1 -/
+def itf_cache_fetch.reviewed_steps
+  (steps : Slice itf_cache_fetch.FetchStep) : Result Bool := do
+  let i := Slice.len steps
+  if i = 3#usize
+  then
+    let fs ← Slice.index_usize steps 0#usize
+    let b ←
+      match fs.command with
+      | itf_cache_fetch.FetchCommand.Build => ok true
+      | itf_cache_fetch.FetchCommand.Mask => ok false
+      | itf_cache_fetch.FetchCommand.Fetch => ok false
+      | itf_cache_fetch.FetchCommand.Other => ok false
+    if b
+    then
+      let fs1 ← Slice.index_usize steps 1#usize
+      let b1 ←
+        match fs1.command with
+        | itf_cache_fetch.FetchCommand.Build => ok false
+        | itf_cache_fetch.FetchCommand.Mask => ok true
+        | itf_cache_fetch.FetchCommand.Fetch => ok false
+        | itf_cache_fetch.FetchCommand.Other => ok false
+      if b1
+      then
+        let fs2 ← Slice.index_usize steps 2#usize
+        let b2 ←
+          match fs2.command with
+          | itf_cache_fetch.FetchCommand.Build => ok false
+          | itf_cache_fetch.FetchCommand.Mask => ok false
+          | itf_cache_fetch.FetchCommand.Fetch => ok true
+          | itf_cache_fetch.FetchCommand.Other => ok false
+        if b2
+        then
+          if fs.conditional
+          then ok false
+          else if fs1.conditional
+               then ok false
+               else ok (¬ fs2.conditional)
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [workflows_domain::itf_cache_fetch::has_unsafe_step]: loop 0:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 217:2-224:1 -/
+@[rust_loop]
+def itf_cache_fetch.has_unsafe_step_loop
+  (steps : Slice itf_cache_fetch.FetchStep) (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len steps
+  if index < i
+  then
+    let fs ← Slice.index_usize steps index
+    if fs.writes_github_env
+    then ok true
+    else
+      if fs.ignores_failure
+      then ok true
+      else
+        if fs.unknown_key
+        then ok true
+        else
+          let index1 ← index + 1#usize
+          itf_cache_fetch.has_unsafe_step_loop steps index1
+  else ok false
+partial_fixpoint
+
+/-- [workflows_domain::itf_cache_fetch::has_unsafe_step]:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 215:0-224:1 -/
+@[reducible]
+def itf_cache_fetch.has_unsafe_step
+  (steps : Slice itf_cache_fetch.FetchStep) : Result Bool := do
+  itf_cache_fetch.has_unsafe_step_loop steps 0#usize
+
+/-- [workflows_domain::itf_cache_fetch::fetch_action_fault]:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 227:0-241:1
+    Visibility: public -/
+def itf_cache_fetch.fetch_action_fault
+  (action : itf_cache_fetch.FetchAction) :
+  Result (Option itf_cache_fetch.FetchActionFault)
+  := do
+  if action.reviewed_inputs
+  then
+    let b ← itf_cache_fetch.credentials_are_masked action.steps
+    if b
+    then
+      let b1 ← itf_cache_fetch.masks_are_complete action.steps
+      if b1
+      then
+        let b2 ← itf_cache_fetch.reviewed_steps action.steps
+        if b2
+        then
+          let b3 ← itf_cache_fetch.has_unsafe_step action.steps
+          if b3
+          then ok (some itf_cache_fetch.FetchActionFault.UnsafeStep)
+          else ok none
+        else ok (some itf_cache_fetch.FetchActionFault.Steps)
+      else ok (some itf_cache_fetch.FetchActionFault.Mask)
+    else ok (some itf_cache_fetch.FetchActionFault.Credentials)
+  else ok (some itf_cache_fetch.FetchActionFault.Inputs)
+
+/-- [workflows_domain::itf_cache_fetch::has_changed_fetch]: loop 0:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 245:2-252:1 -/
+@[rust_loop]
+def itf_cache_fetch.has_changed_fetch_loop
+  (steps : Slice itf_cache_fetch.TraceStep) (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len steps
+  if index < i
+  then
+    let ts ← Slice.index_usize steps index
+    let b ←
+      match ts with
+      | itf_cache_fetch.TraceStep.Fetch => ok false
+      | itf_cache_fetch.TraceStep.ChangedFetch => ok true
+      | itf_cache_fetch.TraceStep.Read => ok false
+      | itf_cache_fetch.TraceStep.Test => ok false
+      | itf_cache_fetch.TraceStep.Other => ok false
+    if b
+    then ok true
+    else
+      let index1 ← index + 1#usize
+      itf_cache_fetch.has_changed_fetch_loop steps index1
+  else ok false
+partial_fixpoint
+
+/-- [workflows_domain::itf_cache_fetch::has_changed_fetch]:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 243:0-252:1 -/
+@[reducible]
+def itf_cache_fetch.has_changed_fetch
+  (steps : Slice itf_cache_fetch.TraceStep) : Result Bool := do
+  itf_cache_fetch.has_changed_fetch_loop steps 0#usize
+
+/-- [workflows_domain::itf_cache_fetch::runs_tests]:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 254:0-256:1 -/
+def itf_cache_fetch.runs_tests
+  (step : itf_cache_fetch.TraceStep) : Result Bool := do
+  match step with
+  | itf_cache_fetch.TraceStep.Fetch => ok false
+  | itf_cache_fetch.TraceStep.ChangedFetch => ok false
+  | itf_cache_fetch.TraceStep.Read => ok true
+  | itf_cache_fetch.TraceStep.Test => ok true
+  | itf_cache_fetch.TraceStep.Other => ok false
+
+/-- [workflows_domain::itf_cache_fetch::fetches_before_tests]: loop 0:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 262:2-273:1 -/
+@[rust_loop]
+def itf_cache_fetch.fetches_before_tests_loop
+  (steps : Slice itf_cache_fetch.TraceStep) (fetched : Bool)
+  (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len steps
+  if index < i
+  then
+    let step ← Slice.index_usize steps index
+    let b ← itf_cache_fetch.runs_tests step
+    if b
+    then
+      if fetched
+      then
+        let b1 ←
+          match step with
+          | itf_cache_fetch.TraceStep.Fetch => ok true
+          | itf_cache_fetch.TraceStep.ChangedFetch => ok false
+          | itf_cache_fetch.TraceStep.Read => ok false
+          | itf_cache_fetch.TraceStep.Test => ok false
+          | itf_cache_fetch.TraceStep.Other => ok false
+        let fetched1 ← if b1
+                         then ok true
+                         else ok fetched
+        let index1 ← index + 1#usize
+        itf_cache_fetch.fetches_before_tests_loop steps fetched1 index1
+      else ok false
+    else
+      let b1 ←
+        match step with
+        | itf_cache_fetch.TraceStep.Fetch => ok true
+        | itf_cache_fetch.TraceStep.ChangedFetch => ok false
+        | itf_cache_fetch.TraceStep.Read => ok false
+        | itf_cache_fetch.TraceStep.Test => ok false
+        | itf_cache_fetch.TraceStep.Other => ok false
+      let fetched1 ← if b1
+                       then ok true
+                       else ok fetched
+      let index1 ← index + 1#usize
+      itf_cache_fetch.fetches_before_tests_loop steps fetched1 index1
+  else ok true
+partial_fixpoint
+
+/-- [workflows_domain::itf_cache_fetch::fetches_before_tests]:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 259:0-273:1 -/
+@[reducible]
+def itf_cache_fetch.fetches_before_tests
+  (steps : Slice itf_cache_fetch.TraceStep) : Result Bool := do
+  itf_cache_fetch.fetches_before_tests_loop steps false 0#usize
+
+/-- [workflows_domain::itf_cache_fetch::has_read]: loop 0:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 277:2-284:1 -/
+@[rust_loop]
+def itf_cache_fetch.has_read_loop
+  (steps : Slice itf_cache_fetch.TraceStep) (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len steps
+  if index < i
+  then
+    let ts ← Slice.index_usize steps index
+    let b ←
+      match ts with
+      | itf_cache_fetch.TraceStep.Fetch => ok false
+      | itf_cache_fetch.TraceStep.ChangedFetch => ok false
+      | itf_cache_fetch.TraceStep.Read => ok true
+      | itf_cache_fetch.TraceStep.Test => ok false
+      | itf_cache_fetch.TraceStep.Other => ok false
+    if b
+    then ok true
+    else
+      let index1 ← index + 1#usize
+      itf_cache_fetch.has_read_loop steps index1
+  else ok false
+partial_fixpoint
+
+/-- [workflows_domain::itf_cache_fetch::has_read]:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 275:0-284:1 -/
+@[reducible]
+def itf_cache_fetch.has_read
+  (steps : Slice itf_cache_fetch.TraceStep) : Result Bool := do
+  itf_cache_fetch.has_read_loop steps 0#usize
+
+/-- [workflows_domain::itf_cache_fetch::trace_job_fault]:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 287:0-297:1
+    Visibility: public -/
+def itf_cache_fetch.trace_job_fault
+  (steps : Slice itf_cache_fetch.TraceStep) :
+  Result (Option itf_cache_fetch.TraceJobFault)
+  := do
+  let b ← itf_cache_fetch.has_changed_fetch steps
+  if b
+  then ok (some itf_cache_fetch.TraceJobFault.ChangedFetch)
+  else
+    let b1 ← itf_cache_fetch.fetches_before_tests steps
+    if b1
+    then
+      let b2 ← itf_cache_fetch.has_read steps
+      if b2
+      then ok none
+      else ok (some itf_cache_fetch.TraceJobFault.NoRead)
+    else ok (some itf_cache_fetch.TraceJobFault.ReadBeforeFetch)
+
+/-- [workflows_domain::itf_cache_fetch::fetch_wiring_fault]:
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 300:0-312:1
+    Visibility: public -/
+def itf_cache_fetch.fetch_wiring_fault
+  (wiring : itf_cache_fetch.FetchWiring) :
+  Result (Option itf_cache_fetch.FetchWiringFault)
+  := do
+  if wiring.names_write_key
+  then ok (some itf_cache_fetch.FetchWiringFault.WriteKey)
+  else
+    if wiring.other_user
+    then ok (some itf_cache_fetch.FetchWiringFault.OtherUser)
+    else
+      if wiring.optional_secrets
+      then
+        if wiring.passed_secrets
+        then ok none
+        else ok (some itf_cache_fetch.FetchWiringFault.PassedSecrets)
+      else ok (some itf_cache_fetch.FetchWiringFault.OptionalSecrets)
+
 /-- [workflows_domain::itf_cache_publish::KEPT_SNAPSHOTS]
     Source: 'workflows-domain/src/itf_cache_publish.rs', lines 8:0-8:36
     Visibility: public -/
@@ -1732,7 +2145,7 @@ def itf_cache_publish.mirror_fault
     else ok (some itf_cache_publish.MirrorFault.Prerelease)
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 51:0-60:1
+    Source: 'workflows-domain/src/lib.rs', lines 52:0-61:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -1793,7 +2206,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 94:0-99:1
+    Source: 'workflows-domain/src/lib.rs', lines 95:0-100:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -1805,7 +2218,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 102:0-104:1
+    Source: 'workflows-domain/src/lib.rs', lines 103:0-105:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -1822,7 +2235,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 130:0-142:1
+    Source: 'workflows-domain/src/lib.rs', lines 131:0-143:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -1840,7 +2253,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 165:0-175:1
+    Source: 'workflows-domain/src/lib.rs', lines 166:0-176:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -1855,7 +2268,7 @@ def main_cadence_fault
     else ok (some MainCadenceFault.NoHourlySchedule)
 
 /-- [workflows_domain::lean_queue_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 188:0-198:1
+    Source: 'workflows-domain/src/lib.rs', lines 189:0-199:1
     Visibility: public -/
 def lean_queue_fault
   (isolated : Bool) (serial : Bool) (queued : Bool) :
@@ -1871,7 +2284,7 @@ def lean_queue_fault
   else ok (some LeanQueueFault.Workflow)
 
 /-- [workflows_domain::base_syn_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 211:0-219:1
+    Source: 'workflows-domain/src/lib.rs', lines 212:0-220:1
     Visibility: public -/
 def base_syn_fault
   (schedule_pinned : Bool) (other_events_preserved : Bool) :
@@ -1885,7 +2298,7 @@ def base_syn_fault
   else ok (some BaseSynFault.ScheduleUnpinned)
 
 /-- [workflows_domain::job_with_continue_on_error]: loop 0:
-    Source: 'workflows-domain/src/lib.rs', lines 224:2-232:1
+    Source: 'workflows-domain/src/lib.rs', lines 225:2-233:1
     Visibility: public -/
 @[rust_loop]
 def job_with_continue_on_error_loop
@@ -1905,7 +2318,7 @@ def job_with_continue_on_error_loop
 partial_fixpoint
 
 /-- [workflows_domain::job_with_continue_on_error]:
-    Source: 'workflows-domain/src/lib.rs', lines 222:0-232:1
+    Source: 'workflows-domain/src/lib.rs', lines 223:0-233:1
     Visibility: public -/
 @[reducible]
 def job_with_continue_on_error

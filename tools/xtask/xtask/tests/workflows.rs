@@ -17,6 +17,8 @@ use workflows_domain::{
 
 #[path = "workflows/docs_deploy.rs"]
 mod docs_deploy;
+#[path = "workflows/itf_cache_fetch.rs"]
+mod itf_cache_fetch;
 #[path = "workflows/itf_cache_publish.rs"]
 mod itf_cache_publish;
 #[path = "workflows/release_notes.rs"]
@@ -3070,8 +3072,12 @@ fn copy_workflow_repo(repo: &Path) -> tempfile::TempDir {
       fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
   }
-  fs::create_dir_all(root.path().join(".github/actions/cargo-make")).unwrap();
-  for file in ["Makefile.toml", ".github/actions/cargo-make/action.yml"] {
+  for action in ["cargo-make", "itf-cache-fetch"] {
+    fs::create_dir_all(root.path().join(".github/actions").join(action)).unwrap();
+  }
+  for file in
+    ["Makefile.toml", ".github/actions/cargo-make/action.yml", ".github/actions/itf-cache-fetch/action.yml"]
+  {
     fs::copy(repo.join(file), root.path().join(file)).unwrap();
   }
   fs::create_dir(root.path().join("scripts")).unwrap();
