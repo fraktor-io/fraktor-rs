@@ -19,6 +19,7 @@
 mod calling_thread_cross_thread_stress_test;
 mod coroner_spec;
 mod default_timeout_spec;
+mod event_filter_await_done_test;
 mod event_filter_null_message_test;
 mod event_filter_occurrences_test;
 mod event_filter_of_type_test;

@@ -12,8 +12,8 @@
       "max_samples": 60,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "a8208dab14f183c883251e5c32cfa81f564436f8f28f74725ffa77572c365cfb",
-      "itf_json_hash": "fdbf6897fc19598143c480d14d66db0a41155f7e9a638fe604a3ef8a20afc02b"
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "b212b9ff72db567810898ae64dd176607224494d5c1c9a09f42399b43ea548a8"
     },
     "classic_testkit_registry_and_wait_boundary/mutantBlockCutsTheLimit": {
       "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
@@ -26,8 +26,8 @@
       "max_samples": 10,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "a8208dab14f183c883251e5c32cfa81f564436f8f28f74725ffa77572c365cfb",
-      "itf_json_hash": "5b0f4e60f6d938cc28d24f0261b9d8f556e3c11da1d798016fb20b7caab1d097"
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "ac2aa3e4c6db872c862c7ad69c4f5969468ec736829fc0b9fc969de246e80c2a"
     },
     "classic_testkit_registry_and_wait_boundary/mutantConversionKeepsTheLock": {
       "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
@@ -40,8 +40,8 @@
       "max_samples": 10,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "a8208dab14f183c883251e5c32cfa81f564436f8f28f74725ffa77572c365cfb",
-      "itf_json_hash": "a9cee511cba2c5d657e9ae2e0dafe88be25f33143e7d7cf0c50c579d7a4ecb00"
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "0dc2b03c4b2f8a96445e3a0a9978363e380b037f4dc9ec1c260101e4019033a9"
     },
     "classic_testkit_registry_and_wait_boundary/mutantDroppedIsSilent": {
       "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
@@ -54,8 +54,8 @@
       "max_samples": 10,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "a8208dab14f183c883251e5c32cfa81f564436f8f28f74725ffa77572c365cfb",
-      "itf_json_hash": "a6fef53320f3653fd064efe89189cca47e6e505f908a6b69f5467fd6bf2748e1"
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "1d4ca82c3d00985de668ef024efb801040fdd8993218193ba21601f97262cc6f"
     },
     "classic_testkit_registry_and_wait_boundary/mutantEventKeepsTheLock": {
       "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
@@ -68,8 +68,8 @@
       "max_samples": 10,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "a8208dab14f183c883251e5c32cfa81f564436f8f28f74725ffa77572c365cfb",
-      "itf_json_hash": "86ab10014b6ee46383f9c83c7de6f68c1fb8e88266b1f810357acc72c678bd03"
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "ed5b0d3c9e24d49a80d895af8790f04ee0ee1413298dc2971615d545b515b89c"
     },
     "classic_testkit_registry_and_wait_boundary/mutantExtraWait": {
       "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
@@ -82,8 +82,8 @@
       "max_samples": 10,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "a8208dab14f183c883251e5c32cfa81f564436f8f28f74725ffa77572c365cfb",
-      "itf_json_hash": "79631bd337154c05c4190451ad34df730b32cb608038a38df0bd6c626d2af094"
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "8e83ddcc9ca3f36f75839709a0bb6002922411899ec51fcd1144b4f9a0ef2f3c"
     },
     "classic_testkit_registry_and_wait_boundary/mutantOwnOfferIsAwaited": {
       "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
@@ -96,8 +96,8 @@
       "max_samples": 10,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "a8208dab14f183c883251e5c32cfa81f564436f8f28f74725ffa77572c365cfb",
-      "itf_json_hash": "cd7ee0105f92b869059738ffc10031e4e0fbc2b68f372e94c250a60809146b76"
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "632e97b72773221acb5714ab5677e29c280af6a9bc05b29dc9dba75bacf069fa"
     },
     "classic_testkit_registry_and_wait_boundary/mutantPanicsMeet": {
       "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
@@ -110,22 +110,78 @@
       "max_samples": 10,
       "max_steps": 1,
       "mbt": true,
-      "qnt_closure_hash": "a8208dab14f183c883251e5c32cfa81f564436f8f28f74725ffa77572c365cfb",
-      "itf_json_hash": "38d75bda67c20ba90aa52121c31e6ceb84dd5552406533efc815785b4eaae866"
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "d6f9ad0f904658aa704baf1849aaaa4386e45642ad50dbf9727ba560b1a82b52"
     },
-    "classic_testkit_registry_and_wait_boundary/stepToEarlyWake": {
+    "classic_testkit_registry_and_wait_boundary/stepIntercept": {
       "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
-      "trace": "itf-cache/traces/classic_testkit_registry_and_wait_boundary/stepToEarlyWake.itf.json",
+      "trace": "itf-cache/traces/classic_testkit_registry_and_wait_boundary/stepIntercept.itf.json",
       "kind": "run",
       "main": "classic_testkit_registry_and_wait_boundary",
       "init": "init",
-      "step": "stepToEarlyWake",
+      "step": "stepIntercept",
+      "seed": "0x4224",
+      "max_samples": 60,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "ee8f78cbb4c0c78db91b1a66fd5b5b2b092baae7bba3c43bc50dd2463eb779eb"
+    },
+    "classic_testkit_registry_and_wait_boundary/stepToAwaitedOffer": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
+      "trace": "itf-cache/traces/classic_testkit_registry_and_wait_boundary/stepToAwaitedOffer.itf.json",
+      "kind": "run",
+      "main": "classic_testkit_registry_and_wait_boundary",
+      "init": "init",
+      "step": "stepToAwaitedOffer",
       "seed": "0x4224",
       "max_samples": 10,
       "max_steps": 3,
       "mbt": true,
-      "qnt_closure_hash": "a8208dab14f183c883251e5c32cfa81f564436f8f28f74725ffa77572c365cfb",
-      "itf_json_hash": "ceef600ab309f3716ea9e64669860c022dcdda12726acf5d0984675108013114"
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "bdfd279aea6cf831190e4096a0365d5edf458c645ab34283fc73c4ae1ebd43e2"
+    },
+    "classic_testkit_registry_and_wait_boundary/stepToCountedOther": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
+      "trace": "itf-cache/traces/classic_testkit_registry_and_wait_boundary/stepToCountedOther.itf.json",
+      "kind": "run",
+      "main": "classic_testkit_registry_and_wait_boundary",
+      "init": "init",
+      "step": "stepToCountedOther",
+      "seed": "0x4224",
+      "max_samples": 10,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "1dab37bb42c2e1178d88094b4441b022519a4dc5f2d2de2aece86e3dcee65d09"
+    },
+    "classic_testkit_registry_and_wait_boundary/stepToCountedPanic": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
+      "trace": "itf-cache/traces/classic_testkit_registry_and_wait_boundary/stepToCountedPanic.itf.json",
+      "kind": "run",
+      "main": "classic_testkit_registry_and_wait_boundary",
+      "init": "init",
+      "step": "stepToCountedPanic",
+      "seed": "0x4224",
+      "max_samples": 10,
+      "max_steps": 3,
+      "mbt": true,
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "ef9e23ed518e379f16ba5cfa02bc136d123c9e7a34868dfdf8ef2c804ddce449"
+    },
+    "classic_testkit_registry_and_wait_boundary/stepToEndedWait": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
+      "trace": "itf-cache/traces/classic_testkit_registry_and_wait_boundary/stepToEndedWait.itf.json",
+      "kind": "run",
+      "main": "classic_testkit_registry_and_wait_boundary",
+      "init": "init",
+      "step": "stepToEndedWait",
+      "seed": "0x4224",
+      "max_samples": 10,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "14f50eef2fc2cdfed8694e8cf0706009a3dafbdf1b805612def4ba636fc14983"
     },
     "classic_testkit_registry_and_wait_boundary/stepToIgnoredLeeway": {
       "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
@@ -138,22 +194,36 @@
       "max_samples": 10,
       "max_steps": 2,
       "mbt": true,
-      "qnt_closure_hash": "a8208dab14f183c883251e5c32cfa81f564436f8f28f74725ffa77572c365cfb",
-      "itf_json_hash": "951612f357c50cf251894b1f186aebd81ca7e5b089f284b538e64f973f14f9e9"
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "26d0529327e0ffd6dd5c1d4184c5c8c24111825f3c00dc0f36e90bb4dd811fc2"
     },
-    "classic_testkit_registry_and_wait_boundary/stepToKeptOffer": {
+    "classic_testkit_registry_and_wait_boundary/stepToLostMatch": {
       "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
-      "trace": "itf-cache/traces/classic_testkit_registry_and_wait_boundary/stepToKeptOffer.itf.json",
+      "trace": "itf-cache/traces/classic_testkit_registry_and_wait_boundary/stepToLostMatch.itf.json",
       "kind": "run",
       "main": "classic_testkit_registry_and_wait_boundary",
       "init": "init",
-      "step": "stepToKeptOffer",
+      "step": "stepToLostMatch",
       "seed": "0x4224",
       "max_samples": 10,
-      "max_steps": 3,
+      "max_steps": 4,
       "mbt": true,
-      "qnt_closure_hash": "a8208dab14f183c883251e5c32cfa81f564436f8f28f74725ffa77572c365cfb",
-      "itf_json_hash": "ac9dd9cd28bda51ac20f9a1ce6edc30b7e55e7982ccdf3b33a880c6c0e461349"
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "d9b45ef0028cb931e28c0a56aa4d12021b990b250779d29b1f9f70d1c3ef9685"
+    },
+    "classic_testkit_registry_and_wait_boundary/stepToSilentSurplus": {
+      "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
+      "trace": "itf-cache/traces/classic_testkit_registry_and_wait_boundary/stepToSilentSurplus.itf.json",
+      "kind": "run",
+      "main": "classic_testkit_registry_and_wait_boundary",
+      "init": "init",
+      "step": "stepToSilentSurplus",
+      "seed": "0x4224",
+      "max_samples": 10,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "3bc43640501cefc6048d170e1b077f3920d7ef78db9b3e58b37885d2810d9890"
     },
     "classic_testkit_registry_and_wait_boundary/stepToSkippedWait": {
       "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
@@ -166,8 +236,8 @@
       "max_samples": 10,
       "max_steps": 2,
       "mbt": true,
-      "qnt_closure_hash": "a8208dab14f183c883251e5c32cfa81f564436f8f28f74725ffa77572c365cfb",
-      "itf_json_hash": "8ea47a86202b6085837763f73c8faf6e9b4ca662167b6f34941ab0a82c9b517f"
+      "qnt_closure_hash": "f74dd6275757d1614c2f67c2be92512ca25bbe355ea4a2d402a3282926c20775",
+      "itf_json_hash": "e430c99b6e4533457aaa884569a139c53ae11e1c7c3fe30c2a2ba7ba4c546602"
     }
   }
 }

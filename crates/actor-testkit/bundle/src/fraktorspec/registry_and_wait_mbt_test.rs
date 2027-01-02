@@ -7,19 +7,28 @@
 // at the repository root.
 
 //! Replays `specs/boundary/classic_testkit_registry_and_wait_boundary.qnt` on a real `FraktorSpec` and a real
-//! `EventSinkRegistry` (#4224).
+//! `EventSinkRegistry` (#4224, #4240).
+//!
+//! The intercept of the model runs on a real `FraktorSpec` on a thread of its own. Its own filter is the one whose
+//! count the replay reads, and the events reach that filter through the event stream and the sink of its system.
 //!
 //! Two panics at once would end this process, so a declaration without a guard fails the replay with `SIGABRT`.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::fmt;
 use std::io;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::logging::EventSink;
+use fraktor_actor_kernel::kernel::actor::Dropped;
+use fraktor_actor_kernel::kernel::event::EventStream;
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Config as DriverConfig, Driver, Result as QuintResult, State, Step};
@@ -28,6 +37,7 @@ use serde::Deserialize;
 use super::given_function_drop_test::{text_of_panic, DROP_PANIC, FUNCTION_PANIC};
 use super::registry_and_wait_test::{dilated, Asked, Kit, Layer, Trouble, AMPLE, REGISTRY_MISSING, SHORT};
 use crate::event_filter::{EventFilter, EventSinkRegistry};
+use crate::fraktorspec::FraktorSpec;
 use crate::tests::{assert_rejected_at, pick};
 
 const SPEC: &str = "specs/boundary/classic_testkit_registry_and_wait_boundary.qnt";
@@ -37,8 +47,12 @@ const SEED: &str = "0x4224";
 /// The action that the walks take, their number, and their length.
 type Walks = (&'static str, usize, usize);
 
-/// Enough walks for every call to end in every way that it can.
-const WALKS: Walks = ("step", 60, 12);
+/// Enough walks for every call to end in every way that it can. The second ones stay with the intercepts.
+const WALKS: [Walks; 2] = [("step", 60, 12), ("stepIntercept", 60, 14)];
+
+/// The text that the filter of an intercept expects, and the one of another event.
+const EXPECTED: &str = "expected";
+const OTHER: &str = "something else";
 
 /// What the test hears. The variants have the names of the model.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -67,6 +81,14 @@ enum Limit {
   OwnLimit,
 }
 
+/// How many matches the filter of an intercept wants. The variants have the names of the model.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag")]
+enum Wanted {
+  AnyNumber,
+  Once,
+}
+
 /// The variants have the names of the model.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(tag = "tag")]
@@ -75,11 +97,20 @@ enum Leeway {
   Brief,
 }
 
+/// The event of another thread. The variants have the names of the model.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag")]
+enum Kind {
+  Expected,
+  OtherText,
+  OfTheSink,
+}
+
 /// The variants have the names of the model.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(tag = "tag")]
 enum Ending {
-  Matches,
+  Answers,
   Panics,
 }
 
@@ -89,18 +120,20 @@ enum Ending {
 enum Offer {
   NotOffered,
   InFlight,
-  Matched,
+  Answered,
   Panicked,
 }
 
-/// How far an intercept is whose code is over. The variants have the names of the model.
+/// How far an intercept is. The variants have the names of the model.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(tag = "tag")]
 enum Intercept {
   NotStarted,
-  AwaitsOffer,
+  Open,
+  AwaitsMatch,
   Returned,
-  GaveUp,
+  TimedOut,
+  TooMany,
 }
 
 /// What a call has shown outside. The fields have the names of the model.
@@ -115,6 +148,9 @@ struct Shown {
   picked: usize,
   warned: usize,
   goes_on: bool,
+  wanted: Wanted,
+  leeway: Leeway,
+  kind: Kind,
   offer: Offer,
   intercept: Intercept,
   counted: usize,
@@ -130,6 +166,9 @@ const UNTOLD: Shown = Shown {
   picked: 0,
   warned: 0,
   goes_on: true,
+  wanted: Wanted::AnyNumber,
+  leeway: Leeway::Ample,
+  kind: Kind::Expected,
   offer: Offer::NotOffered,
   intercept: Intercept::NotStarted,
   counted: 0,
@@ -138,79 +177,166 @@ const UNTOLD: Shown = Shown {
 /// The calls that a replay has made, each with its choices.
 type Made = BTreeSet<String>;
 
-/// Runs an intercept that ends its code at once. Returns how it ends, and the count that it then reads of
-/// the filter `id`. `closes` runs as its code ends.
-fn intercept(registry: &EventSinkRegistry, id: usize, leeway: Duration, closes: impl FnOnce()) -> (Intercept, usize) {
-  let closed = Cell::new(Instant::now());
-  registry.with_filters(&[EventFilter::error()], 0, leeway, || {
-    closes();
-    closed.set(Instant::now());
-  });
-  let end = if closed.get().elapsed() < leeway { Intercept::Returned } else { Intercept::GaveUp };
-  (end, registry.matched(id))
+/// An event that answers only when the model says so: the filters read its text as the listener writes it.
+struct Slow {
+  text: &'static str,
+  enters: Sender<()>,
+  ending: Mutex<Option<Receiver<Ending>>>,
 }
 
-/// An event that another thread offers to a real registry. It answers only when the model says so. It goes
-/// to the sink, since the event stream carries only events of the kernel, which answer at once.
+impl Slow {
+  fn answer(&self) {
+    let Some(ending) = self.ending.lock().ok().and_then(|mut ending| ending.take()) else { return };
+    self.enters.send(()).expect("the driver waits for the event");
+    assert!(ending.recv() == Ok(Ending::Answers), "{FUNCTION_PANIC}");
+  }
+}
+
+impl fmt::Display for Slow {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    self.answer();
+    formatter.write_str(self.text)
+  }
+}
+
+/// An offer of another thread to the filters.
 struct OpenOffer {
-  registry: EventSinkRegistry,
-  id: usize,
   ends: Sender<Ending>,
   offer: JoinHandle<Result<(), String>>,
-  intercept: Option<Receiver<(Intercept, usize)>>,
 }
 
-impl OpenOffer {
-  fn begin() -> Self {
-    let registry = EventSinkRegistry::new();
-    let id = registry.arm(EventFilter::warning());
-    let (of_offer, (enters, entered), (ends, ending)) = (registry.clone(), mpsc::channel(), mpsc::channel());
+/// The system of an intercept, as other threads see it.
+#[derive(Clone)]
+struct Host {
+  stream: EventStream,
+  sink: Arc<dyn EventSink>,
+  dead_letters: ActorRef,
+  registry: Arc<EventSinkRegistry>,
+  id: usize,
+}
+
+impl Host {
+  /// Returns what other threads see of `spec`, whose next filter is the one of the intercept.
+  fn of(spec: &FraktorSpec) -> Self {
+    let (system, registry) = (spec.system(), spec.event_registry());
+    let before = registry.arm(EventFilter::debug());
+    registry.disarm(before);
+    Self {
+      stream: system.event_stream(),
+      sink: system.event_sink().expect("the sink of the spec"),
+      dead_letters: system.dead_letters(),
+      registry,
+      id: before + 1,
+    }
+  }
+
+  /// Begins to offer an event of `kind` on another thread.
+  fn offer(&self, kind: Kind) -> OpenOffer {
+    let (host, (enters, entered), (ends, ending)) = (self.clone(), mpsc::channel(), mpsc::channel());
+    let text = if kind == Kind::OtherText { OTHER } else { EXPECTED };
+    let slow = Slow { text, enters, ending: Mutex::new(Some(ending)) };
     let offer = thread::spawn(move || {
-      text_of_panic(|| {
-        of_offer.publish(&Asked::new(|| {
-          enters.send(()).expect("the driver waits for the event");
-          assert!(ending.recv() == Ok(Ending::Matches), "{FUNCTION_PANIC}");
-        }));
+      text_of_panic(|| match kind {
+        | Kind::OfTheSink => host.sink.publish(&Asked::saying(EXPECTED, || slow.answer())),
+        | _ => host.stream.publish(dropped(slow, host.dead_letters)),
       })
     });
-    entered.recv().expect("the event is asked for its level");
-    Self { registry, id, ends, offer, intercept: None }
+    entered.recv_timeout(dilated(AMPLE)).expect("the event is asked");
+    OpenOffer { ends, offer }
   }
+}
 
-  /// Ends the code of an intercept on a third thread, and returns how far that intercept gets.
-  fn close_intercept(&mut self, leeway: Leeway) -> (Intercept, usize) {
-    let (leeway, patience) = match leeway {
-      | Leeway::Ample => (dilated(AMPLE * 4), dilated(SHORT)),
-      | Leeway::Brief => (dilated(SHORT), dilated(AMPLE)),
-    };
-    let (registry, id) = (self.registry.clone(), self.id);
-    let ((closes, closed), (returns, returned)) = (mpsc::channel(), mpsc::channel());
+/// An intercept on a real spec, which runs on a thread of its own.
+struct OpenIntercept {
+  host: Host,
+  wanted: Wanted,
+  leeway: Leeway,
+  closes: Sender<()>,
+  returned: Receiver<Result<(), String>>,
+  offer: Option<OpenOffer>,
+}
+
+impl OpenIntercept {
+  fn begin(wanted: Wanted, leeway: Leeway) -> Self {
+    let ((opens, opened), (closes, closed), (returns, returned)) = (mpsc::channel(), mpsc::channel(), mpsc::channel());
     thread::spawn(move || {
-      returns.send(intercept(&registry, id, leeway, || closes.send(()).expect("the driver waits for the intercept")))
+      let mut spec = FraktorSpec::new("RegistryAndWaitIntercept");
+      let (registry, host) = (spec.event_registry(), Host::of(&spec));
+      let time = if leeway == Leeway::Ample { AMPLE * 4 } else { SHORT };
+      let mut closed_at = Instant::now();
+      let told = text_of_panic(|| {
+        registry.with_filters((&mut spec, FraktorSpec::system_mut), &[filter(wanted)], dilated(time), |_| {
+          opens.send(host).expect("the driver waits for the intercept");
+          closed.recv().expect("the driver ends the code of the intercept");
+          closed_at = Instant::now();
+        });
+      });
+      let early = told.as_ref().is_err_and(|text| found_by(text) == Some(0)) && closed_at.elapsed() < dilated(time);
+      returns.send(if early { Err("the intercept gives up before its leeway is over".to_owned()) } else { told })
     });
-    closed.recv().expect("the intercept runs its code");
-    let end = returned.recv_timeout(patience);
-    self.intercept = end.is_err().then_some(returned);
-    end.unwrap_or((Intercept::AwaitsOffer, 0))
+    let host = opened.recv_timeout(dilated(AMPLE)).expect("the intercept runs its code");
+    Self { host, wanted, leeway, closes, returned, offer: None }
   }
 
-  /// Lets the event answer. Returns what its thread hears, and how far an intercept gets that still waits.
-  fn end(self, ending: Ending) -> (Result<(), String>, Offer, Option<(Intercept, usize)>) {
-    self.ends.send(ending).expect("the event waits for its end");
-    let told = self.offer.join().expect("the thread of the event keeps its panic");
-    let offer = match (&told, self.registry.matched(self.id)) {
-      | (Ok(()), 1) => Offer::Matched,
-      | (Ok(()), _) => Offer::NotOffered,
-      | (Err(_), _) => Offer::Panicked,
-    };
-    let end = self.intercept.map(|end| end.recv_timeout(dilated(AMPLE)).unwrap_or((Intercept::AwaitsOffer, 0)));
-    (told, offer, end)
+  /// Returns how far the intercept is, and the count of its filter. `over` tells whether it has to end by
+  /// now: then a slow machine gets time for it.
+  fn watch(&self, over: bool, shown: Shown) -> QuintResult<(Intercept, usize)> {
+    match self.returned.recv_timeout(dilated(if over { AMPLE } else { SHORT })) {
+      | Err(_) => Ok((Intercept::AwaitsMatch, self.host.registry.matched(self.host.id))),
+      // The filter is gone, and a filter that checks a count ends well with that count alone.
+      | Ok(Ok(())) => Ok((Intercept::Returned, if self.wanted == Wanted::Once { 1 } else { shown.counted })),
+      | Ok(Err(text)) => match found_by(&text) {
+        | Some(0) => Ok((Intercept::TimedOut, 0)),
+        | Some(found) => Ok((Intercept::TooMany, found)),
+        | None => Err(io::Error::other(text).into()),
+      },
+    }
+  }
+}
+
+/// An event whose warning ends with the text of `message`, which the listener asks for.
+fn dropped(message: impl fmt::Display + Send + Sync + 'static, recipient: ActorRef) -> Dropped {
+  Dropped::new(Message::with_display(message), "the queue is full", None, recipient)
+}
+
+/// The filter of an intercept.
+fn filter(wanted: Wanted) -> EventFilter {
+  let filter = EventFilter::warning().pattern(&format!("{EXPECTED}$"));
+  if wanted == Wanted::Once {
+    filter.with_occurrences(1)
+  } else {
+    filter
+  }
+}
+
+/// Returns the count that the failure of an intercept names.
+fn found_by(text: &str) -> Option<usize> {
+  text.split_once("but found ")?.1.split_whitespace().next()?.parse().ok()
+}
+
+thread_local! {
+  /// The spec whose event runs an intercept.
+  static OWN_EVENT: RefCell<Option<(FraktorSpec, Option<Intercept>)>> = const { RefCell::new(None) };
+}
+
+/// An event that runs an intercept as the listener writes its text.
+struct Nested;
+
+impl fmt::Display for Nested {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    OWN_EVENT.with_borrow_mut(|own| {
+      let Some((spec, end @ None)) = own else { return };
+      let (registry, leeway, started) = (spec.event_registry(), dilated(AMPLE), Instant::now());
+      registry.with_filters((spec, FraktorSpec::system_mut), &[filter(Wanted::AnyNumber)], leeway, |_| ());
+      *end = Some(if started.elapsed() < leeway { Intercept::Returned } else { Intercept::TimedOut });
+    });
+    formatter.write_str(EXPECTED)
   }
 }
 
 struct KitDriver {
   kit: Kit,
-  open: Option<OpenOffer>,
+  open: Option<OpenIntercept>,
   shown: Shown,
   made: Rc<RefCell<Made>>,
 }
@@ -255,36 +381,60 @@ impl KitDriver {
     self.show(format!("dropped {has_sender}"), Shown { told: Told::Value, warned, ..UNTOLD });
   }
 
-  fn begin_offer(&mut self) {
-    let open = OpenOffer::begin();
-    let offer = if open.offer.is_finished() { Offer::NotOffered } else { Offer::InFlight };
+  fn open_intercept(&mut self, wanted: Wanted, leeway: Leeway) {
+    let open = OpenIntercept::begin(wanted, leeway);
+    let counted = open.host.registry.matched(open.host.id);
     self.open = Some(open);
-    self.show("an offer begins".to_owned(), Shown { told: Told::Value, offer, ..UNTOLD });
+    let shown = Shown { told: Told::Value, wanted, leeway, intercept: Intercept::Open, counted, ..UNTOLD };
+    self.show(format!("opens {wanted:?} {leeway:?}"), shown);
   }
 
-  fn close_intercept(&mut self, leeway: Leeway) {
-    let open = self.open.as_mut().expect("the model closes an intercept beside an open offer");
-    let (intercept, counted) = open.close_intercept(leeway);
-    self.show(format!("{leeway:?}"), Shown { intercept, counted, ..self.shown });
+  fn begin_offer(&mut self, kind: Kind) {
+    let open = self.open.as_mut().expect("the model offers an event beside an intercept");
+    let begun = open.host.offer(kind);
+    let offer = if begun.offer.is_finished() { Offer::NotOffered } else { Offer::InFlight };
+    open.offer = Some(begun);
+    let before = self.shown;
+    self.show(format!("begins {kind:?} {:?}", before.intercept), Shown { told: Told::Value, kind, offer, ..before });
+  }
+
+  fn close_intercept(&mut self) -> QuintResult {
+    let (open, before) = (self.open.as_ref().expect("the model closes an open intercept"), self.shown);
+    open.closes.send(()).expect("the code of the intercept runs");
+    let waits = (open.wanted, open.leeway, before.counted) == (Wanted::Once, Leeway::Ample, 0);
+    let (intercept, counted) = open.watch(!waits, before)?;
+    let beside = if before.offer == Offer::InFlight { format!("{:?}", before.kind) } else { "no offer".to_owned() };
+    let call = format!("closes {intercept:?} beside {beside}");
+    self.show(call, Shown { told: Told::Value, intercept, counted, ..before });
+    Ok(())
   }
 
   fn end_offer(&mut self, ending: Ending) -> QuintResult {
-    let open = self.open.take().expect("the model ends an open offer");
-    let before = self.shown;
-    let (told, offer, end) = open.end(ending);
-    let (intercept, counted) = end.unwrap_or((before.intercept, before.counted));
-    let shown = Shown { told: told_by(told)?, offer, intercept, counted, ..before };
-    self.show(format!("{ending:?} {:?}", before.intercept), shown);
+    let (open, before) = (self.open.as_mut().expect("the offer has an intercept"), self.shown);
+    let OpenOffer { ends, offer } = open.offer.take().expect("the model ends an open offer");
+    ends.send(ending).expect("the event waits for its end");
+    let told = offer.join().expect("the thread of the event keeps its panic");
+    let offer = if told.is_ok() { Offer::Answered } else { Offer::Panicked };
+    let (intercept, counted) = match before.intercept {
+      | Intercept::Open => (Intercept::Open, open.host.registry.matched(open.host.id)),
+      | Intercept::AwaitsMatch => open.watch((before.kind, ending) == (Kind::Expected, Ending::Answers), before)?,
+      | over => (over, before.counted),
+    };
+    let call = format!("{ending:?} {:?} {:?}", before.kind, before.intercept);
+    self.show(call, Shown { told: told_by(told)?, offer, intercept, counted, ..before });
     Ok(())
   }
 
   fn intercept_in_own_event(&mut self) {
-    let registry = EventSinkRegistry::new();
-    let (id, end) = (registry.arm(EventFilter::warning()), Cell::new((Intercept::NotStarted, 0)));
-    registry.publish(&Asked::new(|| end.set(intercept(&registry, id, dilated(AMPLE), || ()))));
-    let offer = if registry.matched(id) == 1 { Offer::Matched } else { Offer::NotOffered };
-    let (intercept, counted) = end.get();
-    self.show("own event".to_owned(), Shown { told: Told::Value, offer, intercept, counted, ..UNTOLD });
+    let spec = FraktorSpec::new("RegistryAndWaitOwnEvent");
+    let (host, outer) = (Host::of(&spec), filter(Wanted::AnyNumber));
+    let id = host.registry.arm(outer);
+    OWN_EVENT.set(Some((spec, None)));
+    host.stream.publish(dropped(Nested, host.dead_letters));
+    let (_spec, end) = OWN_EVENT.take().expect("the spec is still there");
+    let offer = if host.registry.matched(id) == 1 { Offer::Answered } else { Offer::NotOffered };
+    let intercept = end.unwrap_or(Intercept::NotStarted);
+    self.show("own event".to_owned(), Shown { told: Told::Value, offer, intercept, ..UNTOLD });
   }
 
   fn show(&mut self, call: String, shown: Shown) {
@@ -324,13 +474,18 @@ impl ReplayDriver for KitDriver {
       | "receiveWhile" => self.receive_while(pick(step, "limit")?),
       | "mutantBlockCutsTheLimit" => self.receive_while(Limit::OwnLimit),
       | "reportDropped" | "mutantDroppedIsSilent" => self.report_dropped(pick(step, "hasSender")?),
-      | "beginOffer" => self.begin_offer(),
-      | "closeIntercept" => self.close_intercept(pick(step, "leeway")?),
-      | "mutantWaitIsSkipped" => self.close_intercept(Leeway::Ample),
-      | "mutantLeewayIsIgnored" => self.close_intercept(Leeway::Brief),
+      | "openIntercept" => self.open_intercept(pick(step, "wanted")?, pick(step, "leeway")?),
+      | "beginOffer" => self.begin_offer(pick(step, "kind")?),
+      | "closeIntercept"
+      | "mutantWaitIsSkipped"
+      | "mutantLeewayIsIgnored"
+      | "mutantOtherOfferIsAwaited"
+      | "mutantSurplusIsSilent" => self.close_intercept()?,
       | "endOffer" => self.end_offer(pick(step, "ending")?)?,
-      | "mutantWakesBeforeTheCount" => self.end_offer(Ending::Matches)?,
-      | "mutantPanicKeepsTheOffer" => self.end_offer(Ending::Panics)?,
+      | "mutantOtherOfferEndsTheWait" | "mutantOtherEventCounts" | "mutantFutureMatchIsLost" => {
+        self.end_offer(Ending::Answers)?;
+      },
+      | "mutantPanicCounts" => self.end_offer(Ending::Panics)?,
       | "interceptInOwnEvent" | "mutantOwnOfferIsAwaited" => self.intercept_in_own_event(),
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
@@ -390,26 +545,33 @@ fn every_call() -> Made {
     .flat_map(|layer| troubles.map(|trouble| (layer, trouble)))
     .chain([(Layer::Spec, Trouble::RegistryMissing)])
     .flat_map(|(layer, trouble)| [false, true].map(|drop_panics| format!("{layer:?} {trouble:?} {drop_panics}")));
-  let offers = [
-    "an offer begins",
-    "Ample",
-    "Brief",
-    "Matches AwaitsOffer",
-    "Matches GaveUp",
-    "Panics AwaitsOffer",
-    "Panics GaveUp",
-    "own event",
-  ];
+  let opens = ["AnyNumber", "Once"].into_iter().flat_map(|wanted| ["Ample", "Brief"].map(|time| (wanted, time)));
+  let opens = opens.map(|(wanted, leeway)| format!("opens {wanted} {leeway}"));
+  let kinds = ["Expected", "OtherText", "OfTheSink"];
+  let begins = kinds.into_iter().flat_map(|kind| ["Open", "AwaitsMatch"].map(|end| format!("begins {kind} {end}")));
+  let closed = ["AwaitsMatch", "Returned", "TimedOut"];
+  let closes = closed.into_iter().flat_map(|end| {
+    ["Expected", "OtherText", "OfTheSink", "no offer"].map(|beside| format!("closes {end} beside {beside}"))
+  });
+  let ends = ["Answers", "Panics"].into_iter().flat_map(move |ending| {
+    let befores = ["Open", "AwaitsMatch", "Returned", "TimedOut"];
+    kinds.into_iter().flat_map(move |kind| befores.map(|before| format!("{ending} {kind} {before}")))
+  });
+  let offers = opens.chain(begins).chain(closes).chain(ends);
   let others =
     ["publish", "NeverHolds", "HoldsAfterAWait", "LimitOfTheBlock", "OwnLimit", "dropped false", "dropped true"];
-  declared.chain(others.map(str::to_owned)).chain(offers.map(str::to_owned)).collect()
+  let last = ["own event", "closes TooMany beside no offer"];
+  declared.chain(others.map(str::to_owned)).chain(offers).chain(last.map(str::to_owned)).collect()
 }
 
 fn matches_the_model(mode: ReplayMode) {
-  let driver = KitDriver::new();
-  let made = Rc::clone(&driver.made);
-  replay(mode, WALKS, driver).unwrap_or_else(|error| panic!("the test kit leaves the model: {error:#}"));
-  assert_eq!(*made.borrow(), every_call(), "the walks make every call");
+  let made = Rc::<RefCell<Made>>::default();
+  for walks in WALKS {
+    let driver = KitDriver { made: Rc::clone(&made), ..KitDriver::new() };
+    replay(mode, walks, driver).unwrap_or_else(|error| panic!("the test kit leaves the model: {error:#}"));
+  }
+  let (made, every) = (made.borrow(), every_call());
+  assert_eq!(every.difference(&made).collect::<Vec<_>>(), Vec::<&String>::new(), "the walks make every call");
 }
 
 /// Returns whether the two differ only in what `repair` changes in the model.
@@ -422,7 +584,7 @@ fn differs_only(model: &Shown, kit: &Shown, repair: impl FnOnce(&mut Shown)) -> 
 /// The walks to a broken action, that action, and whether a state of it differs from the one of the test kit as it should.
 type Mutant = (Walks, &'static str, fn(&Shown, &Shown) -> bool);
 
-const MUTANTS: [Mutant; 11] = [
+const MUTANTS: [Mutant; 15] = [
   (("mutantEventKeepsTheLock", 10, 1), "mutantEventKeepsTheLock", |model, kit| {
     model.waited && differs_only(model, kit, |shown| shown.waited = false)
   }),
@@ -443,22 +605,36 @@ const MUTANTS: [Mutant; 11] = [
     model.warned == 0 && differs_only(model, kit, |shown| shown.warned = 1)
   }),
   (("stepToSkippedWait", 10, 2), "mutantWaitIsSkipped", |model, kit| {
-    (model.offer, model.intercept) == (Offer::InFlight, Intercept::Returned)
-      && differs_only(model, kit, |shown| shown.intercept = Intercept::AwaitsOffer)
+    model.intercept == Intercept::TimedOut && differs_only(model, kit, |shown| shown.intercept = Intercept::AwaitsMatch)
   }),
   (("stepToIgnoredLeeway", 10, 2), "mutantLeewayIsIgnored", |model, kit| {
-    (model.offer, model.intercept) == (Offer::InFlight, Intercept::AwaitsOffer)
-      && differs_only(model, kit, |shown| shown.intercept = Intercept::GaveUp)
+    (model.leeway, model.intercept) == (Leeway::Brief, Intercept::AwaitsMatch)
+      && differs_only(model, kit, |shown| shown.intercept = Intercept::TimedOut)
   }),
-  (("stepToEarlyWake", 10, 3), "mutantWakesBeforeTheCount", |model, kit| {
-    (model.offer, model.counted) == (Offer::Matched, 0) && differs_only(model, kit, |shown| shown.counted = 1)
-  }),
-  (("stepToKeptOffer", 10, 3), "mutantPanicKeepsTheOffer", |model, kit| {
-    (model.offer, model.intercept) == (Offer::Panicked, Intercept::AwaitsOffer)
+  (("stepToAwaitedOffer", 10, 3), "mutantOtherOfferIsAwaited", |model, kit| {
+    (model.offer, model.intercept) == (Offer::InFlight, Intercept::AwaitsMatch)
       && differs_only(model, kit, |shown| shown.intercept = Intercept::Returned)
   }),
+  (("stepToEndedWait", 10, 4), "mutantOtherOfferEndsTheWait", |model, kit| {
+    (model.offer, model.intercept) == (Offer::Answered, Intercept::TimedOut)
+      && differs_only(model, kit, |shown| shown.intercept = Intercept::AwaitsMatch)
+  }),
+  (("stepToCountedOther", 10, 3), "mutantOtherEventCounts", |model, kit| {
+    model.kind != Kind::Expected && model.counted == 1 && differs_only(model, kit, |shown| shown.counted = 0)
+  }),
+  (("stepToLostMatch", 10, 4), "mutantFutureMatchIsLost", |model, kit| {
+    (model.intercept, model.counted) == (Intercept::AwaitsMatch, 0)
+      && differs_only(model, kit, |shown| (shown.intercept, shown.counted) = (Intercept::Returned, 1))
+  }),
+  (("stepToCountedPanic", 10, 3), "mutantPanicCounts", |model, kit| {
+    (model.offer, model.counted) == (Offer::Panicked, 1) && differs_only(model, kit, |shown| shown.counted = 0)
+  }),
+  (("stepToSilentSurplus", 10, 6), "mutantSurplusIsSilent", |model, kit| {
+    (model.intercept, model.counted) == (Intercept::Returned, 2)
+      && differs_only(model, kit, |shown| shown.intercept = Intercept::TooMany)
+  }),
   (("mutantOwnOfferIsAwaited", 10, 1), "mutantOwnOfferIsAwaited", |model, kit| {
-    model.intercept == Intercept::GaveUp && differs_only(model, kit, |shown| shown.intercept = Intercept::Returned)
+    model.intercept == Intercept::TimedOut && differs_only(model, kit, |shown| shown.intercept = Intercept::Returned)
   }),
 ];
 

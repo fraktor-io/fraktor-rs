@@ -26,15 +26,14 @@ use std::io::{self, Write};
 use std::string::String;
 use std::string::ToString;
 use std::sync::Arc;
-use std::sync::Condvar;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
-use std::thread::{self, ThreadId};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::vec::Vec;
 
 use fraktor_actor_domain::event::EventFilterSource;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{
   downcast_log_event, std_out::StdOutLogger, EventSink, LogEvent, Warning,
 };
@@ -45,6 +44,10 @@ use fraktor_actor_kernel::kernel::message::Message;
 
 use crate::event_filter::CauseHierarchy;
 use crate::event_filter::EventFilter;
+use crate::event_filter::EventFilterListenerScope;
+
+/// The longest time between two looks at the counts of the filters.
+const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 /// Stores armed filters and handles the test system's sink output.
 ///
@@ -70,7 +73,6 @@ use crate::event_filter::EventFilter;
 #[derive(Clone)]
 pub struct EventSinkRegistry {
   state: Arc<Mutex<RegistryState>>,
-  offer_ended: Arc<Condvar>,
   spec_stream: Option<i64>,
 }
 
@@ -81,14 +83,6 @@ struct RegistryState {
   armed: Vec<ArmedFilter>,
   hierarchy: Arc<CauseHierarchy>,
   next_id: usize,
-  offers: Vec<Offer>,
-  next_offer: usize,
-}
-
-/// One event that a thread offers to filters at the moment.
-struct Offer {
-  id: usize,
-  thread: ThreadId,
 }
 
 /// One filter that an `intercept` armed, with the events it matched.
@@ -100,11 +94,8 @@ struct ArmedFilter {
 }
 
 /// The filters that were armed for the events of one source, in the order in
-/// which they were armed, and the hierarchy of that moment. The registry lists
-/// the offer until this is dropped, also when the event panics.
-struct Candidates<'a> {
-  registry: &'a EventSinkRegistry,
-  offer: usize,
+/// which they were armed, and the hierarchy of that moment.
+struct Candidates {
   filters: Vec<Candidate>,
   hierarchy: Arc<CauseHierarchy>,
 }
@@ -116,6 +107,12 @@ struct Candidate {
   counts: bool,
 }
 
+impl RegistryState {
+  fn matched(&self, id: usize) -> usize {
+    self.armed.iter().find(|armed| armed.id == id).map_or(0, |armed| armed.matched)
+  }
+}
+
 impl EventSinkRegistry {
   /// Creates an empty registry preloaded with the built-in exception
   /// hierarchy.
@@ -125,10 +122,7 @@ impl EventSinkRegistry {
         armed: Vec::new(),
         hierarchy: Arc::new(CauseHierarchy::with_builtin()),
         next_id: 0,
-        offers: Vec::new(),
-        next_offer: 0,
       })),
-      offer_ended: Arc::new(Condvar::new()),
       spec_stream: None,
     }
   }
@@ -216,66 +210,78 @@ impl EventSinkRegistry {
   /// An event that another thread still offers is not counted yet. This never
   /// waits for it, since that event may wait for the caller.
   pub fn matched(&self, id: usize) -> usize {
-    self.lock().armed.iter().find(|armed| armed.id == id).map_or(0, |armed| armed.matched)
-  }
-
-  pub(crate) fn with_filters<R>(
-    &self,
-    filters: &[EventFilter],
-    system_uid: i64,
-    leeway: Duration,
-    body: impl FnOnce() -> R,
-  ) -> R {
-    self.with_armed_filters(filters, system_uid, leeway, |_| body())
+    self.lock().matched(id)
   }
 
   /// Runs `body` with `filters` armed and asserts their counts.
   ///
-  /// An event that another thread began to offer before the end of `body`
-  /// still counts when its offer ends within `leeway`, as Pekko gives its
-  /// filters the leeway before it removes them (TestEventListener.scala:107-138).
-  pub(crate) fn with_armed_filters<R>(
-    &self,
+  /// Mirrors `filterEvents` and `EventFilter.intercept`: the filters get
+  /// `leeway` behind the end of `body` before they are removed
+  /// (package.scala:25-45, TestEventListener.scala:126-138). `system_of` lends
+  /// the system of `host`, whose stream the filters count.
+  pub(crate) fn with_filters<H, R>(
+    self: &Arc<Self>,
+    (host, system_of): (&mut H, fn(&mut H) -> &mut ActorSystem),
     filters: &[EventFilter],
-    system_uid: i64,
     leeway: Duration,
-    body: impl FnOnce(&[usize]) -> R,
+    body: impl FnOnce(&mut H) -> R,
   ) -> R {
-    let source = EventFilterSource::EventStream(system_uid);
+    let system = system_of(host);
+    let source = EventFilterSource::EventStream(system.uid());
+    let _listener = EventFilterListenerScope::enter(system, self);
     let armed = ArmedFilters {
       registry: self,
       ids: filters.iter().map(|filter| self.arm_from(filter.clone(), source)).collect(),
     };
     // The value belongs to the registry until the call returns.
-    let mut result = DropOneByOne(Some(body(&armed.ids)));
-    self.await_offers(leeway);
-    for (filter, count) in filters.iter().zip(self.matched_all(&armed.ids)) {
+    let mut result = DropOneByOne(Some(body(host)));
+    let counts = self.await_done(system_of(host), filters, &armed.ids, leeway);
+    for (filter, count) in filters.iter().zip(counts) {
       filter.assert_matched(count);
     }
     result.take().expect("nobody else takes the value")
   }
 
-  pub(crate) fn all_satisfied(&self, filters: &[EventFilter], ids: &[usize]) -> bool {
-    filters.iter().zip(self.matched_all(ids)).all(|(filter, count)| filter.is_satisfied(count))
-  }
-
-  /// Waits at most `leeway` for the offers that other threads have begun.
+  /// Runs `system` until each filter is done or `leeway` is over, and returns
+  /// the count that each filter had then.
   ///
-  /// An offer of this thread cannot end before the call returns, and one of
-  /// another thread may wait for a lock that the caller holds.
-  fn await_offers(&self, leeway: Duration) {
-    let (state, current) = (self.lock(), thread::current().id());
-    let others = state.offers.iter().filter(|offer| offer.thread != current);
-    let begun: Vec<usize> = others.map(|offer| offer.id).collect();
-    let pending = |state: &mut RegistryState| state.offers.iter().any(|offer| begun.contains(&offer.id));
-    let waited = self.offer_ended.wait_timeout_while(state, leeway, pending);
-    drop(waited.unwrap_or_else(|poisoned| poisoned.into_inner()));
+  /// Mirrors `EventFilter.awaitDone` (TestEventListener.scala:107-110), which
+  /// `filterEvents` calls for one filter behind the other with the time that is
+  /// left (package.scala:33-36). Only the count of a filter ends its wait: an
+  /// event that no filter here waits for holds nobody up, and a match counts
+  /// also when its event comes behind the end of the body.
+  fn await_done(
+    &self,
+    system: &mut ActorSystem,
+    filters: &[EventFilter],
+    ids: &[usize],
+    leeway: Duration,
+  ) -> Vec<usize> {
+    system.run_until_idle();
+    let (started, mut counts) = (Instant::now(), Vec::with_capacity(ids.len()));
+    loop {
+      let left = leeway.saturating_sub(started.elapsed());
+      if self.read_done(filters, ids, left.is_zero(), &mut counts) {
+        return counts;
+      }
+      system.await_envelope(left.min(POLL_INTERVAL));
+      system.run_until_idle();
+    }
   }
 
-  /// Reads all counts under one lock so they come from the same point in time.
-  fn matched_all(&self, ids: &[usize]) -> Vec<usize> {
+  /// Adds the counts of the next filters to `counts` up to the first one that
+  /// still waits, or all of them when the time is `over`. Returns whether every
+  /// filter has its count. The counts of one call come from the same moment.
+  fn read_done(&self, filters: &[EventFilter], ids: &[usize], over: bool, counts: &mut Vec<usize>) -> bool {
     let state = self.lock();
-    ids.iter().map(|id| state.armed.iter().find(|entry| entry.id == *id).map_or(0, |entry| entry.matched)).collect()
+    while let (Some(filter), Some(id)) = (filters.get(counts.len()), ids.get(counts.len())) {
+      let count = state.matched(*id);
+      if !over && !filter.is_satisfied(count) {
+        return false;
+      }
+      counts.push(count);
+    }
+    true
   }
 
   fn unfiltered_dead_letter_warning(
@@ -323,28 +329,24 @@ impl EventSinkRegistry {
     self.offer(&self.candidates(source), event)
   }
 
-  /// Takes the filters for the events of `source` out of the lock, and lists
-  /// the offer that begins.
-  fn candidates(&self, source: EventFilterSource) -> Candidates<'_> {
-    let mut state = self.lock();
-    let offer = state.next_offer;
-    state.next_offer += 1;
-    state.offers.push(Offer { id: offer, thread: thread::current().id() });
+  /// Takes the filters for the events of `source` out of the lock.
+  fn candidates(&self, source: EventFilterSource) -> Candidates {
+    let state = self.lock();
     let armed = state.armed.iter().filter(|entry| source.accepts_filter(entry.source));
     let filters = armed.map(|entry| Candidate {
       id: entry.id,
       filter: Arc::clone(&entry.filter),
       counts: source.counts_for(entry.source),
     });
-    Candidates { registry: self, offer, filters: filters.collect(), hierarchy: Arc::clone(&state.hierarchy) }
+    Candidates { filters: filters.collect(), hierarchy: Arc::clone(&state.hierarchy) }
   }
 
   /// Offers `event` to `candidates` without the lock, and counts the match.
   ///
   /// Mirrors `TestEventListener.filter`, which asks the filters in the
   /// order `addFilter` prepended them and stops at the first match.
-  fn offer(&self, candidates: &Candidates<'_>, event: &dyn LogEvent) -> bool {
-    let Candidates { filters, hierarchy, .. } = candidates;
+  fn offer(&self, candidates: &Candidates, event: &dyn LogEvent) -> bool {
+    let Candidates { filters, hierarchy } = candidates;
     let Some(found) = filters.iter().rev().find(|entry| entry.filter.apply_with_hierarchy(event, hierarchy)) else {
       return false;
     };
@@ -457,12 +459,5 @@ impl Drop for ArmedFilters<'_> {
     for id in &self.ids {
       self.registry.disarm(*id);
     }
-  }
-}
-
-impl Drop for Candidates<'_> {
-  fn drop(&mut self) {
-    self.registry.lock().offers.retain(|offer| offer.id != self.offer);
-    self.registry.offer_ended.notify_all();
   }
 }

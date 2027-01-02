@@ -18,7 +18,7 @@ use std::any;
 use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc;
-use std::time::Instant;
+use std::thread;
 
 use fraktor_actor_domain::event::LoggedCause;
 use fraktor_actor_kernel::kernel::{
@@ -31,10 +31,9 @@ use fraktor_actor_kernel::kernel::{
 };
 
 use super::*;
+use crate::event_filter::registry_of;
 use crate::fraktorspec::FraktorSpec;
 use crate::test_kit_extension::TestTimeFactor;
-
-const STREAM: EventFilterSource = EventFilterSource::EventStream(4224);
 
 #[test]
 fn testkit_dead_letter_warning_uses_recipient_log_class() {
@@ -168,68 +167,77 @@ fn dilated(time: Duration) -> Duration {
   TestTimeFactor::from_env().dilated(time)
 }
 
+/// Runs an intercept with `filter` whose code ends while another thread still offers an event. The event
+/// answers `behind` the end of that code, or only once the intercept is over. Returns the panic of the
+/// intercept, if any.
+fn intercept_beside_an_offer(filter: EventFilter, leeway: Duration, behind: Option<Duration>) -> Result<(), String> {
+  let mut spec = FraktorSpec::new("InterceptBesideAnOffer");
+  let registry = registry_of(spec.system()).expect("the registry of the spec");
+  let (of_offer, source) = (registry.clone(), EventFilterSource::EventStream(spec.system().uid()));
+  let ((enters, entered), (ends, ended)) = (mpsc::channel(), mpsc::channel::<()>());
+  let offers = move || {
+    of_offer.filter(
+      &Asked::new(|| {
+        enters.send(()).expect("the intercept waits for the event");
+        match behind {
+          | Some(pause) => thread::sleep(dilated(pause)),
+          | None => ended.recv().expect("the intercept ends"),
+        }
+      }),
+      source,
+    )
+  };
+  let mut offer = None;
+  let outcome = catch_unwind(AssertUnwindSafe(|| {
+    registry.with_filters((&mut spec, FraktorSpec::system_mut), &[filter], dilated(leeway), |_| {
+      offer = Some(thread::spawn(offers));
+      entered.recv().expect("the event is asked for its level");
+    });
+  }));
+  assert!(behind.is_some() || ends.send(()).is_ok(), "the event waits for the end of the intercept");
+  offer.expect("the code of the intercept runs").join().expect("the event is offered");
+  outcome.map_err(|panic| panic.downcast_ref::<String>().cloned().unwrap_or_default())
+}
+
 /// Pekko reads the count of a filter again until the leeway is over, so the
 /// match of an event that is on its way still counts.
 #[test]
 fn an_intercept_counts_an_event_that_another_thread_still_offers() {
-  let registry = EventSinkRegistry::new();
-  let (enters, entered) = mpsc::channel();
-  let (of_offer, filter) = (registry.clone(), EventFilter::warning().with_occurrences(1));
-  let offer = registry.with_filters(&[filter], 4224, dilated(Duration::from_secs(10)), || {
-    let offer = thread::spawn(move || {
-      let event = Asked::new(|| {
-        enters.send(()).expect("the intercept waits for the event");
-        thread::sleep(dilated(Duration::from_millis(50)));
-      });
-      of_offer.filter(&event, STREAM)
-    });
-    entered.recv().expect("the event is asked for its level");
-    offer
-  });
-  assert!(offer.join().expect("the event is offered"));
+  let filter = EventFilter::warning().with_occurrences(1);
+  let (leeway, behind) = (Duration::from_secs(10), Duration::from_millis(50));
+  assert_eq!(intercept_beside_an_offer(filter, leeway, Some(behind)), Ok(()));
 }
 
 /// The event ends only after the intercept, which gives up at its leeway.
 #[test]
 fn an_intercept_does_not_wait_for_ever_for_an_event_of_another_thread() {
-  let registry = EventSinkRegistry::new();
-  let (enters, entered) = mpsc::channel();
-  let (ends, ended) = mpsc::channel::<()>();
-  let of_offer = registry.clone();
-  let offer = registry.with_filters(&[EventFilter::warning()], 4224, dilated(Duration::from_millis(20)), || {
-    let offer = thread::spawn(move || {
-      let event = Asked::new(|| {
-        enters.send(()).expect("the intercept waits for the event");
-        ended.recv().expect("the intercept ends");
-      });
-      of_offer.filter(&event, STREAM)
-    });
-    entered.recv().expect("the event is asked for its level");
-    offer
-  });
-  ends.send(()).expect("the event waits");
-  assert!(offer.join().expect("the event is offered"));
+  let filter = EventFilter::warning().with_occurrences(1);
+  let heard = intercept_beside_an_offer(filter, Duration::from_millis(20), None).expect_err("no event matches");
+  assert!(heard.ends_with("but found 0\n  left: 0\n right: 1"), "{heard}");
+}
+
+/// A filter that checks no count is done at once (TestEventListener.scala:108-109).
+#[test]
+fn an_intercept_without_a_count_does_not_wait_for_an_event_of_another_thread() {
+  let (started, leeway) = (Instant::now(), Duration::from_secs(5));
+  assert_eq!(intercept_beside_an_offer(EventFilter::warning(), leeway, None), Ok(()));
+  assert!(started.elapsed() < dilated(leeway), "the intercept waits for the event");
 }
 
 /// An event that is asked on this thread cannot end before the intercept in it.
 #[test]
 fn an_intercept_in_an_event_does_not_wait_for_that_event() {
-  let (registry, leeway) = (EventSinkRegistry::new(), dilated(Duration::from_secs(5)));
-  let id = registry.arm_from(EventFilter::warning(), STREAM);
+  let mut spec = FraktorSpec::new("InterceptInItsEvent");
+  let registry = registry_of(spec.system()).expect("the registry of the spec");
+  let (source, leeway) = (EventFilterSource::EventStream(spec.system().uid()), dilated(Duration::from_secs(5)));
+  let id = registry.arm_from(EventFilter::warning(), source);
   let started = Instant::now();
-  let event = Asked::new(|| registry.with_filters(&[EventFilter::error()], 4224, leeway, || ()));
-  assert!(registry.filter(&event, STREAM));
+  let event = Asked::new(|| {
+    registry.with_filters((&mut spec, FraktorSpec::system_mut), &[EventFilter::warning()], leeway, |_| ());
+  });
+  assert!(registry.filter(&event, source));
   assert!(started.elapsed() < leeway, "the intercept waits for its own event");
   assert_eq!(registry.matched(id), 1);
-}
-
-#[test]
-fn an_event_that_panics_is_no_longer_offered() {
-  let registry = EventSinkRegistry::new();
-  registry.arm_from(EventFilter::warning(), STREAM);
-  let event = Asked::new(|| panic!("the event panics"));
-  catch_unwind(AssertUnwindSafe(|| registry.filter(&event, STREAM))).expect_err("the panic of the event");
-  assert!(registry.lock().offers.is_empty());
 }
 
 /// A warning that runs `on_level` once, as a filter asks for its level.

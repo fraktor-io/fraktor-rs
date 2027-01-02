@@ -2,7 +2,7 @@
 // spec-kind: boundary
 // spec-version: 0.2.0
 //
-// Boundary between the Classic test kit and the code and the events of a test (#4224).
+// Boundary between the Classic test kit and the code and the events of a test (#4224, #4240).
 //
 // Pekko's `TestEventListener` is an actor. It alone reads and writes its filters, so an event whose
 // methods take their time keeps nobody from the counts. The port keeps the filters in a registry that
@@ -16,19 +16,19 @@
 // with a `max` of its own waits that long, also past the end of the block of `within` around it. The
 // listener turns a `Dropped` of the event stream into a warning.
 //
-// An `intercept` of Pekko gives its filters a leeway before it removes them. The event that another
-// thread offers may be in the middle of its answer when the code of the intercept ends. The registry
-// lists such an offer, and the intercept waits until the offer is over or the leeway is. An offer of
-// its own thread cannot end before the intercept does, so it is not awaited. An event that panics ends
-// its offer as well.
+// An `intercept` of Pekko waits for the count of its own filter: it is over at once when the filter checks
+// no count or has its matches, it fails at once with one match too many, and else it waits until the match
+// comes or its leeway ends. Nothing else ends the wait or makes it longer. The event of another thread may
+// be in the middle of its answer when the code of the intercept ends, or it may begin only then. An event
+// that the filter does not take, one that only the sink gets, and one that panics do not count.
 //
-// A step makes one call on a real test kit. Only an offer of another thread stays open between steps.
+// A step makes one call on a real test kit. Only an intercept on a thread of its own and the offer of
+// another thread stay open between steps. The model reads the count of the filter of that intercept.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:107-138, testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:557-609, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:268-280, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:329-358, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:786-815, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:844-863
+// impl: testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:89-138, testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:557-609, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:268-280, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:329-358, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:786-815, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:844-863
 // spec: testkit/src/test/scala/org/apache/pekko/testkit/TestTimeSpec.scala:36-43, testkit/src/test/scala/org/apache/pekko/testkit/PekkoSpecSpec.scala:97
-// Differences: an intercept waits for the offers that are open, while Pekko asks its count again and
-// again until the leeway is over. The names of a declared subclass stand for the classes of the JVM, and a name may panic
+// Differences: the names of a declared subclass stand for the classes of the JVM, and a name may panic
 // as it is converted or dropped, which a class and the garbage collector never do.
 module classic_testkit_registry_and_wait_rules {
   // fraktor-added: the three functions that declare a subclass, from the spec down to the hierarchy.
@@ -46,19 +46,29 @@ module classic_testkit_registry_and_wait_rules {
   // `receiveWhile` takes the time that is left in the block of `within`, or a `max` of its own.
   type Limit = LimitOfTheBlock | OwnLimit
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:87-92
+  // The `occurrences` of the filter of an intercept: no count is checked, or one match is expected.
+  type Wanted = AnyNumber | Once
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:107-110
-  // The leeway of an intercept outlasts the offer, or it is over before the offer is.
+  // The leeway of an intercept is not over while the test runs, or it is soon over.
   type Leeway = Ample | Brief
 
-  // fraktor-added: how an offer ends: the event matches a filter, or it panics.
-  type Ending = Matches | Panics
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:100-105
+  // The event that another thread offers: the filter takes it, its text is another one, or it goes to the
+  // sink and not to the event stream.
+  type Kind = Expected | OtherText | OfTheSink
+
+  // fraktor-added: how an offer ends: the event answers the filters, or it panics.
+  type Ending = Answers | Panics
 
   // fraktor-added: the offer of an event to the filters.
-  type Offer = NotOffered | InFlight | Matched | Panicked
+  type Offer = NotOffered | InFlight | Answered | Panicked
 
-  // fraktor-added: an intercept whose code is over: it waits for the offer, or it is back, and then it
-  // used up its leeway or not.
-  type Intercept = NotStarted | AwaitsOffer | Returned | GaveUp
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:126-138
+  // An intercept: its code runs, it waits for its match, it returned the value of its code, its leeway was
+  // over without the match, or it had one match too many.
+  type Intercept = NotStarted | Open | AwaitsMatch | Returned | TimedOut | TooMany
 
   // fraktor-added: one call of the test. `dropPanics` tells whether the drop of a name panics that is not
   // converted yet. No rule depends on it.
@@ -69,8 +79,9 @@ module classic_testkit_registry_and_wait_rules {
     | AwaitsAssertion(Assertion)
     | ReceivesWhile(Limit)
     | ReportsDropped(bool)
+    | OpensIntercept
     | BeginsOffer
-    | ClosesIntercept(Leeway)
+    | ClosesIntercept
     | EndsOffer(Ending)
     | InterceptsInItsOwnEvent
 
@@ -80,8 +91,10 @@ module classic_testkit_registry_and_wait_rules {
   // fraktor-added: what a call shows outside. `waited` tells whether another thread had to wait for a
   // count while code of the test ran. `dropped` counts the names that are gone. `declared` tells
   // whether the filters know the subclass. `ran` tells whether the system ran during the call. `picked`
-  // counts the messages and `warned` the warnings. `goesOn` tells whether the process is alive. `offer` and
-  // `intercept` tell how far these two are, and `counted` is the count that the intercept reads at its end.
+  // counts the messages and `warned` the warnings. `goesOn` tells whether the process is alive. `wanted` and
+  // `leeway` belong to the last intercept and `kind` to the last offer. `offer` and `intercept` tell how far
+  // these two are. `counted` is the count of the filter of the intercept, and stays as it was at its end.
+  // `due` is the number of events that had to count.
   type Contract = {
     call: Call,
     waited: bool,
@@ -92,9 +105,13 @@ module classic_testkit_registry_and_wait_rules {
     picked: int,
     warned: int,
     goesOn: bool,
+    wanted: Wanted,
+    leeway: Leeway,
+    kind: Kind,
     offer: Offer,
     intercept: Intercept,
     counted: int,
+    due: int,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:560-609
@@ -137,26 +154,30 @@ module classic_testkit_registry_and_wait_rules {
     | _ => c.warned == 0
   }
 
-  // fraktor-added: an intercept waits for an open offer of another thread, and only within its leeway.
-  // No other call leaves it waiting, so neither a match nor a panic is waited for once it is over.
-  pure def waitsOnlyForAnOpenOffer(c: Contract): bool =
-    (c.intercept == AwaitsOffer) == (c.call == ClosesIntercept(Ample)) and
-      (c.intercept == AwaitsOffer implies c.offer == InFlight)
-
-  // fraktor-added: an intercept gives up only while an offer of another thread stays open.
-  pure def givesUpOnlyOnAnOpenOffer(c: Contract): bool = match c.call {
-    | ClosesIntercept(l) => (c.intercept == GaveUp) == (l == Brief)
-    | EndsOffer(_) => c.intercept == Returned or c.intercept == GaveUp
-    | InterceptsInItsOwnEvent => c.intercept == Returned
-    | _ => c.intercept == NotStarted
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:100-110
+  // Only an event that the filter takes counts, and only until its intercept is over.
+  pure def onlyExpectedEventsCount(c: Contract): bool = c.counted == c.due
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:107-110
-  // The intercept that waited reads the match of the offer. One that gave up, or that runs in the event
-  // itself, is over before that match.
-  pure def interceptReadsTheMatch(c: Contract): bool = {
-    val awaited = c.intercept == Returned and c.call != InterceptsInItsOwnEvent
-    c.counted == (if (awaited and c.offer == Matched) 1 else 0)
+  // Behind the end of its code, an intercept waits exactly while its one match is missing and its leeway is
+  // not over. No offer appears in this rule: an open one does not make the wait longer, and the end of one
+  // does not make it shorter.
+  pure def waitsOnlyForItsMatch(c: Contract): bool = match c.intercept {
+    | AwaitsMatch => c.wanted == Once and c.counted == 0 and c.leeway == Ample
+    | TimedOut => c.wanted == Once and c.counted == 0 and c.leeway == Brief
+    | TooMany => c.wanted == Once and c.counted > 1
+    | Returned => c.wanted == AnyNumber or c.counted == 1
+    | _ => true
+  }
+
+  // fraktor-added: only the calls around an intercept show one, and the end of its code ends `Open`.
+  pure def interceptBelongsToItsCalls(c: Contract): bool = match c.call {
+    | OpensIntercept => c.intercept == Open
+    | BeginsOffer => c.intercept == Open or c.intercept == AwaitsMatch
+    | ClosesIntercept => c.intercept != NotStarted and c.intercept != Open
+    | EndsOffer(_) => c.intercept != NotStarted
+    | InterceptsInItsOwnEvent => c.intercept == Returned
+    | _ => c.intercept == NotStarted
   }
 
   // fraktor-added: all rules together. A failed call fails its own test alone.
@@ -167,9 +188,9 @@ module classic_testkit_registry_and_wait_rules {
     systemRunsOnlyInAWait(c),
     ownLimitCounts(c),
     droppedWarnsOnce(c),
-    waitsOnlyForAnOpenOffer(c),
-    givesUpOnlyOnAnOpenOffer(c),
-    interceptReadsTheMatch(c),
+    onlyExpectedEventsCount(c),
+    waitsOnlyForItsMatch(c),
+    interceptBelongsToItsCalls(c),
     c.goesOn,
   }
 }
@@ -187,6 +208,23 @@ module classic_testkit_registry_and_wait_boundary {
   // The block ends at once, the message comes later, and the `max` of the call ends after both.
   pure val TIMES = { blockEnds: 0, messageComes: 1, ownLimitEnds: 2 }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:87-92
+  // Both kinds of `occurrences`.
+  pure val WANTED: Set[Wanted] = Set(AnyNumber, Once)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:107-110
+  // Both leeways.
+  pure val LEEWAYS: Set[Leeway] = Set(Ample, Brief)
+
+  // fraktor-added: every event of another thread.
+  pure val KINDS: Set[Kind] = Set(Expected, OtherText, OfTheSink)
+
+  // fraktor-added: both ends of an offer.
+  pure val ENDINGS: Set[Ending] = Set(Answers, Panics)
+
+  // fraktor-added: one match more than `Once` shows a surplus.
+  pure val MOST_MATCHES: int = 2
+
   // fraktor-added: one call and what it has shown.
   type State = {
     call: Call,
@@ -198,9 +236,13 @@ module classic_testkit_registry_and_wait_boundary {
     picked: int,
     warned: int,
     goesOn: bool,
+    wanted: Wanted,
+    leeway: Leeway,
+    kind: Kind,
     offer: Offer,
     intercept: Intercept,
     counted: int,
+    due: int,
   }
 
   // fraktor-added: the single state variable.
@@ -217,9 +259,13 @@ module classic_testkit_registry_and_wait_boundary {
     picked: 0,
     warned: 0,
     goesOn: true,
+    wanted: AnyNumber,
+    leeway: Ample,
+    kind: Expected,
     offer: NotOffered,
     intercept: NotStarted,
     counted: 0,
+    due: 0,
   }
 
   // fraktor-added: the state shows every field of the contract as it is.
@@ -275,34 +321,51 @@ module classic_testkit_registry_and_wait_boundary {
   pure def reported(hasSender: bool): State =
     { ...initial, call: ReportsDropped(hasSender), told: Value, warned: 1 }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:126-130
+  // An intercept mutes its filter and runs its code.
+  pure def opened(wanted: Wanted, leeway: Leeway): State =
+    { ...initial, call: OpensIntercept, told: Value, wanted: wanted, leeway: leeway, intercept: Open }
+
   // fraktor-added: another thread offers an event, which has not answered yet.
-  pure def begun: State = { ...initial, call: BeginsOffer, told: Value, offer: InFlight }
+  pure def begun(s: State, kind: Kind): State =
+    { ...s, call: BeginsOffer, told: Value, kind: kind, offer: InFlight }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:107-110
-  // The code of the intercept is over while the offer `s` is open.
-  pure def closed(s: State, leeway: Leeway): State =
-    { ...s, call: ClosesIntercept(leeway), intercept: if (leeway == Ample) AwaitsOffer else GaveUp }
+  // `awaitDone` looks at the count of its filter behind the end of the code.
+  pure def closed(s: State): State = {
+    val end =
+      if (s.wanted == AnyNumber or s.counted == 1) Returned
+      else if (s.counted > 1) TooMany
+      else if (s.leeway == Ample) AwaitsMatch
+      else TimedOut
+    { ...s, call: ClosesIntercept, told: Value, intercept: end }
+  }
 
-  // fraktor-added: the offer `s` ends. The match counts, the offer leaves the list, and an intercept that
-  // waits wakes up. One that gave up has read its count before.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:100-110
+  // The offer ends. Its match counts while the filter is armed, and it ends the wait.
   pure def ended(s: State, ending: Ending): State = {
-    val awaited = s.intercept == AwaitsOffer
+    val armed = s.intercept == Open or s.intercept == AwaitsMatch
+    val matches = if (armed and ending == Answers and s.kind == Expected) 1 else 0
     {
       ...s,
       call: EndsOffer(ending),
       told: if (ending == Panics) CodePanic else Value,
-      offer: if (ending == Panics) Panicked else Matched,
-      intercept: if (awaited) Returned else s.intercept,
-      counted: if (awaited and ending == Matches) 1 else 0,
+      offer: if (ending == Panics) Panicked else Answered,
+      intercept: if (s.intercept == AwaitsMatch and matches == 1) Returned else s.intercept,
+      counted: s.counted + matches,
+      due: s.due + matches,
     }
   }
 
   // fraktor-added: the event runs an intercept as it answers, and matches after it.
   pure def nested: State =
-    { ...initial, call: InterceptsInItsOwnEvent, told: Value, offer: Matched, intercept: Returned }
+    { ...initial, call: InterceptsInItsOwnEvent, told: Value, offer: Answered, intercept: Returned }
 
-  // fraktor-added: no offer of another thread is open.
-  pure def nothingInFlight(s: State): bool = s.offer != InFlight
+  // fraktor-added: the filter of an intercept is armed.
+  pure def isArmed(s: State): bool = s.intercept == Open or s.intercept == AwaitsMatch
+
+  // fraktor-added: neither an intercept nor an offer of another thread is open.
+  pure def nothingInFlight(s: State): bool = s.offer != InFlight and not(isArmed(s))
 
   // fraktor-added: no call has been made.
   action init: bool = state' = initial
@@ -330,23 +393,29 @@ module classic_testkit_registry_and_wait_boundary {
   // A `Dropped` comes on the event stream.
   action reportDropped(hasSender: bool): bool = all { nothingInFlight(state), state' = reported(hasSender) }
 
-  // fraktor-added: another thread begins to offer an event, which answers only later.
-  action beginOffer: bool = all { nothingInFlight(state), state' = begun }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:126-138
-  // The code of an intercept ends while the offer is open.
-  action closeIntercept(leeway: Leeway): bool = all {
-    state.offer == InFlight,
-    state.intercept == NotStarted,
-    state' = closed(state, leeway),
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:126-130
+  // An intercept begins on a thread of its own.
+  action openIntercept(wanted: Wanted, leeway: Leeway): bool = all {
+    nothingInFlight(state),
+    state' = opened(wanted, leeway),
   }
 
-  // fraktor-added: the event of the other thread answers behind the end of the code of the intercept.
-  action endOffer(ending: Ending): bool = all {
-    state.offer == InFlight,
-    state.intercept != NotStarted,
-    state' = ended(state, ending),
+  // fraktor-added: another thread begins to offer an event, which answers only later. The code of the
+  // intercept runs, or it is over and the match is to come.
+  action beginOffer(kind: Kind): bool = all {
+    isArmed(state),
+    state.offer != InFlight,
+    state.counted < MOST_MATCHES,
+    state' = begun(state, kind),
   }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:130-137
+  // The code of the intercept ends, with and without an open offer.
+  action closeIntercept: bool = all { state.intercept == Open, state' = closed(state) }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:100-110
+  // The event of the other thread answers or panics, before or behind the end of the code of the intercept.
+  action endOffer(ending: Ending): bool = all { state.offer == InFlight, state' = ended(state, ending) }
 
   // fraktor-added: an event runs an intercept on the thread that offers the event.
   action interceptInOwnEvent: bool = all { nothingInFlight(state), state' = nested }
@@ -364,12 +433,20 @@ module classic_testkit_registry_and_wait_boundary {
     receiveWhile(limit),
     nondet hasSender = Bool.oneOf()
     reportDropped(hasSender),
-    beginOffer,
-    nondet leeway = Set(Ample, Brief).oneOf()
-    closeIntercept(leeway),
-    nondet ending = Set(Matches, Panics).oneOf()
-    endOffer(ending),
+    stepIntercept,
     interceptInOwnEvent,
+  }
+
+  // fraktor-added: next-state relation of the calls around an intercept with a thread of its own.
+  action stepIntercept: bool = any {
+    nondet wanted = WANTED.oneOf()
+    nondet leeway = LEEWAYS.oneOf()
+    openIntercept(wanted, leeway),
+    nondet kind = KINDS.oneOf()
+    beginOffer(kind),
+    closeIntercept,
+    nondet ending = ENDINGS.oneOf()
+    endOffer(ending),
   }
 
   // fraktor-added: negative control, the registry asks the event with its lock held.
@@ -400,53 +477,136 @@ module classic_testkit_registry_and_wait_boundary {
     state' = { ...reported(hasSender), warned: 0 }
   }
 
-  // fraktor-added: negative control, the intercept reads its counts at once and leaves the offer behind.
+  // fraktor-added: negative control, the intercept reads its count once and misses the match to come.
   action mutantWaitIsSkipped: bool = all {
-    state.offer == InFlight,
-    state' = { ...closed(state, Ample), intercept: Returned },
+    state.intercept == Open,
+    state' = { ...closed(state), intercept: TimedOut },
   }
 
   // fraktor-added: negative control, the intercept waits on when its leeway is over.
   action mutantLeewayIsIgnored: bool = all {
+    state.intercept == Open,
+    state' = { ...closed(state), intercept: AwaitsMatch },
+  }
+
+  // fraktor-added: negative control, an intercept that is done waits for the offer of an event that its
+  // filter does not take.
+  action mutantOtherOfferIsAwaited: bool = all {
     state.offer == InFlight,
-    state' = { ...closed(state, Brief), intercept: AwaitsOffer },
+    state' = { ...closed(state), intercept: AwaitsMatch },
   }
 
-  // fraktor-added: negative control, the intercept wakes up before the match counts.
-  action mutantWakesBeforeTheCount: bool = all {
-    state.intercept == AwaitsOffer,
-    state' = { ...ended(state, Matches), counted: 0 },
+  // fraktor-added: negative control, the end of an event that the filter does not take ends the wait.
+  action mutantOtherOfferEndsTheWait: bool = all {
+    state.offer == InFlight,
+    state' = { ...ended(state, Answers), intercept: TimedOut },
   }
 
-  // fraktor-added: negative control, the offer of an event that panics stays in the list.
-  action mutantPanicKeepsTheOffer: bool = all {
-    state.intercept == AwaitsOffer,
-    state' = { ...ended(state, Panics), intercept: AwaitsOffer },
+  // fraktor-added: negative control, an event that the filter does not take counts.
+  action mutantOtherEventCounts: bool = all {
+    state.offer == InFlight,
+    state' = { ...ended(state, Answers), counted: 1 },
+  }
+
+  // fraktor-added: negative control, the match of an event that began behind the end of the code is lost.
+  action mutantFutureMatchIsLost: bool = all {
+    state.offer == InFlight,
+    state' = { ...ended(state, Answers), intercept: AwaitsMatch, counted: 0 },
+  }
+
+  // fraktor-added: negative control, an event that panics counts.
+  action mutantPanicCounts: bool = all {
+    state.offer == InFlight,
+    state' = { ...ended(state, Panics), counted: 1 },
+  }
+
+  // fraktor-added: negative control, a match too many ends the intercept well.
+  action mutantSurplusIsSilent: bool = all {
+    state.counted == MOST_MATCHES,
+    state' = { ...closed(state), intercept: Returned },
   }
 
   // fraktor-added: negative control, the intercept waits for the event that it runs in.
-  action mutantOwnOfferIsAwaited: bool = state' = { ...nested, intercept: GaveUp }
+  action mutantOwnOfferIsAwaited: bool = state' = { ...nested, intercept: TimedOut }
 
-  // fraktor-added: the way to a broken end of the code of an intercept.
-  action stepToSkippedWait: bool = any { beginOffer, mutantWaitIsSkipped }
-
-  // fraktor-added: the way to a broken end of the leeway.
-  action stepToIgnoredLeeway: bool = any { beginOffer, mutantLeewayIsIgnored }
-
-  // fraktor-added: the way to a match that is lost.
-  action stepToEarlyWake: bool = any {
-    beginOffer,
+  // fraktor-added: the way to a wait that does not begin.
+  action stepToSkippedWait: bool = any {
+    nondet wanted = Set(Once).oneOf()
     nondet leeway = Set(Ample).oneOf()
-    closeIntercept(leeway),
-    mutantWakesBeforeTheCount,
+    all { state.intercept == NotStarted, openIntercept(wanted, leeway) },
+    mutantWaitIsSkipped,
   }
 
-  // fraktor-added: the way to a panic that leaves its offer.
-  action stepToKeptOffer: bool = any {
-    beginOffer,
+  // fraktor-added: the way to a wait that does not end.
+  action stepToIgnoredLeeway: bool = any {
+    nondet wanted = Set(Once).oneOf()
+    nondet leeway = Set(Brief).oneOf()
+    all { state.intercept == NotStarted, openIntercept(wanted, leeway) },
+    mutantLeewayIsIgnored,
+  }
+
+  // fraktor-added: the way to a wait for an offer that does not matter.
+  action stepToAwaitedOffer: bool = any {
+    nondet wanted = Set(AnyNumber).oneOf()
     nondet leeway = Set(Ample).oneOf()
-    closeIntercept(leeway),
-    mutantPanicKeepsTheOffer,
+    all { state.intercept == NotStarted, openIntercept(wanted, leeway) },
+    nondet kind = Set(OtherText, OfTheSink).oneOf()
+    all { state.intercept == Open, beginOffer(kind) },
+    mutantOtherOfferIsAwaited,
+  }
+
+  // fraktor-added: the way to a wait that the end of another offer ends.
+  action stepToEndedWait: bool = any {
+    nondet wanted = Set(Once).oneOf()
+    nondet leeway = Set(Ample).oneOf()
+    all { state.intercept == NotStarted, openIntercept(wanted, leeway) },
+    closeIntercept,
+    nondet kind = Set(OtherText, OfTheSink).oneOf()
+    all { state.intercept == AwaitsMatch, beginOffer(kind) },
+    mutantOtherOfferEndsTheWait,
+  }
+
+  // fraktor-added: the way to the count of an event that the filter does not take.
+  action stepToCountedOther: bool = any {
+    nondet wanted = Set(Once).oneOf()
+    nondet leeway = Set(Ample).oneOf()
+    all { state.intercept == NotStarted, openIntercept(wanted, leeway) },
+    nondet kind = Set(OtherText, OfTheSink).oneOf()
+    all { state.intercept == Open, beginOffer(kind) },
+    mutantOtherEventCounts,
+  }
+
+  // fraktor-added: the way to a match that is lost.
+  action stepToLostMatch: bool = any {
+    nondet wanted = Set(Once).oneOf()
+    nondet leeway = Set(Ample).oneOf()
+    all { state.intercept == NotStarted, openIntercept(wanted, leeway) },
+    closeIntercept,
+    nondet kind = Set(Expected).oneOf()
+    all { state.intercept == AwaitsMatch, beginOffer(kind) },
+    mutantFutureMatchIsLost,
+  }
+
+  // fraktor-added: the way to the count of an event that panics.
+  action stepToCountedPanic: bool = any {
+    nondet wanted = Set(Once).oneOf()
+    nondet leeway = Set(Ample).oneOf()
+    all { state.intercept == NotStarted, openIntercept(wanted, leeway) },
+    nondet kind = Set(Expected).oneOf()
+    all { state.intercept == Open, beginOffer(kind) },
+    mutantPanicCounts,
+  }
+
+  // fraktor-added: the way to a surplus that nobody hears of.
+  action stepToSilentSurplus: bool = any {
+    nondet wanted = Set(Once).oneOf()
+    nondet leeway = Set(Ample).oneOf()
+    all { state.intercept == NotStarted, openIntercept(wanted, leeway) },
+    nondet kind = Set(Expected).oneOf()
+    beginOffer(kind),
+    nondet ending = Set(Answers).oneOf()
+    endOffer(ending),
+    mutantSurplusIsSilent,
   }
 
   // fraktor-added: all rules of the contract hold in every reachable state.
@@ -499,33 +659,72 @@ module classic_testkit_registry_and_wait_boundary {
     .then(reportDropped(false))
     .expect(state.warned == 1 and invariant)
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:107-138
-  // The match of an open offer wakes the intercept, which reads it.
-  run offerWakesTheInterceptTest = init
-    .then(beginOffer)
-    .expect(state.offer == InFlight and invariant)
-    .then(closeIntercept(Ample))
-    .expect(state.intercept == AwaitsOffer and invariant)
-    .then(endOffer(Matches))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:107-110
+  // The match of an open offer ends the wait.
+  run offerEndsTheWaitTest = init
+    .then(openIntercept(Once, Ample))
+    .then(beginOffer(Expected))
+    .then(closeIntercept)
+    .expect(state.intercept == AwaitsMatch and invariant)
+    .then(endOffer(Answers))
     .expect(state.intercept == Returned and state.counted == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:107-110
+  // The match may begin behind the end of the code, also when another event has answered by then.
+  run futureMatchCountsTest = init
+    .then(openIntercept(Once, Ample))
+    .then(beginOffer(OfTheSink))
+    .then(closeIntercept)
+    .expect(state.intercept == AwaitsMatch and invariant)
+    .then(endOffer(Answers))
+    .expect(state.intercept == AwaitsMatch and state.counted == 0 and invariant)
+    .then(beginOffer(Expected))
+    .then(endOffer(Answers))
+    .expect(state.intercept == Returned and state.counted == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:108-109
+  // A filter that is done, or that checks no count, does not wait for an offer.
+  run doneFilterDoesNotWaitTest = init
+    .then(openIntercept(Once, Ample))
+    .then(beginOffer(Expected))
+    .then(endOffer(Answers))
+    .then(beginOffer(OfTheSink))
+    .then(closeIntercept)
+    .expect(state.intercept == Returned and state.offer == InFlight and invariant)
+    .then(endOffer(Answers))
+    .then(openIntercept(AnyNumber, Ample))
+    .then(beginOffer(Expected))
+    .then(closeIntercept)
+    .expect(state.intercept == Returned and state.offer == InFlight and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:107-110
   // The leeway ends first, and the match comes too late.
   run leewayEndsTheWaitTest = init
-    .then(beginOffer)
-    .then(closeIntercept(Brief))
-    .expect(state.intercept == GaveUp and state.offer == InFlight and invariant)
-    .then(endOffer(Matches))
-    .expect(state.intercept == GaveUp and state.counted == 0 and invariant)
+    .then(openIntercept(Once, Brief))
+    .then(beginOffer(Expected))
+    .then(closeIntercept)
+    .expect(state.intercept == TimedOut and state.offer == InFlight and invariant)
+    .then(endOffer(Answers))
+    .expect(state.intercept == TimedOut and state.counted == 0 and invariant)
 
-  // fraktor-added: an event that panics wakes the intercept, and nothing counts.
-  run panicEndsTheOfferTest = init
-    .then(beginOffer)
-    .then(closeIntercept(Ample))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:134-135
+  // Two matches are one too many, and the intercept does not wait.
+  run surplusFailsTest = init
+    .then(openIntercept(Once, Ample))
+    .then(beginOffer(Expected))
+    .then(endOffer(Answers))
+    .then(beginOffer(Expected))
+    .then(endOffer(Answers))
+    .then(closeIntercept)
+    .expect(state.intercept == TooMany and state.counted == 2 and invariant)
+
+  // fraktor-added: an event that panics does not count, and the intercept waits on.
+  run panicDoesNotCountTest = init
+    .then(openIntercept(Once, Ample))
+    .then(closeIntercept)
+    .then(beginOffer(Expected))
     .then(endOffer(Panics))
-    .expect(state.told == CodePanic and state.intercept == Returned and state.counted == 0 and invariant)
-    .then(publish)
-    .expect(invariant)
+    .expect(state.told == CodePanic and state.intercept == AwaitsMatch and state.counted == 0 and invariant)
 
   // fraktor-added: an intercept in an event does not wait for that event.
   run ownOfferIsNotAwaitedTest = init
@@ -533,23 +732,62 @@ module classic_testkit_registry_and_wait_boundary {
     .expect(state.intercept == Returned and state.counted == 0 and invariant)
 
   // fraktor-added: the negative control breaks the invariant.
-  run mutantWaitIsSkippedTest = init.then(beginOffer).then(mutantWaitIsSkipped).expect(not(invariant))
-
-  // fraktor-added: the negative control breaks the invariant.
-  run mutantLeewayIsIgnoredTest = init.then(beginOffer).then(mutantLeewayIsIgnored).expect(not(invariant))
-
-  // fraktor-added: the negative control breaks the invariant.
-  run mutantWakesBeforeTheCountTest = init
-    .then(beginOffer)
-    .then(closeIntercept(Ample))
-    .then(mutantWakesBeforeTheCount)
+  run mutantWaitIsSkippedTest = init
+    .then(openIntercept(Once, Ample))
+    .then(mutantWaitIsSkipped)
     .expect(not(invariant))
 
   // fraktor-added: the negative control breaks the invariant.
-  run mutantPanicKeepsTheOfferTest = init
-    .then(beginOffer)
-    .then(closeIntercept(Ample))
-    .then(mutantPanicKeepsTheOffer)
+  run mutantLeewayIsIgnoredTest = init
+    .then(openIntercept(Once, Brief))
+    .then(mutantLeewayIsIgnored)
+    .expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantOtherOfferIsAwaitedTest = init
+    .then(openIntercept(AnyNumber, Ample))
+    .then(beginOffer(OfTheSink))
+    .then(mutantOtherOfferIsAwaited)
+    .expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantOtherOfferEndsTheWaitTest = init
+    .then(openIntercept(Once, Ample))
+    .then(closeIntercept)
+    .then(beginOffer(OfTheSink))
+    .then(mutantOtherOfferEndsTheWait)
+    .expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantOtherEventCountsTest = init
+    .then(openIntercept(Once, Ample))
+    .then(beginOffer(OtherText))
+    .then(mutantOtherEventCounts)
+    .expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantFutureMatchIsLostTest = init
+    .then(openIntercept(Once, Ample))
+    .then(closeIntercept)
+    .then(beginOffer(Expected))
+    .then(mutantFutureMatchIsLost)
+    .expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantPanicCountsTest = init
+    .then(openIntercept(Once, Ample))
+    .then(beginOffer(Expected))
+    .then(mutantPanicCounts)
+    .expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantSurplusIsSilentTest = init
+    .then(openIntercept(Once, Ample))
+    .then(beginOffer(Expected))
+    .then(endOffer(Answers))
+    .then(beginOffer(Expected))
+    .then(endOffer(Answers))
+    .then(mutantSurplusIsSilent)
     .expect(not(invariant))
 
   // fraktor-added: the negative control breaks the invariant.
