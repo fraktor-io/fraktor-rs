@@ -117,6 +117,15 @@ For concurrent primitives that cannot be paused at intermediate states without a
   - **Replay one named `run` at a time.** Use `TestConfig` with `max_samples: Some(1)`, so that there is only one trace. Use this form when a short, fixed scenario shows the broken rule in exactly one way.
 - **Remaining limit**: When a replay fails, the trace that is reported first can differ between machines, also for a correct specification. Look at the results of all traces before you decide on the cause.
 
+### Getting the Cached ITF Traces
+
+Cached replays (`FRAKTOR_MBT_MODE=cache`) read `itf-cache/traces/`, and `itf-cache/manifests/` records the SHA-256 of each trace. Run these commands as `cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache <command>`. All options are in the [ITF Trace Cache](../../tools/xtask/README.md#itf-trace-cache) section.
+
+- **Traces are missing**: Run `fetch`. Without credentials it uses the public mirror. Add `--generate-missing` to let Quint make what no source has, or `--offline` to send nothing.
+- **`[HASH_MISMATCH]`**: A local or a fetched trace is not the recorded one, and the command wrote nothing in its place. Never edit a hash to pass. Renew the entry with `generate` if the spec changed, or delete the local file and run `fetch`.
+- **A new mutant from an edited spec**: Run `generate --mutant-edits <json-path> <entry-id>`. It records the edits as `mutant_edits` in the entry, so that the trace can be made again without a patched spec. Use `--mutant-spec` only when literal replacements cannot express the mutant.
+- **A large trace**: `size-cap` fails on a trace above 1 MiB. Make it smaller with fewer steps or samples. It adds no row to the lockfile for a new trace.
+
 ### Checking Quint Budgets and CI Timeouts
 
 - `timeout_sec` in `quint-verify/<spec>.json` is the authoring budget per spec (default: 60 s). Sharded runs warn above 80% of the budget (default: 48 s) and time out at `max(120, timeout_sec)` seconds. Full runs use `full_max_steps` and `full_timeout_sec`, falling back to `max_steps` and `timeout_sec`, and warn above half the timeout. See [Quint Verify](../../.github/workflows/quint-verify.yml) and [quint_time_margin.py](../../scripts/quint_time_margin.py).
