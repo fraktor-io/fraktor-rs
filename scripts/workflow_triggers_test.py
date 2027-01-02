@@ -5299,5 +5299,65 @@ class ItfCachePublish(unittest.TestCase):
         self.assertNotIn("actions/checkout", json.dumps(self.jobs["publish-mirror"]))
 
 
+class ItfCacheFetch(unittest.TestCase):
+    """.github/actions/itf-cache-fetch (#4112). `xtask check-workflows` pins its steps and its callers."""
+
+    SECRETS = ("ITF_CACHE_S3_ENDPOINT", "ITF_CACHE_S3_ACCESS_KEY_ID", "ITF_CACHE_S3_SECRET_ACCESS_KEY")
+
+    def setUp(self):
+        text = (ROOT / ".github/actions/itf-cache-fetch/action.yml").read_text(encoding="utf-8")
+        self.steps = yaml.safe_load(text)["runs"]["steps"]
+
+    def run_step(self, at: int, **env: str) -> subprocess.CompletedProcess[str]:
+        script = self.steps[at]["run"]
+        inherited = {name: value for name, value in os.environ.items() if not name.startswith("ITF_CACHE_")}
+        return subprocess.run(["bash", "-e", "-c", script], env={**inherited, **env}, capture_output=True, text=True)
+
+    def test_a_run_with_secrets_masks_every_form_of_the_address(self):
+        run = self.run_step(1, ENDPOINT="http://Minio.Example:9000")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        masked = [line.removeprefix("::add-mask::") for line in run.stdout.splitlines()]
+        self.assertEqual(
+            masked,
+            [
+                *("http://Minio.Example:9000", "Minio.Example:9000", "Minio.Example"),
+                *("http://minio.example:9000", "minio.example:9000", "minio.example"),
+            ],
+        )
+
+    def test_a_fork_has_nothing_to_mask_and_does_not_fail(self):
+        run = self.run_step(1, ENDPOINT="")
+        self.assertEqual((run.returncode, run.stdout, run.stderr), (0, "", ""))
+
+    def test_the_address_is_masked_as_in_the_publishing_workflow(self):
+        loop = lambda script: script[script.index("for url in") :]
+        for step in load("itf-cache-publish.yml")["jobs"]["round-trip-s3"]["steps"]:
+            if "::add-mask::" in step.get("run", ""):
+                self.assertEqual(loop(self.steps[1]["run"]), loop(step["run"]))
+                break
+        else:
+            self.fail("round-trip-s3 masks nothing")
+
+    def test_only_the_trace_jobs_fetch_and_only_with_the_read_only_secrets(self):
+        jobs = load("ci.yml")["jobs"]
+        calls = {
+            name: [step["with"] for step in job.get("steps", []) if step.get("uses", "").endswith("/itf-cache-fetch")]
+            for name, job in jobs.items()
+        }
+        secrets = [f"${{{{ secrets.{name} }}}}" for name in self.SECRETS]
+        expected = [dict(zip(("endpoint", "access-key-id", "secret-access-key"), secrets, strict=True))]
+        found = {name: call for name, call in calls.items() if call}
+        trace_jobs = ("check-tests-workspace", "merge-group-tests", "itf-mbt", "kernel-no-std")
+        self.assertEqual(found, {name: expected for name in trace_jobs})
+
+    def test_the_caller_passes_what_the_called_workflow_declares(self):
+        declared = load("ci.yml")["on"]["workflow_call"]["secrets"]
+        passed = load("main-pr-ci.yml")["jobs"]["ci"]["secrets"]
+        self.assertEqual(set(declared), set(passed))
+        for name in self.SECRETS:
+            self.assertEqual(declared[name], {"required": False})
+            self.assertEqual(passed[name], f"${{{{ secrets.{name} }}}}")
+
+
 if __name__ == "__main__":
     unittest.main()

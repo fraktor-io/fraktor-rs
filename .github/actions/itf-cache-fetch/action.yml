@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Fetch the ITF traces
+description: Bring every ITF trace that the manifests name into the checkout, from the bucket or, without its keys, from the public mirror.
+# `xtask check-workflows` pins these inputs and steps (#4112).
+inputs:
+  endpoint:
+    description: Address of the S3-compatible bucket, empty when the run has no secrets (a fork pull request)
+    default: ''
+  access-key-id:
+    description: Read-only access key, empty when the run has no secrets (a fork pull request)
+    default: ''
+  secret-access-key:
+    description: Read-only secret key, empty when the run has no secrets (a fork pull request)
+    default: ''
+runs:
+  using: composite
+  steps:
+    # Runs build scripts, so it comes before any step that has a key.
+    - name: Build xtask
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
+    # GitHub masks the secret as a whole, but not the host inside it.
+    - name: Mask the bucket address
+      shell: bash
+      env:
+        ENDPOINT: ${{ inputs.endpoint }}
+      run: |
+        set -euo pipefail
+        if [[ -z "$ENDPOINT" ]]; then exit 0; fi
+        for url in "$ENDPOINT" "$(tr '[:upper:]' '[:lower:]' <<< "$ENDPOINT")"; do
+          authority="${url#*://}"
+          authority="${authority%%/*}"
+          host="$authority"
+          if [[ "$authority" =~ ^(.+):[0-9]+$ ]]; then host="${BASH_REMATCH[1]}"; fi
+          printf '::add-mask::%s\n' "$url" "$authority" "$host"
+        done
+    # Hashes the local traces first and sends no request when none is missing. Without an endpoint
+    # or keys it skips the bucket and asks the public mirror.
+    - name: Fetch the missing traces
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        ITF_CACHE_S3_ENDPOINT: ${{ inputs.endpoint }}
+        ITF_CACHE_S3_ACCESS_KEY_ID: ${{ inputs.access-key-id }}
+        ITF_CACHE_S3_SECRET_ACCESS_KEY: ${{ inputs.secret-access-key }}
+      run: tools/xtask/target/debug/xtask itf-cache fetch

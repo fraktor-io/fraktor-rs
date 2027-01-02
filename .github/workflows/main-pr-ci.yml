@@ -56,10 +56,14 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/ci.yml
     # Named one by one: `secrets: inherit` would hand over every secret. A fork
-    # pull request has none, so both are empty and the jobs build without sccache.
+    # pull request has none, so all are empty: the jobs build without sccache and
+    # take the ITF traces from the public mirror.
     secrets:
       SCCACHE_S3_ACCESS_KEY_ID: ${{ secrets.SCCACHE_S3_ACCESS_KEY_ID }}
       SCCACHE_S3_SECRET_ACCESS_KEY: ${{ secrets.SCCACHE_S3_SECRET_ACCESS_KEY }}
+      ITF_CACHE_S3_ENDPOINT: ${{ secrets.ITF_CACHE_S3_ENDPOINT }}
+      ITF_CACHE_S3_ACCESS_KEY_ID: ${{ secrets.ITF_CACHE_S3_ACCESS_KEY_ID }}
+      ITF_CACHE_S3_SECRET_ACCESS_KEY: ${{ secrets.ITF_CACHE_S3_SECRET_ACCESS_KEY }}
 
   gate:
     name: Fraktor CI Gate

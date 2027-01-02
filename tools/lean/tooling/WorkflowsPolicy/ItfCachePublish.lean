@@ -117,7 +117,7 @@ def Answer {Fault : Type} (Keeps : Fault → Prop) (rank : Fault → Nat) : Opti
   | none => ∀ rule, Keeps rule
   | some fault => ¬ Keeps fault ∧ ∀ earlier, rank earlier < rank fault → Keeps earlier
 
-private theorem answer_unique {Fault : Type} {Keeps : Fault → Prop} {rank : Fault → Nat}
+theorem answer_unique {Fault : Type} {Keeps : Fault → Prop} {rank : Fault → Nat}
     (apart : ∀ a b, rank a = rank b → a = b) {a b : Option Fault}
     (ha : Answer Keeps rank a) (hb : Answer Keeps rank b) : a = b := by
   cases a with
@@ -134,7 +134,7 @@ private theorem answer_unique {Fault : Type} {Keeps : Fault → Prop} {rank : Fa
       · rw [apart x y same]
       · exact absurd (ha.2 y high) hb.1
 
-private theorem iff_of_spec {Fault : Type} {Keeps : Fault → Prop} {rank : Fault → Nat}
+theorem iff_of_spec {Fault : Type} {Keeps : Fault → Prop} {rank : Fault → Nat}
     (apart : ∀ a b, rank a = rank b → a = b) {computed : Result (Option Fault)}
     (spec : ∃ given, computed = ok given ∧ Answer Keeps rank given) (answer : Option Fault) :
     computed = ok answer ↔ Answer Keeps rank answer := by
@@ -150,9 +150,9 @@ private theorem iff_of_spec {Fault : Type} {Keeps : Fault → Prop} {rank : Faul
 /-! ### Single checks -/
 
 /-- The check `m` ends, and says whether `P` holds. -/
-private def Decides (m : Result Bool) (P : Prop) : Prop := ∃ b, m = ok b ∧ (b = true ↔ P)
+def Decides (m : Result Bool) (P : Prop) : Prop := ∃ b, m = ok b ∧ (b = true ↔ P)
 
-private theorem decides_of_spec {m : Result Bool} {P : Prop} (h : m ⦃ r => r = true ↔ P ⦄) : Decides m P := by
+theorem decides_of_spec {m : Result Bool} {P : Prop} (h : m ⦃ r => r = true ↔ P ⦄) : Decides m P := by
   cases m with
   | ret r => exact ⟨r, rfl, (WP.spec_ok r).mp h⟩
   | vis e k => exact False.elim ((WP.spec_vis e k).mp h)
@@ -207,7 +207,7 @@ private theorem secrets_decides (job : PublishJob) (secrets : SecretUse) :
   cases job <;> cases endpoint <;> cases readId <;> cases readKey <;> cases writeId <;> cases writeKey <;>
     cases other <;> simp [Decides, reviewed_secrets, contract, noSecret, readSecrets, writeSecrets]
 
-private theorem usize_is (x y : Std.Usize) : x = y ↔ x.val = y.val := by
+theorem usize_is (x y : Std.Usize) : x = y ↔ x.val = y.val := by
   simp [UScalar.eq_equiv]
 
 private theorem actions_decides (job : PublishJob) (actions : Slice PublishAction) :

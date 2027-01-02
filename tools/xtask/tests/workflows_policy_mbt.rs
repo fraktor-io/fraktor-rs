@@ -386,6 +386,13 @@ fn replay(root: &Path, case: &str) -> bool {
   let actions = root.join(".github/actions/cargo-make");
   fs::create_dir_all(&actions).unwrap();
   fs::write(actions.join("action.yml"), installer).unwrap();
+  let fetch = ".github/actions/itf-cache-fetch";
+  fs::create_dir_all(root.join(fetch)).unwrap();
+  fs::copy(
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(fetch).join("action.yml"),
+    root.join(fetch).join("action.yml"),
+  )
+  .unwrap();
   fs::write(root.join("Makefile.toml"), makefile).unwrap();
   fs::write(root.join(".github/workflows/ci.yml"), ci).unwrap();
   fs::write(root.join(".github/workflows/main-pr-ci.yml"), caller).unwrap();

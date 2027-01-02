@@ -281,6 +281,103 @@ structure heavy.hourly_verdicts.HourlyVerdicts where
   lean : Bool
   quint : Bool
 
+/-- [workflows_domain::itf_cache_fetch::FetchCommand]
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 43:0-51:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_fetch.FetchCommand where
+| Build : itf_cache_fetch.FetchCommand
+| Mask : itf_cache_fetch.FetchCommand
+| Fetch : itf_cache_fetch.FetchCommand
+| Other : itf_cache_fetch.FetchCommand
+
+/-- [workflows_domain::itf_cache_fetch::InputUse]
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 55:0-61:1
+    Visibility: public -/
+structure itf_cache_fetch.InputUse where
+  endpoint : Bool
+  key_id : Bool
+  secret_key : Bool
+  other : Bool
+
+/-- [workflows_domain::itf_cache_fetch::MaskForms]
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 65:0-71:1
+    Visibility: public -/
+structure itf_cache_fetch.MaskForms where
+  url : Bool
+  authority : Bool
+  host : Bool
+  lower_case : Bool
+
+/-- [workflows_domain::itf_cache_fetch::FetchStep]
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 75:0-85:1
+    Visibility: public -/
+structure itf_cache_fetch.FetchStep where
+  command : itf_cache_fetch.FetchCommand
+  reads : itf_cache_fetch.InputUse
+  masks : itf_cache_fetch.MaskForms
+  conditional : Bool
+  writes_github_env : Bool
+  ignores_failure : Bool
+  unknown_key : Bool
+
+/-- [workflows_domain::itf_cache_fetch::FetchAction]
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 89:0-93:1
+    Visibility: public -/
+structure itf_cache_fetch.FetchAction where
+  reviewed_inputs : Bool
+  steps : Slice itf_cache_fetch.FetchStep
+
+/-- [workflows_domain::itf_cache_fetch::FetchActionFault]
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 97:0-107:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_fetch.FetchActionFault where
+| Inputs : itf_cache_fetch.FetchActionFault
+| Credentials : itf_cache_fetch.FetchActionFault
+| Mask : itf_cache_fetch.FetchActionFault
+| Steps : itf_cache_fetch.FetchActionFault
+| UnsafeStep : itf_cache_fetch.FetchActionFault
+
+/-- [workflows_domain::itf_cache_fetch::TraceStep]
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 111:0-121:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_fetch.TraceStep where
+| Fetch : itf_cache_fetch.TraceStep
+| ChangedFetch : itf_cache_fetch.TraceStep
+| Read : itf_cache_fetch.TraceStep
+| Test : itf_cache_fetch.TraceStep
+| Other : itf_cache_fetch.TraceStep
+
+/-- [workflows_domain::itf_cache_fetch::TraceJobFault]
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 125:0-131:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_fetch.TraceJobFault where
+| ChangedFetch : itf_cache_fetch.TraceJobFault
+| ReadBeforeFetch : itf_cache_fetch.TraceJobFault
+| NoRead : itf_cache_fetch.TraceJobFault
+
+/-- [workflows_domain::itf_cache_fetch::FetchWiring]
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 135:0-144:1
+    Visibility: public -/
+structure itf_cache_fetch.FetchWiring where
+  names_write_key : Bool
+  other_user : Bool
+  optional_secrets : Bool
+  passed_secrets : Bool
+
+/-- [workflows_domain::itf_cache_fetch::FetchWiringFault]
+    Source: 'workflows-domain/src/itf_cache_fetch.rs', lines 148:0-153:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_fetch.FetchWiringFault where
+| WriteKey : itf_cache_fetch.FetchWiringFault
+| OtherUser : itf_cache_fetch.FetchWiringFault
+| OptionalSecrets : itf_cache_fetch.FetchWiringFault
+| PassedSecrets : itf_cache_fetch.FetchWiringFault
+
 /-- [workflows_domain::itf_cache_publish::PublishJob]
     Source: 'workflows-domain/src/itf_cache_publish.rs', lines 12:0-18:1
     Visibility: public -/
@@ -457,7 +554,7 @@ inductive itf_cache_publish.MirrorRole where
 | CleansUp : itf_cache_publish.MirrorRole
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 35:0-48:1
+    Source: 'workflows-domain/src/lib.rs', lines 36:0-49:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -474,7 +571,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 107:0-112:1
+    Source: 'workflows-domain/src/lib.rs', lines 108:0-113:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -483,7 +580,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 116:0-126:1
+    Source: 'workflows-domain/src/lib.rs', lines 117:0-127:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -493,7 +590,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 145:0-149:1
+    Source: 'workflows-domain/src/lib.rs', lines 146:0-150:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -501,7 +598,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 153:0-161:1
+    Source: 'workflows-domain/src/lib.rs', lines 154:0-162:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -510,7 +607,7 @@ inductive MainCadenceFault where
 | SmokeGrown : MainCadenceFault
 
 /-- [workflows_domain::LeanQueueFault]
-    Source: 'workflows-domain/src/lib.rs', lines 178:0-185:1
+    Source: 'workflows-domain/src/lib.rs', lines 179:0-186:1
     Visibility: public -/
 @[discriminant isize]
 inductive LeanQueueFault where
@@ -519,7 +616,7 @@ inductive LeanQueueFault where
 | Pending : LeanQueueFault
 
 /-- [workflows_domain::BaseSynFault]
-    Source: 'workflows-domain/src/lib.rs', lines 201:0-207:1
+    Source: 'workflows-domain/src/lib.rs', lines 202:0-208:1
     Visibility: public -/
 @[discriminant isize]
 inductive BaseSynFault where

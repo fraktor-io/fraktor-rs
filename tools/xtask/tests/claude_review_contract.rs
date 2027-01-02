@@ -22,8 +22,12 @@ fn workflows() -> (TempDir, PathBuf) {
       fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
   }
-  fs::create_dir_all(root.path().join(".github/actions/cargo-make")).unwrap();
-  for file in ["Makefile.toml", ".github/actions/cargo-make/action.yml"] {
+  for action in ["cargo-make", "itf-cache-fetch"] {
+    fs::create_dir_all(root.path().join(".github/actions").join(action)).unwrap();
+  }
+  for file in
+    ["Makefile.toml", ".github/actions/cargo-make/action.yml", ".github/actions/itf-cache-fetch/action.yml"]
+  {
     fs::copy(repo.join(file), root.path().join(file)).unwrap();
   }
   fs::create_dir(root.path().join("scripts")).unwrap();
