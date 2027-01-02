@@ -15,11 +15,13 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Real-system (`ActorTestKit`) tests for `ActorContext` methods that are
-//! otherwise only reached indirectly through stash or timer helpers (#2039).
+//! otherwise only reached indirectly, through stash or timer helpers (#2039) or
+//! through a helper of their test (#2164).
 
 use std::{
   any::Any,
   collections::BTreeMap,
+  io,
   panic::{self, AssertUnwindSafe},
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -36,7 +38,7 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef as ClassicActorRef,
     setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup, Setup},
     supervision::ActorError,
-    UnhandledMessage,
+    Actor, ActorContext as ClassicActorContext, Props as ClassicProps, UnhandledMessage,
   },
   dispatch::DEFAULT_DISPATCHER_ID,
   event::EventClass,
@@ -499,4 +501,106 @@ fn raw_classic_poison_pill_is_a_signal() {
   let classic = actor.classic_ref().expect("a local actor");
   classic.tell(PoisonPill, classic.no_sender());
   probe.expect_terminated(&actor);
+}
+
+#[test]
+fn child_finds_only_a_child_with_that_name_in_real_system() {
+  let kit = ActorTestKit::new("ActorContextChildRealSystem");
+  let probe = kit.create_test_probe::<(bool, bool)>();
+  let parent = kit.spawn(Behaviors::receive(|ctx, reply_to: ActorRef<(bool, bool)>| {
+    let named = ctx.spawn(Behaviors::empty::<()>(), "named");
+    let found = ctx.child("named").is_some_and(|child| child.path() == named.path());
+    reply_to.tell((found, ctx.child("other").is_some()));
+    Behaviors::same()
+  }));
+  parent.tell(probe.actor_ref().clone());
+  probe.expect_message((true, false));
+}
+
+#[test]
+fn spawn_message_adapter_named_adapts_under_its_name_in_real_system() {
+  let kit = ActorTestKit::new("ActorContextNamedAdapterRealSystem");
+  let adapters = kit.create_test_probe::<ActorRef<u32>>();
+  let adapted = kit.create_test_probe::<String>();
+  let (adapters_ref, adapted_ref) = (adapters.actor_ref().clone(), adapted.actor_ref().clone());
+  kit.spawn(Behaviors::setup(move |ctx| {
+    adapters_ref.tell(ctx.spawn_message_adapter_named(|number: u32| format!("adapted {number}"), "numbers"));
+    let adapted_ref = adapted_ref.clone();
+    Behaviors::receive_message(move |text: String| {
+      adapted_ref.tell(text);
+      Behaviors::same()
+    })
+  }));
+  let adapter = adapters.receive_message();
+  assert!(adapter.path().name().contains("numbers"), "adapter path name `{}`", adapter.path().name());
+  adapter.tell(7);
+  adapted.expect_message("adapted 7".to_owned());
+}
+
+#[test]
+fn classic_actor_of_starts_a_named_classic_child_in_real_system() {
+  struct Forwards(ActorRef<String>);
+  impl Actor for Forwards {
+    fn receive(&mut self, _: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      if let Some(text) = message.downcast_ref::<String>() {
+        self.0.tell(text.clone());
+      }
+      Ok(())
+    }
+  }
+  let kit = ActorTestKit::new("ActorContextClassicActorOfRealSystem");
+  let probe = kit.create_test_probe::<String>();
+  let probe_ref = probe.actor_ref().clone();
+  let parent = kit.spawn(Behaviors::receive(move |ctx, text: String| {
+    let forwards_to = probe_ref.clone();
+    let props = ClassicProps::new(move || Forwards(forwards_to.clone()));
+    let child = ctx.classic_actor_of(props, Some("forwards")).expect("a kernel actor runs the behavior");
+    let child = child.expect("the name is free");
+    probe_ref.tell(child.path().to_string());
+    child.tell(text, child.no_sender());
+    Behaviors::same()
+  }));
+  parent.tell("hello".to_owned());
+  probe.expect_message(format!("{}/forwards", parent.path()));
+  probe.expect_message("hello".to_owned());
+}
+
+#[test]
+fn lend_classic_lends_the_context_of_the_actor_in_real_system() {
+  let kit = ActorTestKit::new("ActorContextLendClassicRealSystem");
+  let probe = kit.create_test_probe::<(bool, String)>();
+  let actor = kit.spawn(Behaviors::receive(|ctx, reply_to: ActorRef<(bool, String)>| {
+    let mut lent_by = String::new();
+    let was_lent = ctx.lend_classic(&mut |classic| lent_by = classic.self_ref().path().to_string());
+    reply_to.tell((was_lent, lent_by));
+    Behaviors::same()
+  }));
+  actor.tell(probe.actor_ref().clone());
+  probe.expect_message((true, actor.path().to_string()));
+}
+
+// `io::Error` has no `PartialEq`, so `watch_with` does not take this message.
+#[test]
+fn watch_with_any_delivers_its_message_when_the_watched_actor_stops_in_real_system() {
+  enum Watch {
+    Start(ActorRef<()>),
+    Gone(io::Error),
+  }
+  let kit = ActorTestKit::new("ActorContextWatchWithAnyRealSystem");
+  let probe = kit.create_test_probe::<String>();
+  let probe_ref = probe.actor_ref().clone();
+  let watched = kit.spawn(Behaviors::receive_message(|()| Behaviors::stopped()));
+  let watcher = kit.spawn(Behaviors::receive(move |ctx, message| match message {
+    | Watch::Start(watched) => {
+      ctx.watch_with_any(&watched, Watch::Gone(io::Error::other("watched is gone")));
+      watched.tell(());
+      Behaviors::same()
+    },
+    | Watch::Gone(error) => {
+      probe_ref.tell(error.to_string());
+      Behaviors::same()
+    },
+  }));
+  watcher.tell(Watch::Start(watched));
+  probe.expect_message("watched is gone".to_owned());
 }
