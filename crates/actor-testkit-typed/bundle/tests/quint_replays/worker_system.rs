@@ -38,13 +38,22 @@ impl<T: Send + 'static> WorkerSystem<T> {
   /// Starts a system named `name` and waits until it rests. `guardian` gets the
   /// pool, with which a behavior holds its own run ([`WorkerPool::hold_run`]).
   pub(crate) fn start(name: &str, guardian: impl FnOnce(&WorkerPool) -> Behavior<T>) -> Self {
+    Self::start_with(name, ActorSystemSetup::empty(), guardian)
+  }
+
+  /// Starts a system as [`start`](Self::start) does, with the settings of `setup` as well.
+  pub(crate) fn start_with(
+    name: &str,
+    setup: ActorSystemSetup,
+    guardian: impl FnOnce(&WorkerPool) -> Behavior<T>,
+  ) -> Self {
     let pool = WorkerPool::new_open(WorkerPool::thread_pool_factory());
     let dispatchers = Dispatchers::with_defaults()
       .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
       .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5));
     // The test harness captures no output of the workers, and a replay fails thousands of actors.
     let silent = LoggingSettings::defaults().with_log_level(LogLevel::Off).with_stdout_log_level(LogLevel::Off);
-    let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites());
+    let setup = setup.with_setup(std_dispatcher_prerequisites());
     let setup = setup.with_setup(silent).with_setup(dispatchers);
     let system = ActorSystem::with_setup(guardian(&pool), name, Arc::new(ChannelBoundary::new()), setup);
     let started = Self { pool, system };
