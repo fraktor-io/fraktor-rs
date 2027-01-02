@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `xtask sync-first-party-crates`: updates this workspace to a release of a first-party crate.
+//!
+//! `prepare` checks the request and raises the versions in the checkout. `propose` pushes them to
+//! the branch of the release and opens a Draft pull request. Both read the request from the
+//! environment, where `sync-first-party-crates.yml` puts the values that somebody else chose, and
+//! check it again. `workflows_domain::first_party_sync` decides which request is taken and what is
+//! left to do.
+
+use std::{
+  collections::BTreeSet,
+  env,
+  fs::{self, OpenOptions},
+  io::Write,
+  ops::Range,
+  path::Path,
+  process::{Command, Output},
+  thread,
+  time::Duration,
+};
+
+use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
+use semver::Version;
+use serde_json::Value;
+use toml_edit::{Document, Item};
+use workflows_domain::first_party_sync::{
+  next_step, request_fault, NextStep, RequestFacts, RequestFault, Source, SyncBranch, SOURCES,
+};
+
+#[cfg(test)]
+#[path = "first_party_sync_test.rs"]
+mod tests;
+
+const USAGE: &str = "usage: xtask sync-first-party-crates prepare|propose (reads SOURCE_REPO, VERSION, CRATES)";
+/// The manifests that name a version of a first-party crate.
+const MANIFESTS: [&str; 2] = ["Cargo.toml", "benchmarks/codspeed/Cargo.toml"];
+/// The lockfiles that hold one. Jobs of CI build each of them with `--locked`.
+const LOCKFILES: [&str; 3] = ["Cargo.lock", "benchmarks/codspeed/Cargo.lock", "fuzz/Cargo.lock"];
+const DEPENDENCIES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
+/// The index of crates.io can lag a few seconds behind an upload.
+const INDEX_LAG: BackoffPolicy = BackoffPolicy::new(5_000, 40_000, 2, 5, None);
+/// Answers Git with the token in the environment, so that it is in no argument and in no URL.
+const ASKPASS: &str = "#!/bin/sh
+case \"$1\" in
+  Username*) printf '%s\\n' x-access-token ;;
+  *) printf '%s\\n' \"$GH_TOKEN\" ;;
+esac
+";
+
+struct Request {
+  source:  &'static Source,
+  version: Version,
+  crates:  BTreeSet<&'static str>,
+}
+
+impl Request {
+  fn from_env() -> Result<Self, String> {
+    let read = |name: &str| env::var(name).map_err(|err| format!("{name}: {err}"));
+    Self::parse(&read("SOURCE_REPO")?, &read("VERSION")?, &read("CRATES")?)
+  }
+
+  /// `crates` is a JSON array of names. An error quotes the values, so a line break in one cannot
+  /// start a workflow command in the log.
+  fn parse(repository: &str, version: &str, crates: &str) -> Result<Self, String> {
+    let names: Vec<String> = serde_json::from_str(crates)
+      .map_err(|_| format!("CRATES must be a JSON array of crate names, not {crates:?}"))?;
+    let source = SOURCES.iter().find(|source| source.repository == repository);
+    let parsed = Version::parse(version).ok().filter(|version| version.build.is_empty());
+    let owned = source.map_or(&[][..], |source| source.crates);
+    let foreign = names.iter().find(|name| !owned.contains(&name.as_str()));
+    let fault = request_fault(RequestFacts {
+      known_source:    source.is_some(),
+      valid_version:   parsed.is_some(),
+      names_a_crate:   !names.is_empty(),
+      names_a_foreign: foreign.is_some(),
+    });
+    match (fault, source, parsed) {
+      | (None, Some(source), Some(version)) => {
+        let crates = source.crates.iter().copied().filter(|name| names.iter().any(|other| other == name)).collect();
+        Ok(Self { source, version, crates })
+      },
+      | (Some(RequestFault::Version), ..) => Err(format!("{version:?} is no SemVer version without build metadata")),
+      | (Some(RequestFault::NoCrate), ..) => Err("the request names no crate".into()),
+      | (Some(RequestFault::ForeignCrate), ..) => Err(format!("{repository:?} does not own the crate {foreign:?}")),
+      | _ => Err(format!("{repository:?} is no first-party repository")),
+    }
+  }
+
+  /// One branch for each source and version, so that a repeated event finds the first one.
+  fn branch(&self) -> String {
+    let name = self.source.repository.rsplit('/').next().unwrap_or_default();
+    format!("chore/sync-{name}-{}", self.version)
+  }
+
+  fn title(&self) -> String {
+    format!("chore(deps): sync {} crates to {}", self.source.family, self.version)
+  }
+
+  fn body(&self) -> String {
+    let Self { source, version, crates } = self;
+    let list: String = crates.iter().map(|name| format!("- `{name}`\n")).collect();
+    let repository = source.repository;
+    format!(
+      "## Why\n\n`{repository}` released version `{version}` on crates.io, and this workspace uses an older one.\n\n## \
+       What changed\n\nThe manifests and the lockfiles take version `{version}` of these crates, where they use \
+       them:\n\n{list}\n## Review\n\n`sync-first-party-crates.yml` opened this pull request and changed only versions. \
+       An incompatible release can need changes in code: push them to this branch. A repeated release event does not \
+       overwrite them.\n\nRelease: https://github.com/{repository}/releases/tag/v{version}\n"
+    )
+  }
+}
+
+fn string_at(item: &Item) -> Option<(&str, Range<usize>)> {
+  let named = if item.is_str() { item } else { item.get("version")? };
+  Some((named.as_str()?, named.span()?))
+}
+
+/// `manifest` with every requested crate at the requested version or a newer one. The rest of the
+/// text stays as it is.
+fn raise_manifest(manifest: &str, request: &Request) -> Result<String, String> {
+  let doc = Document::parse(manifest).map_err(|err| err.to_string())?;
+  let shared = doc.get("workspace").and_then(|workspace| workspace.get("dependencies"));
+  let tables = DEPENDENCIES.iter().filter_map(|table| doc.get(table)).chain(shared);
+  let mut old = Vec::new();
+  for (table, name) in tables.flat_map(|table| request.crates.iter().map(move |name| (table, name))) {
+    let Some((text, span)) = table.get(name).and_then(string_at) else { continue };
+    let current = Version::parse(text).map_err(|_| format!("{name}: {text:?} is no full version"))?;
+    if current < request.version {
+      old.push(span);
+    }
+  }
+  old.sort_unstable_by_key(|span| span.start);
+  let mut raised = manifest.to_owned();
+  for span in old.into_iter().rev() {
+    raised.replace_range(span, &format!("\"{}\"", request.version));
+  }
+  Ok(raised)
+}
+
+/// The requested crates that `lockfile` holds at an older version.
+fn locked_behind(lockfile: &str, request: &Request) -> Result<Vec<&'static str>, String> {
+  let doc = Document::parse(lockfile).map_err(|err| err.to_string())?;
+  let packages = doc.get("package").and_then(Item::as_array_of_tables).ok_or("the lockfile has no package")?;
+  let mut behind = BTreeSet::new();
+  for package in packages {
+    let text = |key: &str| package.get(key).and_then(Item::as_str).ok_or_else(|| format!("a package has no {key}"));
+    let Some(name) = request.crates.get(text("name")?) else { continue };
+    if Version::parse(text("version")?).map_err(|err| format!("{name}: {err}"))? < request.version {
+      behind.insert(*name);
+    }
+  }
+  Ok(behind.into_iter().collect())
+}
+
+/// Whether one of the files that `read` gives has an older version.
+fn is_behind(request: &Request, read: impl Fn(&str) -> Result<String, String>) -> Result<bool, String> {
+  for path in MANIFESTS {
+    let text = read(path)?;
+    if raise_manifest(&text, request).map_err(|err| format!("{path}: {err}"))? != text {
+      return Ok(true);
+    }
+  }
+  for path in LOCKFILES {
+    if !locked_behind(&read(path)?, request).map_err(|err| format!("{path}: {err}"))?.is_empty() {
+      return Ok(true);
+    }
+  }
+  Ok(false)
+}
+
+fn read_file(path: &str) -> Result<String, String> {
+  fs::read_to_string(path).map_err(|err| format!("{path}: {err}"))
+}
+
+/// Runs `attempt` until it succeeds or the schedule ends, and waits between two attempts.
+fn retry(
+  mut schedule: BackoffSchedule,
+  mut attempt: impl FnMut() -> Result<(), String>,
+  mut wait: impl FnMut(Duration),
+) -> Result<(), String> {
+  loop {
+    let Err(error) = attempt() else { return Ok(()) };
+    let Some(delay) = schedule.next_delay_ms(None) else { return Err(error) };
+    println!("{error}\nTrying again in {delay} ms.");
+    wait(Duration::from_millis(delay));
+  }
+}
+
+fn run(command: &mut Command) -> Result<String, String> {
+  let Output { status, stdout, stderr } = command.output().map_err(|err| format!("{command:?}: {err}"))?;
+  if !status.success() {
+    return Err(format!("{command:?} ended with {status}: {}", String::from_utf8_lossy(&stderr).trim()));
+  }
+  String::from_utf8(stdout).map_err(|err| format!("{command:?}: {err}"))
+}
+
+fn raise_lockfile(path: &str, request: &Request) -> Result<(), String> {
+  let behind = || locked_behind(&read_file(path)?, request).map_err(|err| format!("{path}: {err}"));
+  let old = behind()?;
+  if old.is_empty() {
+    return Ok(());
+  }
+  let update = || {
+    let mut cargo = Command::new("cargo");
+    cargo.args(["update", "--manifest-path"]).arg(Path::new(path).with_extension("toml"));
+    for name in &old {
+      cargo.args(["-p", name]);
+    }
+    run(cargo.arg("--precise").arg(request.version.to_string())).map(drop)
+  };
+  retry(BackoffSchedule::new(INDEX_LAG), update, thread::sleep)?;
+  let left = behind()?;
+  if left.is_empty() {
+    Ok(())
+  } else {
+    Err(format!("{path}: {left:?} did not reach version {}", request.version))
+  }
+}
+
+fn prepare(request: &Request) -> Result<(), String> {
+  let changed = is_behind(request, read_file)?;
+  if changed {
+    for path in MANIFESTS {
+      let raised = raise_manifest(&read_file(path)?, request).map_err(|err| format!("{path}: {err}"))?;
+      fs::write(path, raised).map_err(|err| format!("{path}: {err}"))?;
+    }
+    for path in LOCKFILES {
+      raise_lockfile(path, request)?;
+    }
+  } else {
+    println!("::notice::main already has {} {} or newer.", request.source.family, request.version);
+  }
+  let output = env::var("GITHUB_OUTPUT").map_err(|err| format!("GITHUB_OUTPUT: {err}"))?;
+  let mut output = OpenOptions::new().append(true).open(output).map_err(|err| format!("GITHUB_OUTPUT: {err}"))?;
+  writeln!(output, "changed={changed}").map_err(|err| format!("GITHUB_OUTPUT: {err}"))
+}
+
+/// Git in the checkout, with the token for the requests to GitHub.
+struct Git {
+  askpass: tempfile::TempPath,
+}
+
+impl Git {
+  fn new() -> Result<Self, String> {
+    let error = |err| format!("write the helper for the credentials of Git: {err}");
+    let askpass = tempfile::Builder::new().permissions(executable()).tempfile().map_err(error)?;
+    fs::write(askpass.path(), ASKPASS).map_err(error)?;
+    Ok(Self { askpass: askpass.into_temp_path() })
+  }
+
+  fn run(&self, args: &[&str]) -> Result<String, String> {
+    let mut git = Command::new("git");
+    run(
+      git
+        .args(["-c", "credential.helper="])
+        .args(args)
+        .env("GIT_ASKPASS", &self.askpass)
+        .env("GIT_TERMINAL_PROMPT", "0"),
+    )
+  }
+}
+
+fn executable() -> fs::Permissions {
+  std::os::unix::fs::PermissionsExt::from_mode(0o700)
+}
+
+/// The commit of the branch on GitHub, and whether it has the requested versions.
+fn remote_branch(git: &Git, request: &Request) -> Result<(String, SyncBranch), String> {
+  let reference = format!("refs/heads/{}", request.branch());
+  if git.run(&["ls-remote", "origin", &reference])?.is_empty() {
+    return Ok((String::new(), SyncBranch::Absent));
+  }
+  let local = "refs/remotes/origin/first-party-sync";
+  git.run(&["fetch", "--quiet", "--no-tags", "--depth=1", "origin", &format!("+{reference}:{local}")])?;
+  let commit = git.run(&["rev-parse", local])?.trim().to_owned();
+  let behind = is_behind(request, |path| git.run(&["show", &format!("{commit}:{path}")]))?;
+  Ok((commit, if behind { SyncBranch::Behind } else { SyncBranch::Synced }))
+}
+
+/// Whether the branch has an open pull request. One from a fork can have a branch of the same name,
+/// and does not count.
+fn has_pull_request(branch: &str) -> Result<bool, String> {
+  let mut gh = Command::new("gh");
+  gh.args(["pr", "list", "--state", "open", "--base", "main", "--limit", "100", "--json", "isCrossRepository"]);
+  let list = run(gh.args(["--head", branch]))?;
+  let list: Vec<Value> = serde_json::from_str(&list).map_err(|err| format!("read the pull requests: {err}"))?;
+  Ok(list.iter().any(|pull_request| pull_request["isCrossRepository"] == false))
+}
+
+fn push(git: &Git, request: &Request, expected: &str) -> Result<(), String> {
+  let (branch, title) = (request.branch(), request.title());
+  let files = MANIFESTS.iter().chain(&LOCKFILES);
+  let identity = ["user.name=github-actions[bot]", "user.email=41898282+github-actions[bot]@users.noreply.github.com"];
+  let mut commit = vec!["-c", identity[0], "-c", identity[1], "commit", "--quiet", "--message", &title, "--"];
+  commit.extend(files);
+  git.run(&commit)?;
+  // Somebody who pushed since the branch was read wins, and this run fails.
+  let lease = format!("--force-with-lease=refs/heads/{branch}:{expected}");
+  git.run(&["push", "--quiet", &lease, "origin", &format!("HEAD:refs/heads/{branch}")]).map(drop)
+}
+
+fn open_pull_request(request: &Request) -> Result<(), String> {
+  let mut gh = Command::new("gh");
+  gh.args(["pr", "create", "--draft", "--base", "main", "--head", &request.branch()]);
+  let url = run(gh.args(["--title", &request.title(), "--body", &request.body()]))?;
+  println!("::notice::Opened {}", url.trim());
+  Ok(())
+}
+
+fn propose(request: &Request) -> Result<(), String> {
+  let git = Git::new()?;
+  let files: Vec<&str> = MANIFESTS.into_iter().chain(LOCKFILES).collect();
+  let changed = git.run(&[&["diff", "--name-only", "HEAD", "--"], &files[..]].concat())?;
+  let (commit, branch) = remote_branch(&git, request)?;
+  let todo = next_step(!changed.is_empty(), branch, has_pull_request(&request.branch())?);
+  println!("The branch {} is {branch:?}. Next step: {todo:?}.", request.branch());
+  if matches!(todo, NextStep::PushBranch | NextStep::PushAndOpen) {
+    push(&git, request, &commit)?;
+  }
+  if matches!(todo, NextStep::OpenPullRequest | NextStep::PushAndOpen) {
+    open_pull_request(request)?;
+  }
+  Ok(())
+}
+
+pub(super) fn execute(args: &[String]) -> Result<(), String> {
+  let work = match args {
+    | [command] if command == "prepare" => prepare,
+    | [command] if command == "propose" => propose,
+    | _ => return Err(USAGE.into()),
+  };
+  work(&Request::from_env()?)
+}

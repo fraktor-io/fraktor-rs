@@ -1,0 +1,17 @@
+{
+  "spec": "tools/xtask/specs/boundary/first_party_sync_boundary.qnt",
+  "source": "tools/xtask/tests/workflows_policy/first_party_sync.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/first_party_sync.rs",
+    "tools/xtask/xtask/src/first_party_sync.rs"
+  ],
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "workflows_policy_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "test": "first_party_sync::propose_an_older_version_diverges",
+  "role": "negative"
+}

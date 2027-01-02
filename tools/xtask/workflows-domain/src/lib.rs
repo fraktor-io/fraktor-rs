@@ -5,6 +5,7 @@ pub mod cargo_make;
 pub mod cargo_mutants;
 pub mod check_needs;
 pub mod contract;
+pub mod first_party_sync;
 pub mod heavy;
 pub mod itf_cache_fetch;
 pub mod itf_cache_publish;

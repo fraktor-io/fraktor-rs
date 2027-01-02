@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: Apache-2.0
+use std::time::Duration;
+
+use retry_backoff_domain::BackoffSchedule;
+
+use super::{locked_behind, raise_manifest, retry, Request, INDEX_LAG};
+
+const REPOSITORY: &str = "fraktor-io/config-rs";
+const ALL: &str = r#"["fraktor-config-domain","fraktor-config-port","fraktor-config-kernel","fraktor-config-adaptor-std","fraktor-config"]"#;
+
+fn request(version: &str, crates: &str) -> Request {
+  Request::parse(REPOSITORY, version, crates).unwrap()
+}
+
+fn refusal(repository: &str, version: &str, crates: &str) -> String {
+  Request::parse(repository, version, crates).map(drop).unwrap_err()
+}
+
+#[test]
+fn takes_the_payload_of_the_sender() {
+  let taken = request("0.5.0", ALL);
+  assert_eq!(taken.crates.len(), 5);
+  assert_eq!(taken.branch(), "chore/sync-config-rs-0.5.0");
+  assert_eq!(taken.title(), "chore(deps): sync fraktor-config crates to 0.5.0");
+  let body = taken.body();
+  for part in [REPOSITORY, "`0.5.0`", "- `fraktor-config`\n", "- `fraktor-config-adaptor-std`\n"] {
+    assert!(body.contains(part), "{part} is not in {body}");
+  }
+  assert_eq!(request("1.0.0-rc.1", r#"["fraktor-config"]"#).branch(), "chore/sync-config-rs-1.0.0-rc.1");
+}
+
+#[test]
+fn refuses_every_other_repository() {
+  for other in ["", "fraktor-io/config", "other/config-rs", "fraktor-io/config-rs ", "Fraktor-io/config-rs"] {
+    assert_eq!(refusal(other, "0.5.0", ALL), format!("{other:?} is no first-party repository"));
+  }
+}
+
+#[test]
+fn refuses_every_version_that_is_not_strict() {
+  let others =
+    ["", "1", "0.5", "v0.5.0", "0.5.0 ", "0.5.0\n", "00.5.0", "0.5.0+build", "0.5.0-", "0.5.0-a..b", "*", "$(id)"];
+  for other in others {
+    assert_eq!(refusal(REPOSITORY, other, ALL), format!("{other:?} is no SemVer version without build metadata"));
+  }
+}
+
+#[test]
+fn refuses_crates_that_the_repository_does_not_own() {
+  for other in ["fraktor-actor", "fraktor-config-kernel ", "fraktor-config-x", "", "--config"] {
+    let crates = format!(r#"["fraktor-config","{other}"]"#);
+    let refused = refusal(REPOSITORY, "0.5.0", &crates);
+    assert_eq!(refused, format!("{REPOSITORY:?} does not own the crate {:?}", Some(other)));
+  }
+  assert_eq!(refusal(REPOSITORY, "0.5.0", "[]"), "the request names no crate");
+  for other in ["", "null", "{}", r#""fraktor-config""#, "[1]", "fraktor-config"] {
+    assert!(refusal(REPOSITORY, "0.5.0", other).starts_with("CRATES must be a JSON array"), "{other}");
+  }
+}
+
+#[test]
+fn an_error_has_no_line_break_of_the_request() {
+  let hostile = "x\n::add-mask::y";
+  let crates = serde_json::to_string(&[hostile]).unwrap();
+  for error in [
+    refusal(hostile, "0.5.0", ALL),
+    refusal(REPOSITORY, hostile, ALL),
+    refusal(REPOSITORY, "0.5.0", hostile),
+    refusal(REPOSITORY, "0.5.0", &crates),
+  ] {
+    assert!(!error.contains('\n'), "{error}");
+  }
+}
+
+const MANIFEST: &str = r#"# A comment.
+[workspace.dependencies]
+fraktor-actor = { path = "crates/actor" }
+fraktor-config = { version = "0.4.0", default-features = false } # kept
+fraktor-config-kernel   = '0.4.0'
+serde = "0.4.0"
+
+[dev-dependencies]
+fraktor-config-port = "0.6.0"
+fraktor-config-domain = { workspace = true }
+"#;
+
+#[test]
+fn raises_only_requested_versions_and_keeps_the_rest_of_the_text() {
+  let all = raise_manifest(MANIFEST, &request("0.5.0", ALL)).unwrap();
+  let wanted = MANIFEST
+    .replace(r#"{ version = "0.4.0""#, r#"{ version = "0.5.0""#)
+    .replace("fraktor-config-kernel   = '0.4.0'", r#"fraktor-config-kernel   = "0.5.0""#);
+  assert_eq!(all, wanted);
+  let one = raise_manifest(MANIFEST, &request("0.5.0", r#"["fraktor-config-kernel"]"#)).unwrap();
+  assert_eq!(one, MANIFEST.replace("'0.4.0'", r#""0.5.0""#));
+}
+
+#[test]
+fn never_lowers_a_version() {
+  for version in ["0.4.0", "0.3.9", "0.4.0-rc.1"] {
+    assert_eq!(raise_manifest(MANIFEST, &request(version, ALL)).unwrap(), MANIFEST, "{version}");
+  }
+}
+
+#[test]
+fn refuses_a_manifest_that_names_no_full_version() {
+  let loose = MANIFEST.replace("'0.4.0'", "\"0.4\"");
+  let error = raise_manifest(&loose, &request("0.5.0", ALL)).unwrap_err();
+  assert_eq!(error, r#"fraktor-config-kernel: "0.4" is no full version"#);
+}
+
+#[test]
+fn finds_the_crates_that_a_lockfile_holds_at_an_older_version() {
+  let package = |(name, version)| format!("[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n\n");
+  let packages = [("fraktor-config-port", "0.5.0"), ("fraktor-config-kernel", "0.4.0"), ("serde", "0.1.0")];
+  let lockfile: String = packages.map(package).concat();
+  assert_eq!(locked_behind(&lockfile, &request("0.5.0", ALL)).unwrap(), ["fraktor-config-kernel"]);
+  assert!(locked_behind(&lockfile, &request("0.4.0", ALL)).unwrap().is_empty());
+}
+
+#[test]
+fn waits_for_the_index_and_then_gives_up() {
+  let mut waits = Vec::new();
+  let mut answers = [Err("no such version".to_owned()), Err("no such version".to_owned()), Ok(())].into_iter();
+  let schedule = || BackoffSchedule::new(INDEX_LAG);
+  let found = retry(schedule(), || answers.next().unwrap(), |wait| waits.push(wait));
+  assert_eq!((found, waits.len()), (Ok(()), 2));
+  let (mut attempts, mut waits) = (0, Vec::new());
+  let refuse = || {
+    attempts += 1;
+    Err(format!("attempt {attempts}"))
+  };
+  let missing = retry(schedule(), refuse, |wait| waits.push(wait));
+  assert_eq!(missing, Err(format!("attempt {}", waits.len() + 1)));
+  assert!(waits.len() >= 3 && waits.iter().sum::<Duration>() < Duration::from_secs(180), "{waits:?}");
+}

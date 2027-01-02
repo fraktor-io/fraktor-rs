@@ -43,6 +43,7 @@ mod ci_success;
 mod claude_review;
 mod draft_ready;
 mod fast_gates_job;
+mod first_party_sync;
 mod heavy_dispatch;
 mod itf_cache_fetch;
 mod itf_cache_publish;
@@ -593,6 +594,9 @@ fn validate_workflow_files(ci: &Value, policy: &Policy) -> Check {
     }
     if name == "itf-cache-publish.yml" {
       itf_cache_publish::check(&doc)?;
+    }
+    if name == first_party_sync::FILE {
+      first_party_sync::check(&doc)?;
     }
     if matches!(name, "lean-verify.yml" | "pr-readiness-tests.yml") {
       ci_success::check_tag(name, &doc)?;

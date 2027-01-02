@@ -23,6 +23,7 @@ mod domain_primitives;
 mod envelope;
 mod evidence_audit;
 mod fast_gates_run;
+mod first_party_sync;
 mod forward_trace;
 mod goal_complete_gate;
 mod heavy_dispatch;
@@ -231,6 +232,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     | "matrix-plan" => Some(exit_on_err(matrix_plan::execute(rest))),
     | "merge-group-scope" => Some(merge_group_scope::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "merge-group-split" if rest.is_empty() => Some(exit_on_err(merge_group_split::run())),
+    | "sync-first-party-crates" => Some(exit_on_err(first_party_sync::execute(rest))),
     | "merge-line" => Some(exit_on_err(merge_line::execute(rest))),
     | "mq-concurrency" => Some(exit_on_err(mq_concurrency::execute(rest))),
     | "check-inventory" | "check-run" | "check-verify" | "install-nextest" => {

@@ -248,6 +248,98 @@ structure registry_cache.CacheUse where
   workspaces : Slice registry_cache.WorkspaceUse
   jobs_at : Option Std.Usize
 
+/-- [workflows_domain::first_party_sync::RequestFacts]
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 35:0-42:1
+    Visibility: public -/
+structure first_party_sync.RequestFacts where
+  known_source : Bool
+  valid_version : Bool
+  names_a_crate : Bool
+  names_a_foreign : Bool
+
+/-- [workflows_domain::first_party_sync::RequestFault]
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 45:0-50:1
+    Visibility: public -/
+@[discriminant isize]
+inductive first_party_sync.RequestFault where
+| Source : first_party_sync.RequestFault
+| Version : first_party_sync.RequestFault
+| NoCrate : first_party_sync.RequestFault
+| ForeignCrate : first_party_sync.RequestFault
+
+/-- [workflows_domain::first_party_sync::SyncBranch]
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 69:0-75:1
+    Visibility: public -/
+@[discriminant isize]
+inductive first_party_sync.SyncBranch where
+| Absent : first_party_sync.SyncBranch
+| Synced : first_party_sync.SyncBranch
+| Behind : first_party_sync.SyncBranch
+
+/-- [workflows_domain::first_party_sync::NextStep]
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 79:0-84:1
+    Visibility: public -/
+@[discriminant isize]
+inductive first_party_sync.NextStep where
+| Nothing : first_party_sync.NextStep
+| OpenPullRequest : first_party_sync.NextStep
+| PushBranch : first_party_sync.NextStep
+| PushAndOpen : first_party_sync.NextStep
+
+/-- [workflows_domain::first_party_sync::SyncFrame]
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 103:0-120:1
+    Visibility: public -/
+structure first_party_sync.SyncFrame where
+  reviewed_triggers : Bool
+  no_permissions : Bool
+  reviewed_group : Bool
+  only_job : Bool
+  guarded : Bool
+  hosted : Bool
+  reads_contents : Bool
+  unknown_key : Bool
+
+/-- [workflows_domain::first_party_sync::StepRole]
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 124:0-137:1
+    Visibility: public -/
+@[discriminant isize]
+inductive first_party_sync.StepRole where
+| CheckConfiguration : first_party_sync.StepRole
+| Checkout : first_party_sync.StepRole
+| InstallRust : first_party_sync.StepRole
+| BuildXtask : first_party_sync.StepRole
+| Prepare : first_party_sync.StepRole
+| MintToken : first_party_sync.StepRole
+| Propose : first_party_sync.StepRole
+| Other : first_party_sync.StepRole
+
+/-- [workflows_domain::first_party_sync::SyncStep]
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 141:0-153:1
+    Visibility: public -/
+structure first_party_sync.SyncStep where
+  role : first_party_sync.StepRole
+  reads_request : Bool
+  reads_secret : Bool
+  reads_token : Bool
+  expands_in_script : Bool
+  ignores_failure : Bool
+  reviewed_condition : Bool
+
+/-- [workflows_domain::first_party_sync::SyncFault]
+    Source: 'workflows-domain/src/first_party_sync.rs', lines 157:0-170:1
+    Visibility: public -/
+@[discriminant isize]
+inductive first_party_sync.SyncFault where
+| Workflow : first_party_sync.SyncFault
+| Job : first_party_sync.SyncFault
+| ExpansionInScript : first_party_sync.SyncFault
+| RequestOutsideItsSteps : first_party_sync.SyncFault
+| SecretOutsideMint : first_party_sync.SyncFault
+| TokenOutsidePropose : first_party_sync.SyncFault
+| IgnoredFailure : first_party_sync.SyncFault
+| Condition : first_party_sync.SyncFault
+| Steps : first_party_sync.SyncFault
+
 /-- [workflows_domain::heavy::last_outcome::LastOutcome]
     Source: 'workflows-domain/src/heavy/last_outcome.rs', lines 6:0-12:1
     Visibility: public -/
@@ -599,7 +691,7 @@ inductive itf_cache_publish.MirrorRole where
 | CleansUp : itf_cache_publish.MirrorRole
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 36:0-49:1
+    Source: 'workflows-domain/src/lib.rs', lines 37:0-50:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -616,7 +708,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 108:0-113:1
+    Source: 'workflows-domain/src/lib.rs', lines 109:0-114:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -625,7 +717,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 117:0-127:1
+    Source: 'workflows-domain/src/lib.rs', lines 118:0-128:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -635,7 +727,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 146:0-150:1
+    Source: 'workflows-domain/src/lib.rs', lines 147:0-151:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -643,7 +735,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 154:0-162:1
+    Source: 'workflows-domain/src/lib.rs', lines 155:0-163:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -652,7 +744,7 @@ inductive MainCadenceFault where
 | SmokeGrown : MainCadenceFault
 
 /-- [workflows_domain::LeanQueueFault]
-    Source: 'workflows-domain/src/lib.rs', lines 179:0-186:1
+    Source: 'workflows-domain/src/lib.rs', lines 180:0-187:1
     Visibility: public -/
 @[discriminant isize]
 inductive LeanQueueFault where
@@ -661,7 +753,7 @@ inductive LeanQueueFault where
 | Pending : LeanQueueFault
 
 /-- [workflows_domain::BaseSynFault]
-    Source: 'workflows-domain/src/lib.rs', lines 202:0-208:1
+    Source: 'workflows-domain/src/lib.rs', lines 203:0-209:1
     Visibility: public -/
 @[discriminant isize]
 inductive BaseSynFault where

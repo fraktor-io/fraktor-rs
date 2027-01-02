@@ -67,6 +67,18 @@
       "groupName": "cargo minor and patch dependencies"
     },
     {
+      "description": "Fallback for a lost first-party-crate-released event: sync-first-party-crates.yml opens its pull request within minutes, so Renovate waits a day; every other fraktor-* crate stays disabled",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchPackageNames": [
+        "/^fraktor-config(-.*)?$/"
+      ],
+      "enabled": true,
+      "groupName": "fraktor-config first-party crates",
+      "minimumReleaseAge": "1 day"
+    },
+    {
       "description": "Group npm minor and patch updates",
       "matchManagers": [
         "npm"

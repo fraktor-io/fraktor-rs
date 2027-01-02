@@ -17,6 +17,8 @@ use workflows_domain::{
 
 #[path = "workflows/docs_deploy.rs"]
 mod docs_deploy;
+#[path = "workflows/first_party_sync.rs"]
+mod first_party_sync;
 #[path = "workflows/itf_cache_fetch.rs"]
 mod itf_cache_fetch;
 #[path = "workflows/itf_cache_publish.rs"]
