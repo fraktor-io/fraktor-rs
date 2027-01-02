@@ -15,6 +15,12 @@ use std::{
 use tempfile::TempDir;
 use workflow_verify::xtask_cli;
 
+#[path = "itf_cache/ancestors.rs"]
+mod ancestors;
+#[path = "itf_cache/connections.rs"]
+mod connections;
+#[path = "itf_cache/keep_alive.rs"]
+mod keep_alive;
 #[path = "itf_cache/server.rs"]
 mod server;
 use server::{serve, sha256, trace_path, write_manifest, Received, READER};

@@ -2,8 +2,7 @@
 //! `xtask itf-cache fetch` (#4084).
 
 use std::{
-  cell::OnceCell,
-  collections::{BTreeMap, BTreeSet},
+  collections::{BTreeMap, BTreeSet, VecDeque},
   env, fs,
   io::{self, Write},
   path::{Path, PathBuf},
@@ -18,7 +17,7 @@ use super::{
   curl::{send, Patience, Request, Transfer},
   in_parallel,
   s3::Bucket,
-  MIRROR_ASSET,
+  MIRROR_ASSET, WORKERS,
 };
 use crate::{
   itf_cache::{
@@ -31,6 +30,16 @@ use crate::{
 
 /// From this number of missing traces on, the snapshot is tried before the blobs.
 const SNAPSHOT_THRESHOLD: usize = 256;
+
+/// From a base commit on, so many commits are searched for a published snapshot, along the first
+/// parents and with the base itself (#4258). One push may bring many commits to `main`, and only
+/// the last one of each push gets a snapshot.
+const SEARCHED_COMMITS: usize = 16;
+
+/// A connection serves at least and at most so many blobs, as long as there are enough (#4258).
+/// Each connection leaves a port behind that the host cannot use for a while, and the signatures of
+/// a batch are made together and get too old in 15 minutes.
+const BLOBS_PER_CONNECTION: (usize, usize) = (32, 256);
 
 /// Part `index` of `count` equal parts of the traces, from 1.
 pub(super) struct Shard {
@@ -140,8 +149,9 @@ fn git_output(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
   git_cmd(root, args).ok().filter(|output| output.status.success()).map(|output| output.stdout)
 }
 
-fn first_parent(root: &Path) -> Option<String> {
-  let commit = String::from_utf8(git_output(root, &["cat-file", "commit", "HEAD"])?).ok()?;
+/// The first parent of `commit`, also when a shallow clone lacks it.
+fn first_parent(root: &Path, commit: &str) -> Option<String> {
+  let commit = String::from_utf8(git_output(root, &["cat-file", "commit", commit])?).ok()?;
   commit.lines().take_while(|line| !line.is_empty()).find_map(|line| line.strip_prefix("parent ")).map(str::to_owned)
 }
 
@@ -154,7 +164,7 @@ fn detected_bases(root: &Path) -> Vec<String> {
   let bases = match env::var("GITHUB_EVENT_NAME").unwrap_or_default().as_str() {
     | "push" => vec![named(&event["before"])],
     | "merge_group" => vec![named(&event["merge_group"]["base_sha"])],
-    | "pull_request" => vec![first_parent(root), named(&event["pull_request"]["base"]["sha"])],
+    | "pull_request" => vec![first_parent(root, "HEAD"), named(&event["pull_request"]["base"]["sha"])],
     | _ => vec![resolve_base(root, None, false).ok().flatten()],
   };
   bases.into_iter().flatten().filter(|base| is_commit_id(base)).collect()
@@ -165,9 +175,11 @@ fn catalogue_of(root: &Path, commit: &str) -> Result<Catalogue, String> {
   let commitish = format!("{commit}^{{commit}}");
   let resolve = || git_output(root, &["rev-parse", "--verify", "--quiet", "--end-of-options", &commitish]);
   let is_shallow = || git_output(root, &["rev-parse", "--is-shallow-repository"]).is_some_and(|text| text == b"true\n");
-  // The checkout of CI has one commit. In a full clone this would cut the history.
+  // The checkout of CI has one commit. In a full clone this would cut the history. The commits
+  // before this one come along, so a search through them fetches once.
   if resolve().is_none() && is_commit_id(commit) && is_shallow() {
-    git_output(root, &["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--depth=1", "origin", commit]);
+    let depth = format!("--depth={SEARCHED_COMMITS}");
+    git_output(root, &["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", &depth, "origin", commit]);
   }
   let id = resolve().ok_or_else(|| format!("no commit `{commit}`"))?;
   let id = String::from_utf8_lossy(&id).trim().to_owned();
@@ -180,37 +192,62 @@ fn catalogue_of(root: &Path, commit: &str) -> Result<Catalogue, String> {
   Catalogue::load(dir.path())
 }
 
-/// The manifests of the base commit, read at most once and only when traces are missing.
-struct Base<'a> {
+/// The manifests of the base commits and of the commits before them, the nearest first. Each is
+/// read at most once, and only when the ones before it did not help.
+struct Bases<'a> {
   options: &'a FetchOptions,
-  own_key: String,
-  found:   OnceCell<Vec<Catalogue>>,
+  /// The base commits whose turn has not come. `None` until the first question.
+  starts:  Option<VecDeque<String>>,
+  /// The commit that was read last, and how many before it may still be read.
+  last:    Option<(String, usize)>,
+  visited: BTreeSet<String>,
+  /// The snapshots of the checkout and of `found`. Commits with equal manifests share one.
+  keys:    BTreeSet<String>,
+  found:   Vec<Catalogue>,
 }
 
-impl Base<'_> {
-  /// The manifests of the first base that has another snapshot than the checkout and names one of
-  /// the `missing` traces.
-  fn naming(&self, missing: &[Trace]) -> Result<Option<&Catalogue>, String> {
-    if self.found.get().is_none() {
-      // Nobody else sets the cell, so the value is always taken.
-      drop(self.found.set(self.load()?));
-    }
-    let wanted: BTreeSet<&str> = missing.iter().map(|trace| trace.hash.as_str()).collect();
-    let names_one = |base: &&Catalogue| base.traces.iter().any(|trace| wanted.contains(trace.hash.as_str()));
-    Ok(self.found.get().into_iter().flatten().find(names_one))
+impl<'a> Bases<'a> {
+  fn new(options: &'a FetchOptions, own: &Catalogue) -> Self {
+    let keys = BTreeSet::from([own.snapshot_key()]);
+    Self { options, starts: None, last: None, visited: BTreeSet::new(), keys, found: Vec::new() }
   }
 
-  fn load(&self) -> Result<Vec<Catalogue>, String> {
+  fn next_commit(&mut self) -> Option<String> {
     let root = self.options.root.as_path();
-    let loaded = match &self.options.seed {
-      | Seed::Off => Vec::new(),
-      | Seed::Commit(commit) => vec![catalogue_of(root, commit).map_err(|err| format!("`--seed-base`: {err}"))?],
-      | Seed::Detected => {
-        let warn = |err: &String| eprintln!("warning[itf-cache-fetch]: no base snapshot: {err}");
-        detected_bases(root).iter().filter_map(|base| catalogue_of(root, base).inspect_err(warn).ok()).collect()
-      },
-    };
-    Ok(loaded.into_iter().filter(|base| base.snapshot_key() != self.own_key).collect())
+    let starts = self.starts.get_or_insert_with(|| match &self.options.seed {
+      | Seed::Off => VecDeque::new(),
+      | Seed::Detected => detected_bases(root).into(),
+      | Seed::Commit(commit) => [commit.clone()].into(),
+    });
+    let searched = if matches!(self.options.seed, Seed::Detected) { SEARCHED_COMMITS } else { 1 };
+    loop {
+      let before = self.last.take().filter(|(_, left)| *left > 0);
+      let before = before.and_then(|(commit, left)| Some((first_parent(root, &commit)?, left - 1)));
+      let (commit, left) = before.or_else(|| Some((starts.pop_front()?, searched - 1)))?;
+      // Everything before a commit that was visited has had its turn as well.
+      if self.visited.insert(commit.clone()) {
+        self.last = Some((commit.clone(), left));
+        return Some(commit);
+      }
+    }
+  }
+
+  /// The manifests number `index`, from 0. Each has another snapshot than the checkout and than the
+  /// ones before it.
+  fn nth(&mut self, index: usize) -> Result<Option<&Catalogue>, String> {
+    while self.found.len() <= index {
+      let Some(commit) = self.next_commit() else { return Ok(None) };
+      match catalogue_of(&self.options.root, &commit) {
+        | Ok(base) if self.keys.insert(base.snapshot_key()) => self.found.push(base),
+        | Ok(_) => {},
+        | Err(err) if matches!(self.options.seed, Seed::Commit(_)) => return Err(format!("`--seed-base`: {err}")),
+        | Err(err) => {
+          eprintln!("warning[itf-cache-fetch]: no base snapshot: {err}");
+          self.last = None;
+        },
+      }
+    }
+    Ok(self.found.get(index))
   }
 }
 
@@ -245,12 +282,84 @@ fn download_target() -> Result<NamedTempFile, String> {
   NamedTempFile::new().map_err(|err| format!("create a temporary file: {err}"))
 }
 
+/// How a request for a snapshot ended.
+#[derive(Eq, PartialEq)]
+enum Answer {
+  Unpacked,
+  /// A status other than 200. A bucket may hide with 403 that it lacks an object.
+  Refused,
+  /// No response, so the next request would only wait as well.
+  Silent,
+}
+
+/// Stores what the snapshot that `get` downloads has of `missing`, and returns the others.
+fn take_snapshot(
+  root: &Path,
+  origin: &str,
+  missing: Vec<Trace>,
+  get: impl FnOnce(&Path) -> Result<u16, String>,
+) -> Result<(Vec<Trace>, Answer), String> {
+  let target = download_target()?;
+  match get(target.path()) {
+    | Ok(200) => Ok((unpack_snapshot(root, target.path(), missing, origin)?, Answer::Unpacked)),
+    | Ok(status) => {
+      eprintln!("warning[itf-cache-fetch]: {origin}: status {status}");
+      Ok((missing, Answer::Refused))
+    },
+    | Err(err) => {
+      eprintln!("warning[itf-cache-fetch]: {err}");
+      Ok((missing, Answer::Silent))
+    },
+  }
+}
+
+/// Asks with `take` for the snapshots of the bases that name at least `enough` of the missing
+/// traces, until one is there. The newest ones may not be published yet (#4258).
+fn take_base_snapshot(
+  bases: &mut Bases<'_>,
+  mut missing: Vec<Trace>,
+  enough: usize,
+  take: impl Fn(&Catalogue, Vec<Trace>) -> Result<(Vec<Trace>, Answer), String>,
+) -> Result<Vec<Trace>, String> {
+  for index in 0.. {
+    let Some(base) = bases.nth(index)? else { break };
+    let named: BTreeSet<&str> = base.traces.iter().map(|trace| trace.hash.as_str()).collect();
+    if missing.iter().filter(|trace| named.contains(trace.hash.as_str())).count() < enough {
+      continue;
+    }
+    let (left, answer) = take(base, missing)?;
+    missing = left;
+    if answer != Answer::Refused {
+      break;
+    }
+  }
+  Ok(missing)
+}
+
+/// Stores the blobs that the bucket has of `batch`, and says for each trace whether it is stored.
+fn fetch_blobs(root: &Path, bucket: &Bucket, batch: &[Trace]) -> Result<Vec<bool>, String> {
+  // `curl` creates the files. An open one for each blob would be too many for the process.
+  let dir = TempDir::new().map_err(|err| format!("create a temporary directory: {err}"))?;
+  let objects: Vec<(String, PathBuf)> =
+    batch.iter().enumerate().map(|(index, trace)| (trace.blob_key(), dir.path().join(index.to_string()))).collect();
+  let mut stored = Vec::with_capacity(batch.len());
+  for ((trace, (key, target)), result) in batch.iter().zip(&objects).zip(bucket.get_batch(&objects)) {
+    match &result {
+      | Ok(200) => trace.store(root, &decompress_blob(target, key)?, key)?,
+      | Ok(status) => eprintln!("warning[itf-cache-fetch]: {key}: status {status}"),
+      | Err(err) => eprintln!("warning[itf-cache-fetch]: {err}"),
+    }
+    stored.push(result == Ok(200));
+  }
+  Ok(stored)
+}
+
 /// Stores what the bucket has of `wanted`, and returns the others. An object that the bucket does
 /// not give out is a warning; one with other content is an error.
 fn fetch_s3(
   options: &FetchOptions,
   catalogue: &Catalogue,
-  base: &Base<'_>,
+  bases: &mut Bases<'_>,
   bucket: &Bucket,
   wanted: Vec<Trace>,
 ) -> Result<Vec<Trace>, String> {
@@ -260,58 +369,38 @@ fn fetch_s3(
     | Objects::Snapshot => true,
     | Objects::Blobs => false,
   };
-  let take_snapshot = |key: String, missing: Vec<Trace>| {
-    let target = download_target()?;
-    match bucket.get(&key, target.path()) {
-      | Ok(200) => return unpack_snapshot(&options.root, target.path(), missing, &key),
-      | Ok(status) => eprintln!("warning[itf-cache-fetch]: {key}: status {status}"),
-      | Err(err) => eprintln!("warning[itf-cache-fetch]: {err}"),
-    }
-    Ok(missing)
+  let take = |of: &Catalogue, missing: Vec<Trace>| {
+    let key = of.snapshot_key();
+    take_snapshot(&options.root, &key, missing, |target| bucket.get(&key, target))
   };
   if asks_snapshot(&missing) {
-    missing = take_snapshot(catalogue.snapshot_key(), missing)?;
+    missing = take(catalogue, missing)?.0;
   }
   // One object instead of thousands of blobs, when the manifests are newer than the last snapshot.
   if asks_snapshot(&missing) {
-    if let Some(base) = base.naming(&missing)? {
-      missing = take_snapshot(base.snapshot_key(), missing)?;
-    }
+    missing = take_base_snapshot(bases, missing, SNAPSHOT_THRESHOLD, take)?;
   }
   if options.objects == Objects::Snapshot {
     return Ok(missing);
   }
-  let stored = in_parallel(&missing, |trace| {
-    let (key, target) = (trace.blob_key(), download_target()?);
-    match bucket.get(&key, target.path()) {
-      | Ok(200) => {
-        trace.store(&options.root, &decompress_blob(target.path(), &key)?, &key)?;
-        return Ok(true);
-      },
-      | Ok(status) => eprintln!("warning[itf-cache-fetch]: {key}: status {status}"),
-      | Err(err) => eprintln!("warning[itf-cache-fetch]: {err}"),
-    }
-    Ok(false)
-  })?;
+  let (least, most) = BLOBS_PER_CONNECTION;
+  let batches: Vec<&[Trace]> = missing.chunks(missing.len().div_ceil(WORKERS).clamp(least, most)).collect();
+  let stored = in_parallel(&batches, |batch| fetch_blobs(&options.root, bucket, batch))?.concat();
   Ok(missing.into_iter().zip(stored).filter(|(_, stored)| !stored).map(|(trace, _)| trace).collect())
 }
 
-/// Stores what the snapshot of the mirror has of `wanted`, and returns the others.
-fn fetch_mirror(options: &FetchOptions, catalogue: &Catalogue, wanted: Vec<Trace>) -> Result<Vec<Trace>, String> {
+/// Stores what the snapshot of these manifests on the mirror has of `missing`, and returns the
+/// others.
+fn fetch_mirror(
+  options: &FetchOptions,
+  catalogue: &Catalogue,
+  missing: Vec<Trace>,
+) -> Result<(Vec<Trace>, Answer), String> {
   let url = catalogue.fill(&options.mirror_url);
-  let target = download_target()?;
-  let transfer = Transfer::Download(target.path());
-  match send(&Request { url: &url, headers: &[], transfer, patience: Patience::Transfer, redirects: true }) {
-    | Ok(200) => unpack_snapshot(&options.root, target.path(), wanted, &url),
-    | Ok(status) => {
-      eprintln!("warning[itf-cache-fetch]: {url}: status {status}");
-      Ok(wanted)
-    },
-    | Err(err) => {
-      eprintln!("warning[itf-cache-fetch]: {err}");
-      Ok(wanted)
-    },
-  }
+  take_snapshot(&options.root, &url, missing, |target| {
+    let (url, headers, transfer) = (url.clone(), Vec::new(), Transfer::Download(target));
+    send(Request { url, headers, transfer, patience: Patience::Transfer, redirects: true })
+  })
 }
 
 /// Lets Quint write the traces of `wanted`. Bytes with another hash than the manifest says are an
@@ -437,17 +526,16 @@ pub(super) fn fetch(options: &FetchOptions) -> Result<Fetched, FetchFailure> {
     seed_available:   !options.mirror_url.is_empty() && !matches!(options.seed, Seed::Off),
     may_generate:     options.generation.is_some(),
   };
-  let base = Base { options, own_key: catalogue.snapshot_key(), found: OnceCell::new() };
+  let mut bases = Bases::new(options, &catalogue);
   // `advance` uses up the source that was asked, and the verdict on the rest names the next one.
   loop {
     let verdict = source_verdict(facts);
     missing = match (verdict, bucket) {
       | (SourceVerdict::NoOp, _) => break,
-      | (SourceVerdict::FetchS3, Some(bucket)) => fetch_s3(options, &catalogue, &base, bucket, missing)?,
-      | (SourceVerdict::FetchMirror, _) => fetch_mirror(options, &catalogue, missing)?,
-      | (SourceVerdict::SeedMirror, _) => match base.naming(&missing)? {
-        | Some(base) => fetch_mirror(options, base, missing)?,
-        | None => missing,
+      | (SourceVerdict::FetchS3, Some(bucket)) => fetch_s3(options, &catalogue, &mut bases, bucket, missing)?,
+      | (SourceVerdict::FetchMirror, _) => fetch_mirror(options, &catalogue, missing)?.0,
+      | (SourceVerdict::SeedMirror, _) => {
+        take_base_snapshot(&mut bases, missing, 1, |base, missing| fetch_mirror(options, base, missing))?
       },
       | (SourceVerdict::Generate, _) => {
         if let Some(generation) = &options.generation {

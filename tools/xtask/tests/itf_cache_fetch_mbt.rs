@@ -7,7 +7,8 @@
 //! every request has had its step. A command that asks another source, asks again, or ends early
 //! therefore differs at that step. Quint is a script that reports its start to the same server and
 //! writes the recorded bytes or other ones. `JudgeRows` runs `xtask itf-cache size-cap` in the
-//! checkout that the command left.
+//! checkout that the command left. The newest base commit has no snapshot yet, so `AskBase` walks
+//! back to the commit before it (#4258).
 //!
 //! The tests behind the replay cover what the model leaves out: the output for the next step of a
 //! workflow, the base snapshot of the bucket, a round trip without traces in the checkout, and the
@@ -45,6 +46,8 @@ const MANIFEST: &str = "itf-cache/manifests/demo.json";
 const LOCK: &str = "docs/verification/itf-cache-size-cap.lock";
 /// The version of Quint that the base commit pins, so that its snapshot has another name.
 const BASE_QUINT: &str = "0.34.0";
+/// The version that the commit after it pins, whose snapshot nobody has published yet (#4258).
+const UNPUBLISHED_QUINT: &str = "0.34.1";
 /// The runs, with the number of their states.
 const RUNS: [(&str, usize); 16] = [
   ("alreadyLocalTest", 2),
@@ -249,6 +252,7 @@ struct View {
 enum Fault {
   MirrorSkipped,
   BaseSkipped,
+  AncestorsSkipped,
   MissingAccepted,
   OtherBytesAccepted,
   StaleRowAccepted,
@@ -308,16 +312,21 @@ fn git(root: &Path, args: &[&str]) {
   assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
 }
 
-/// Commits what `root` has, with the older version of Quint, and restores the version of today.
-fn commit_base(root: &Path) {
+/// Commits what `root` has twice, with older versions of Quint, and restores the version of today.
+/// Only the first commit has a snapshot. Returns the second one, on which the checkout is based.
+fn commit_base(root: &Path) -> String {
   let package = root.join("package.json");
   let today = fs::read_to_string(&package).expect("read package.json");
-  fs::write(&package, today.replace("0.35.0", BASE_QUINT)).expect("write package.json");
   git(root, &["init", "--quiet"]);
-  git(root, &["add", "--all"]);
-  let identity = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"];
-  git(root, &[&identity[..], &["commit", "--quiet", "--no-verify", "-m", "base"]].concat());
+  for version in [BASE_QUINT, UNPUBLISHED_QUINT] {
+    fs::write(&package, today.replace("0.35.0", version)).expect("write package.json");
+    git(root, &["add", "--all"]);
+    let identity = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"];
+    git(root, &[&identity[..], &["commit", "--quiet", "--no-verify", "-m", "base"]].concat());
+  }
   fs::write(&package, today).expect("restore package.json");
+  let head = Command::new("git").arg("-C").arg(root).args(["rev-parse", "HEAD"]).output().expect("run git");
+  String::from_utf8(head.stdout).expect("UTF-8").trim().to_owned()
 }
 
 /// Writes the spec of the manifest and puts its hash there, so that Quint may run for it.
@@ -408,7 +417,7 @@ fn rounds(arrivals: &[(String, Traces)]) -> Vec<(Request, Traces)> {
     let request = match path.as_str() {
       | HEALTH => Request::Probe,
       | "/mirror/0.35.0" => Request::Mirror,
-      | path if path == mirror_path(BASE_QUINT) => Request::Base,
+      | path if [BASE_QUINT, UNPUBLISHED_QUINT].map(mirror_path).iter().any(|base| base == path) => Request::Base,
       | path if path.starts_with("/quint/") => Request::Quint,
       | path if path.starts_with("/fraktor-itf-cache/") => Request::Bucket,
       | other => panic!("unexpected request to `{other}`"),
@@ -460,9 +469,7 @@ fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
     write_spec(&root);
   }
   let has_base = matches!(world.base, BaseKind::BaseSnapshot(_)) && fault != Some(Fault::BaseSkipped);
-  if has_base {
-    commit_base(&root);
-  }
+  let base = has_base.then(|| commit_base(&root));
   for trace in &world.before {
     fs::write(root.join(trace_path(trace.name())), trace.json()).expect("write trace");
   }
@@ -501,8 +508,15 @@ fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
   if offline {
     command.arg("--offline");
   }
-  if has_base {
-    command.args(["--seed-base", "HEAD"]);
+  command.env_remove("GITHUB_EVENT_NAME");
+  if let Some(base) = &base {
+    if fault == Some(Fault::AncestorsSkipped) {
+      // The commit of this option stands for itself alone.
+      command.args(["--seed-base", base]);
+    }
+    let event = tools.join("event.json");
+    fs::write(&event, json!({"merge_group": {"base_sha": base}}).to_string()).expect("write the event");
+    command.env("GITHUB_EVENT_NAME", "merge_group").env("GITHUB_EVENT_PATH", event);
   }
   if world.quint != QuintKind::NotAllowed {
     let is_faithful = world.quint == QuintKind::Faithful || fault == Some(Fault::OtherBytesAccepted);
@@ -512,7 +526,6 @@ fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
     // Their defaults. The stand-in for Quint reports every variable of the bucket that it can read.
     .env("ITF_CACHE_S3_BUCKET", "fraktor-itf-cache")
     .env("ITF_CACHE_S3_REGION", "us-east-1")
-    .env_remove("GITHUB_EVENT_NAME")
     .env("NO_PROXY", "127.0.0.1")
     // A request to any other host arrives at the local server too, where no step of the model fits it.
     .env("https_proxy", format!("http://{address}"))
@@ -676,6 +689,16 @@ fn skip_the_mirror_after_a_partial_bucket_diverges() {
   assert_eq!((step, action.as_str()), (2, "AskBase"));
   assert_eq!(wanted.asked, [Request::Mirror, Request::Base]);
   assert_eq!(got.asked, [Request::Mirror, Request::Quint], "Quint repeats what the base has");
+
+  // A command that gives up when the newest base has no snapshot gets nothing from the base.
+  let (step, action, wanted, got) = divergence("baseTest", Fault::AncestorsSkipped);
+  assert_eq!((step, action.as_str()), (2, "AskBase"));
+  assert_eq!(
+    (&wanted.asked, &got.asked),
+    (&vec![Request::Mirror, Request::Base], &vec![Request::Mirror, Request::Base])
+  );
+  assert_eq!(got.local, Traces::new(), "the older snapshot is not asked");
+  assert_ne!(wanted.local, got.local);
 }
 
 #[test]

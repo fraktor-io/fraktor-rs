@@ -42,7 +42,8 @@ pub struct Received {
 }
 
 impl Received {
-  fn read(stream: &TcpStream) -> Option<Self> {
+  /// The next request on `stream`, or `None` when the client has closed it.
+  pub fn read(stream: &TcpStream) -> Option<Self> {
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
     reader.read_line(&mut line).ok()?;
