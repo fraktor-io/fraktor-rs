@@ -272,7 +272,7 @@ async fn greet(
 ) -> io::Result<Greeted> {
   // Some systems refuse this once the peer has left. The connection goes on without it.
   stream.set_nodelay(true).unwrap_or_default();
-  let mut reader = FrameReader { decoder: EdgeFrameDecoder::new(profile), chunk: [0; READ_BYTES] };
+  let mut reader = FrameReader::new(profile);
   timeout(connect_timeout(profile), async {
     let mut connection = Connection::new(mode.accept(stream, profile).await?);
     let device_id = authenticate(&connection, authenticator)?;
@@ -422,10 +422,15 @@ impl ServeContext {
 
 struct FrameReader {
   decoder: EdgeFrameDecoder,
-  chunk: [u8; READ_BYTES],
+  /// [`READ_BYTES`] on the heap. Each future that the reader goes through would hold an array again.
+  chunk: Box<[u8]>,
 }
 
 impl FrameReader {
+  fn new(profile: EdgeProfile) -> Self {
+    Self { decoder: EdgeFrameDecoder::new(profile), chunk: vec![0; READ_BYTES].into_boxed_slice() }
+  }
+
   fn next(&mut self) -> io::Result<Option<EdgeFrame>> {
     self.decoder.next_frame().map_err(|error| io::Error::new(NOT_A_FRAME, error))
   }

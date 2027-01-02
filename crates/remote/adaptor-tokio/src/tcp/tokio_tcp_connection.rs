@@ -167,7 +167,7 @@ impl TokioTcpConnection {
     decoder: &mut impl FrameDecoderPort,
     sink: &mut impl FrameSinkPort,
   ) -> Result<usize, TokioTransportError> {
-    let (mut delivered, mut buf) = (0usize, [0u8; 4096]);
+    let (mut delivered, mut buf) = (0usize, vec![0u8; 4096]);
     loop {
       let Some(input) = self.read_input(&mut buf).await? else {
         let eof = decoder.end_of_input().map_err(map_decode_error);
@@ -186,7 +186,7 @@ impl TokioTcpConnection {
   }
 
   /// The next plaintext, or `None` at the end of the input.
-  async fn read_input<'a>(&mut self, buf: &'a mut [u8; 4096]) -> Result<Option<Cow<'a, [u8]>>, TokioTransportError> {
+  async fn read_input<'a>(&mut self, buf: &'a mut [u8]) -> Result<Option<Cow<'a, [u8]>>, TokioTransportError> {
     self.report_failure()?;
     loop {
       if self.stream.is_none() {
@@ -235,7 +235,7 @@ impl TokioTcpConnection {
     self.failure.take().map_or(Ok(()), |error| Err(TokioTransportError::Tls(error)))
   }
 
-  async fn read_chunk(&mut self, buf: &mut [u8; 4096]) -> Result<usize, TokioTransportError> {
+  async fn read_chunk(&mut self, buf: &mut [u8]) -> Result<usize, TokioTransportError> {
     loop {
       match self.stream.as_mut().ok_or(TokioTransportError::Closed)?.read(buf).await {
         | Ok(n) => return Ok(n),

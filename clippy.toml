@@ -1,0 +1,4 @@
+# Size in bytes from which a future may not be awaited directly (`clippy::large_futures`, default 16384). The state of an
+# `async fn` holds the futures that it awaits, so a buffer kept across an `.await` counts again in every caller (#4253).
+# Put such a buffer on the heap. 4096 refuses one page held inline, and lets the futures of the tests pass.
+future-size-threshold = 4096

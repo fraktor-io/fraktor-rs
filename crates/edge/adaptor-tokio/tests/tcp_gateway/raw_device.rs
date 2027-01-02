@@ -123,7 +123,7 @@ impl RawDevice {
       if let Some(frame) = self.decoder.next_frame().expect("the gateway sends valid frames") {
         return Some(frame);
       }
-      let mut bytes = [0; 1024];
+      let mut bytes = vec![0; 1024];
       match within_deadline("bytes from the gateway", self.stream.read(&mut bytes)).await {
         | Ok(0) => return None,
         | Ok(count) => self.decoder.push(&bytes[..count]),
