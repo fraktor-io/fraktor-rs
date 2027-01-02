@@ -33,6 +33,7 @@ mod broadcast_hub_mbt_test;
 mod buffer_owner;
 mod child_process;
 mod cloned_value_test;
+mod closing_push_order_mbt_test;
 mod collect_first_while_mbt_test;
 mod compare_test;
 mod concat_all_lazy_mbt_test;

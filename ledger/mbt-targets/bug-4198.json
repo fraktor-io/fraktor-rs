@@ -1,0 +1,18 @@
+{
+  "issue": 4198,
+  "behavior": "A connection that holds an element and a closing event goes back to the event queue behind everything that onPush has sent, and not at all when onPush throws (GraphInterpreter.scala:509-512,688-692)",
+  "spec": "crates/stream/kernel/specs/interface/closing_push_order_contract.qnt",
+  "module": "closing_push_order_contract",
+  "run": "theLastElementComesBeforeTheEndTest",
+  "replay": "stream-closing-push-order",
+  "evidence": {
+    "operation": "Run source ~> relay ~> sink on a GraphInterpreter with an event limit of one. The source ends together with its last element, and the relay passes the element on, completes itself, ignores it, fails itself or throws",
+    "observation": "The handler that each event calls, the state of both ports, the elements of the sink, and whether an event still waits",
+    "pending": {
+      "quint": "Locally, quint test passes 13 runs, four of them for the broken steps, and quint run finds no violation in 2000 traces of 10 steps. quint verify has not run locally; no CI run is recorded yet",
+      "reach": "Locally, closing_push_order_follows_the_cached_runs passes at time factors 1 and 3, with the relay in on_push, in a read, and on the two paths of its own; no CI run is recorded yet",
+      "rust": "Locally, closing_push_order_rejects_the_cached_mutants names the step and the field of each of the four controls; no CI run is recorded yet",
+      "before_fix": "Locally, with the interpreter before the fix, the cached run stops at step 10 RunOne.called: expected SinkPushed, got RelayEnded; no CI run is recorded"
+    }
+  }
+}
