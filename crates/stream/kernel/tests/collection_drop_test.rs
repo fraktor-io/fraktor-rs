@@ -21,6 +21,8 @@
 
 use std::collections::BTreeMap;
 use std::env;
+use std::error::Error;
+use std::fmt;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -29,6 +31,7 @@ use std::sync::Arc;
 use fraktor_actor as _;
 use fraktor_stream_kernel::kernel::{
   buffer::{FixedSizeBuffer, ResizableMultiReaderRingBuffer, RingCursor, StreamBuffer},
+  dsl::Source,
   error::StreamError,
   operators::value_presented::IterableSource,
   stage::{InHandler, StageContext, StageLogic},
@@ -74,6 +77,28 @@ fn lets_every_value_go<C>(fill: impl FnOnce(Vec<Bomb>) -> C) {
 #[test]
 fn an_iterable_source_drops_every_element() {
   in_a_child_process("an_iterable_source_drops_every_element", || lets_every_value_go(IterableSource::new));
+}
+
+/// A failure that owns a value of the user.
+#[derive(Debug)]
+struct Failure(Bomb);
+
+impl fmt::Display for Failure {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "failed after {} drops", self.0 .0.load(Ordering::SeqCst))
+  }
+}
+
+impl Error for Failure {}
+
+#[test]
+fn a_source_that_fails_behind_its_elements_drops_every_element_and_the_failure() {
+  in_a_child_process("a_source_that_fails_behind_its_elements_drops_every_element_and_the_failure", || {
+    lets_every_value_go(|mut values| {
+      let failure = Failure(values.pop().expect("a value for the failure"));
+      Source::from_vec_then_fail(values, StreamError::from_error(failure))
+    });
+  });
 }
 
 /// A handler that owns a value of the user.
