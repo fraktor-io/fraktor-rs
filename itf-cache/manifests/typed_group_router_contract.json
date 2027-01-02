@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "typed_group_router_contract/init": {
+      "spec": "crates/actor-typed/kernel/specs/interface/typed_group_router_contract.qnt",
+      "trace": "itf-cache/traces/typed_group_router_contract/init.itf.json",
+      "kind": "run",
+      "main": "typed_group_router",
+      "init": "init",
+      "seed": "0x134",
+      "max_samples": 100,
+      "max_steps": 9,
+      "mbt": true,
+      "qnt_closure_hash": "efcad057d5ca00d75dea7922612754cf1ed177f8a6918a92a42a92b1c13c7a97",
+      "itf_json_hash": "57742f9a42867010d65ef0c1e47d4270befc5e78e36e0aa589f81a362c75fdd9"
+    }
+  }
+}

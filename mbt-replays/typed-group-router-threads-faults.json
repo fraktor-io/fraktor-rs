@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor-typed/kernel/specs/interface/typed_group_router_contract.qnt",
+  "source": "crates/actor-testkit-typed/bundle/tests/quint_replays/typed_group_router_threads_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "test": "typed_group_router_threads_mbt_test::typed_group_router_on_threads_rejects_each_fault",
+  "job": "quint",
+  "step": "Typed actor MBT"
+}
