@@ -21,13 +21,13 @@ use std::net::{Shutdown, TcpListener, TcpStream as StdTcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 
-use fraktor_remote_port::tls::{TlsError, TlsRecordProcessor, TlsSession};
+use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsError, TlsRecordProcessor, TlsSession};
 use fraktor_remote_port::{FrameDecodeError, FrameDecoderPort, FrameSinkPort, RemoteTransportPort};
 use tokio::net::TcpStream;
 use tokio::sync::Notify;
 use tokio::time::timeout;
 
-use super::TokioTcpConnection;
+use super::{TokioTcpConnection, TokioTlsHandshake};
 use crate::{TokioBindConfig, TokioTransportError};
 
 /// A record processor whose `close_notify` record is `record`, so that a test decides whether it fits the socket.
@@ -279,4 +279,41 @@ async fn the_write_side_reports_the_tls_failure_after_a_read_was_cancelled_durin
   let (mut connection, _peer) = connection_cancelled_during_the_alert().await;
   let shut_down = timeout(dilated(Duration::from_secs(5)), connection.shutdown_write()).await;
   assert_eq!(shut_down.expect("the shutdown does not wait"), failure);
+}
+
+/// Creates a [`ClosingProcessor`] for every connection, and accepts every peer.
+struct ClosingEngines;
+
+impl RemoteTlsEnginePort for ClosingEngines {
+  fn create_server_processor(&self, _hostname: &str, _port: u16) -> Result<Box<dyn TlsRecordProcessor>, TlsError> {
+    Ok(Box::new(ClosingProcessor::default()))
+  }
+
+  fn create_client_processor(&self, hostname: &str, port: u16) -> Result<Box<dyn TlsRecordProcessor>, TlsError> {
+    self.create_server_processor(hostname, port)
+  }
+
+  fn verify_client_session(&self, _hostname: &str, _session: &TlsSession) -> Result<(), TlsError> {
+    Ok(())
+  }
+
+  fn verify_server_session(&self, _hostname: &str, _session: &TlsSession) -> Result<(), TlsError> {
+    Ok(())
+  }
+}
+
+/// The future of every caller holds these, so neither may keep its read buffer of 4096 bytes inline (#4253).
+/// `clippy::large_futures` sees them only where this workspace awaits them.
+#[tokio::test]
+async fn the_futures_of_a_connection_stay_small() {
+  let (mut connection, _peer) = connection_closing_with(Vec::new()).await;
+  let reading = size_of_val(&connection.read_frames_into(&mut WholeInput, &mut Frames::default()));
+  let engines: Arc<dyn RemoteTlsEnginePort> = Arc::new(ClosingEngines);
+  let stream = connection.stream.take().expect("an open connection");
+  let handshake = TokioTlsHandshake::client(stream, "localhost", 0, &connection.config, &engines).expect("processor");
+  let completing = size_of_val(&handshake.complete());
+
+  for (name, size) in [("read_frames_into", reading), ("complete", completing)] {
+    assert!(size < 4096, "{name} takes {size} bytes: {:?}", (reading, completing));
+  }
 }

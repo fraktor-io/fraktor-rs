@@ -35,8 +35,8 @@ use tokio_tungstenite::{client_async, tungstenite::Message, WebSocketStream};
 
 use super::{
   super::{probe_test::Probe, EdgeListener, ListenerLease},
-  accept_failure, connect_timeout, greet, send, AcceptMode, Greeted, LinkEvent, LinkServer, OutboundQueue,
-  TokioEdgeLink, CHUNK_FRAMES, READ_BYTES,
+  accept_failure, attach_and_serve, connect_timeout, greet, send, AcceptMode, Greeted, LinkEvent, LinkServer,
+  OutboundQueue, TokioEdgeLink, CHUNK_FRAMES, READ_BYTES,
 };
 
 /// Size of the socket buffers. The system may round it up.
@@ -611,5 +611,29 @@ async fn a_connection_that_never_greets_is_closed_after_the_connect_timeout() {
   let end = silent.read(&mut [0]).await.map_err(|error| error.kind());
   assert_eq!(end, Err(ErrorKind::ConnectionReset), "the gateway aborts the connection");
   assert!(start.elapsed() >= connect_timeout(PROFILE));
+  probe.stop().await;
+}
+
+/// Returns the size of the future that greets a device, and what it brings.
+async fn measured_greeting() -> (usize, Greeted) {
+  let (mut device, gateway) = connected().await;
+  device.write_all(&encoded(&handshake())).await.expect("write");
+  let greeting = Box::pin(greet(gateway, AcceptMode::default(), PROFILE, Arc::new(Semaphore::new(1)), None));
+  (size_of_val(&*greeting), greeting.await.expect("a greeting"))
+}
+
+/// Each future that the read buffer goes through would hold it again if it were inline (#4253).
+/// `clippy::large_futures` sees only futures that are awaited, and the gateway spawns these.
+#[tokio::test]
+async fn the_futures_of_a_connection_stay_small() {
+  let probe = Probe::start("future-sizes");
+  let (greeting, served) = measured_greeting().await;
+  let (_, attached) = measured_greeting().await;
+  let serving = size_of_val(&served.serve(PROFILE, Arc::new(probe.waker()), probe.system_end()));
+  let attaching = size_of_val(&attach_and_serve(attached, probe.actor().downgrade(), PROFILE, probe.system_end()));
+
+  for (name, size) in [("greet", greeting), ("serve", serving), ("attach_and_serve", attaching)] {
+    assert!(size < READ_BYTES, "{name} takes {size} bytes: {:?}", (greeting, serving, attaching));
+  }
   probe.stop().await;
 }
