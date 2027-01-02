@@ -184,3 +184,27 @@ fn in_a_closure_of_a_future(f: impl Fn(), g: impl Fn()) {
     })
   });
 }
+
+// The guard gets another value, and the closure still takes the parameter
+fn guards_a_clone<F: Fn() + Clone>(f: F, g: impl Fn()) -> impl Fn() {
+  let copy = UserValue::new(f.clone());
+  move || { //~ f g
+    f();
+    g();
+  }
+}
+
+fn guards_a_clone_of_a_part<T: Clone>(f: impl Fn(), held: Option<Box<T>>) {
+  let copy = DropOneByOne(Some((*held).clone()));
+  spawn(move || send(f, held)); //~ f held
+}
+
+fn guards_a_reference<T>(f: impl Fn(), value: T) {
+  let look = UserValue::new(Look::at(&value));
+  spawn(move || send(f, value)); //~ f value
+}
+
+fn guards_a_text<T: Debug>(f: impl Fn(), value: T, other: T) {
+  let texts = UserValue::new((format!("{value:?}"), format!("{:?}", other)));
+  spawn(move || send(f, value, other)); //~ f value other
+}

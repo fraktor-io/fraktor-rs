@@ -129,3 +129,10 @@ fn borrows_in_a_future(f: impl Fn(u64), g: impl Fn(u64)) {
     g(1);
   });
 }
+
+// The guard gets what the method or the function makes of the value itself
+fn guards_what_takes_it(f: impl Fn(&Message), message: Message) -> impl Fn() {
+  let message = UserValue::new(message.without_routing_head());
+  let f = DropOneByOne(Some(Box::new(f)));
+  move || send(&f, &message)
+}

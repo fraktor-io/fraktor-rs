@@ -18,9 +18,11 @@ A parameter that owns a user value is a finding when the body has an operation o
 | `.copy(..)` with an argument, as in `MessageCast::copy` | It runs the `Clone` of a message behind a registered cast |
 | `resume_unwind(..)`, `resume_panic(..)` | It throws a caught panic again |
 | `.catch_send(..)`, `.refuse_late_on_unwind(..)` | It may drop the closure it gets without a call, or throw its panic again |
-| `assert!`, `assert_eq!`, `assert_ne!`, `panic!`, only for a parameter that is first called inside a guard, as in `DropOneByOne(Some(body(self)))` | The guard gets the result of `body`, and not `body` itself. `drop-isolated-local` takes that for a guard of `body`, and its rows cannot grow |
+| `assert!`, `assert_eq!`, `assert_ne!`, `panic!`, only for a parameter that is first used inside a guard that gets another value, as in `DropOneByOne(Some(body(self)))` | The guard gets the result of `body`, and not `body` itself. `drop-isolated-local` takes that for a guard of `body`, and its rows cannot grow |
 
-A guard that a `move` closure makes does not exist until somebody calls the closure, and the closure holds the raw value until then. Such a guard counts only for an operation that is in a `move` closure as well. A guard around the whole closure counts. The same holds for an `async move` block and its first poll.
+A guard counts for the value that it gets. `UserValue::new(f.clone())`, `UserValue::new(Look::at(&f))`, `UserValue::new(f())` and `UserValue::new(format!("{f:?}"))` do not guard `f`. A method leaves its receiver where it is when it is named `clone`, `cloned`, `iter`, `iter_mut` or `text`, or starts with `as_`, `is_` or `to_`. Any other method, such as `into_inner` or `without_routing_head`, counts as one that takes the receiver.
+
+A guard that a `move` closure makes does not exist until somebody calls the closure, and the closure holds the raw value until then. Such a guard counts only for an operation in the same closure, also in a closure inside it. It does not count for one in another closure, which may run first. A guard around the whole closure counts. The same holds for an `async move` block and its first poll.
 
 | Written | Verdict |
 |---|---|
@@ -28,6 +30,8 @@ A guard that a `move` closure makes does not exist until somebody calls the clos
 | `let f = UserValue::new(f); let task = move \|\| ..; value.clone();` | Clean |
 | `let task = UserValue::new(move \|\| f()); value.clone();` | Clean |
 | `spawn(move \|\| { let f = UserValue::new(f); .. resume_unwind(failure) })` | Clean |
+| `let task = move \|\| { let f = UserValue::new(f); .. }; let trigger = move \|\| value.clone();` | One finding |
+| `let copy = UserValue::new(value.clone());` with an owned `value` | One finding |
 
 There is one finding for each parameter, which names the first operation. The order in the source counts, not what runs. A parameter that is itself the argument of the rethrow, as in `resume_unwind(payload)`, does not count for that operation.
 
@@ -51,6 +55,7 @@ The rule shares `tools/syn-check/drop-isolation.lock` with the other drop isolat
 ## What it does not see
 
 - A `Clone` of anything else, such as a field, a local variable, or an element of a collection. Most calls of `.clone()` copy a handle such as `Arc`, `ActorRef` or `Message`, and the text does not tell which one runs code of the user. Counting each of them reported almost 400 more.
+- An operation in front of the guard, as in `value.clone(); let f = UserValue::new(f);`. Only the first use of `f` counts, so make the guards at the top of the body.
 - An assertion in front of the call of a `move` closure that makes the only guard, as in `let task = move || { let f = UserValue::new(f); .. }; assert!(..);`. `drop-isolated-local` takes that for a guard of `f`.
 - A catcher that does not throw again, such as `catch_unwind` or `StreamError::catching`. A value that its closure owns can still meet a panic of that closure.
 - A local variable, the value in `self`, and a value that leaves its guard and then meets a panic. `lend_out` and `take` in `carried/message.rs` and `into_value` in `lent_message.rs` take no such parameter, so only review covers them.

@@ -101,4 +101,12 @@ impl<T: Clone, K, N: Copy> Stage<T, K, N> {
       catch_unwind(AssertUnwindSafe(|| f.call())).unwrap_or_else(|failure| resume_unwind(failure));
     });
   }
+
+  // The inner closure runs behind the guard of the outer one
+  fn guards_around_an_inner_closure(value: &T, f: impl FnOnce()) {
+    spawn(move || {
+      let f = UserValue::new(f);
+      run(move || value.clone());
+    });
+  }
 }
