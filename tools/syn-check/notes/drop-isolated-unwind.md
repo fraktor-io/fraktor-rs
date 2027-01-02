@@ -20,7 +20,7 @@ A parameter that owns a user value is a finding when the body has an operation o
 | `.catch_send(..)`, `.refuse_late_on_unwind(..)` | It may drop the closure it gets without a call, or throw its panic again |
 | `assert!`, `assert_eq!`, `assert_ne!`, `panic!`, only for a parameter that is first called inside a guard, as in `DropOneByOne(Some(body(self)))` | The guard gets the result of `body`, and not `body` itself. `drop-isolated-local` takes that for a guard of `body`, and its rows cannot grow |
 
-A guard that a `move` closure makes does not exist until somebody calls the closure, and the closure holds the raw value until then. Such a guard counts only for an operation that is in a `move` closure as well. A guard around the whole closure counts.
+A guard that a `move` closure makes does not exist until somebody calls the closure, and the closure holds the raw value until then. Such a guard counts only for an operation that is in a `move` closure as well. A guard around the whole closure counts. The same holds for an `async move` block and its first poll.
 
 | Written | Verdict |
 |---|---|

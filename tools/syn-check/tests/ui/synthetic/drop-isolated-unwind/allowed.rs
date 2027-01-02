@@ -82,4 +82,23 @@ impl<T: Clone, K, N: Copy> Stage<T, K, N> {
       catch_unwind(AssertUnwindSafe(|| f.call())).unwrap_or_else(|failure| resume_unwind(failure));
     });
   }
+
+  // The same for an `async move` block
+  fn guarded_for_a_future(value: &T, f: impl FnOnce()) {
+    let f = UserValue::new(f);
+    let task = async move { (f.into_inner())() };
+    value.clone();
+  }
+
+  fn guarded_with_its_future(value: &T, f: impl FnOnce()) {
+    let task = UserValue::new(async move { f() });
+    value.clone();
+  }
+
+  fn guards_and_throws_in_a_future(f: impl FnMut()) {
+    spawn(async move {
+      let mut f = UserValue::new(f);
+      catch_unwind(AssertUnwindSafe(|| f.call())).unwrap_or_else(|failure| resume_unwind(failure));
+    });
+  }
 }

@@ -146,3 +146,41 @@ fn guarded_in_the_inner_one(f: impl Fn(), g: impl Fn()) {
     })
   });
 }
+
+// What one `async move` block takes, which nobody may poll
+fn in_a_future(f: impl Fn(), g: impl Fn()) -> impl Future<Output = ()> {
+  async move { //~ f g
+    f();
+    g();
+  }
+}
+
+fn in_a_spawned_future<T>(matcher: CompletionMatcher, value: T) {
+  spawn(async move { matcher.complete(value).await }); //~ matcher value
+}
+
+fn guarded_in_the_future(f: impl Fn(), g: impl Fn()) {
+  spawn(async move { //~ f g
+    let (f, g) = (UserValue::new(f), UserValue::new(g));
+    f();
+    g();
+  });
+}
+
+/// The block takes them out of the closure.
+fn in_a_future_of_a_closure(f: impl Fn(), g: impl Fn()) {
+  spawn(move || async move { //~ f g
+    f();
+    g();
+  });
+}
+
+/// The closure takes them out of the block.
+fn in_a_closure_of_a_future(f: impl Fn(), g: impl Fn()) {
+  spawn(async move { //~ f g
+    run(move || {
+      f();
+      g();
+    })
+  });
+}

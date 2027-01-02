@@ -2,7 +2,7 @@
 //! `drop-isolated-unwind`: a function guards the user values it takes before it clones one, throws a panic again, or
 //! hands a closure to a sender that does. The reasons, the tables and the limits are in `notes/drop-isolated-unwind.md`.
 use syn::{
-  Expr, ExprCall, ExprClosure, ExprMethodCall, FnArg, Ident, Item, Macro, Pat, Type,
+  Expr, ExprAsync, ExprCall, ExprClosure, ExprMethodCall, FnArg, Ident, Item, Macro, Pat, Type,
   visit::{self, Visit},
 };
 
@@ -64,10 +64,11 @@ fn check(function: &Function<'_>, sink: &mut Sink) {
     if captures.is_kept_first(&name) || captures.is_taken_in_guard_first(&name) {
       continue;
     }
-    // A guard that only a `move` closure makes exists for what runs in a closure, and not for what runs before a call.
-    let is_kept_in_closure = body.is_kept_first(&name);
+    // A guard that only a `move` closure or an `async move` block makes exists for what runs in there, and not for what
+    // runs before a call or a poll.
+    let is_kept_inside = body.is_kept_first(&name);
     // What is thrown again is no longer held.
-    let holds = |unwind: &&Unwind| unwind.thrown.as_ref() != Some(&name) && !(is_kept_in_closure && unwind.in_closure);
+    let holds = |unwind: &&Unwind| unwind.thrown.as_ref() != Some(&name) && !(is_kept_inside && unwind.is_deferred);
     let unwind = unwinds.found.iter().find(holds);
     // `drop-isolated-local` takes a call inside a guard for a guard of the function, so its assertions count here.
     let assertion = body.asserts.as_ref().filter(|_| body.is_called_in_guard_first(&name));
@@ -103,8 +104,8 @@ struct Unwind {
   operation: String,
   /// The plain name that a function of `RETHROWS` gets.
   thrown: Option<String>,
-  /// Whether it is in a `move` closure.
-  in_closure: bool,
+  /// Whether it is in a `move` closure or an `async move` block.
+  is_deferred: bool,
 }
 
 /// Collects the operations of one body from top to bottom.
@@ -112,13 +113,13 @@ struct Unwind {
 struct Unwinds {
   cloneable: Vec<String>,
   found: Vec<Unwind>,
-  /// Whether the current expression is in a `move` closure.
-  in_closure: bool,
+  /// How many `move` closures and `async move` blocks are around the current expression.
+  captures: usize,
 }
 
 impl Unwinds {
   fn add(&mut self, operation: String, thrown: Option<String>) {
-    self.found.push(Unwind { operation, thrown, in_closure: self.in_closure });
+    self.found.push(Unwind { operation, thrown, is_deferred: self.captures > 0 });
   }
 }
 
@@ -127,10 +128,17 @@ impl<'ast> Visit<'ast> for Unwinds {
   fn visit_item(&mut self, _: &'ast Item) {}
 
   fn visit_expr_closure(&mut self, closure: &'ast ExprClosure) {
-    let is_outside = !self.in_closure && closure.capture.is_some();
-    self.in_closure |= is_outside;
+    let takes = usize::from(closure.capture.is_some());
+    self.captures += takes;
     visit::visit_expr_closure(self, closure);
-    self.in_closure &= !is_outside;
+    self.captures -= takes;
+  }
+
+  fn visit_expr_async(&mut self, future: &'ast ExprAsync) {
+    let takes = usize::from(future.capture.is_some());
+    self.captures += takes;
+    visit::visit_expr_async(self, future);
+    self.captures -= takes;
   }
 
   fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {

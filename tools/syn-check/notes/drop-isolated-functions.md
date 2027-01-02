@@ -13,7 +13,7 @@ The same files as `drop-isolated-field`: `crates/<group>/<role>/src/**` without 
 | Place | Values that are compared | Finding |
 |---|---|---|
 | The fields of a `struct` or of one `enum` variant | Each field whose written type owns a user value outside `UserValue` and `DropOneByOne` | Each of them, when there are two or more and one is a function |
-| The body of a `move` closure | Each parameter of the function around it that owns a user value, is named in the closure, and did not go into a guard at its first use, outside of any `move` closure | Each of them, when there are two or more and one is a function |
+| The body of a `move` closure or an `async move` block | Each parameter of the function around it that owns a user value, is named in there, and did not go into a guard at its first use, outside of any `move` closure and `async move` block | Each of them, when there are two or more and one is a function |
 
 **A function** is one of these, also inside `Box`, `Arc`, `Option` and the like:
 
@@ -22,7 +22,7 @@ The same files as `drop-isolated-field`: `crates/<group>/<role>/src/**` without 
 - a `type` alias of such a type in the same file
 - a name in `HOLDERS` of `src/rules/drop_isolated_functions.rs`: `CompletionMatcher`, `FailureMatcher`, `SinkDelivery` and `StageTarget`. The table gives the file of each. The name counts while that file has a field with an unguarded function, or an alias of that name for one. It also counts when the file is gone
 
-**A guard inside a `move` closure** ends no finding. The closure owns the raw values until somebody calls it, and drops them in one go when nobody does. A guard around the closure does not help either.
+**A guard inside a `move` closure or an `async move` block** ends no finding. The closure owns the raw values until somebody calls it, and the future until somebody polls it. When nobody does, they drop in one go. A guard around the closure or the future does not help either.
 
 **A user value** is a function, or what `drop-isolated-field` takes for payload. A reference, `fn(..)`, `ActorRef`, `Weak` and `PhantomData` hold none.
 
@@ -64,7 +64,8 @@ The rule has a name of its own, and is no part of `drop-isolated-field`, because
 ## What it does not see
 
 - A type of another file that holds a function and is missing from `HOLDERS`, such as an alias that is imported.
-- A local variable that a closure takes, and the captures of a closure without `move`.
+- A local variable that a closure or an `async` block takes, and the captures of one without `move`.
+- The parameters of an `async fn`. Its future holds them without a guard until the first poll, and a guard in the body comes too late. Only a plain `fn` that makes the guards and returns an `async move` block can be right, and review covers that.
 - A parameter that only a format string in the closure names, such as `"{value}"`.
 - Two values without a function between them, a tuple, and an array. Review covers them outside the `GUARDED` types.
 

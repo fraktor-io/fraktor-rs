@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::{
-  Block, Expr, ExprCall, ExprClosure, ExprLit, ExprMethodCall, ExprPath, Ident, Item, Lit, Macro, Token,
+  Block, Expr, ExprAsync, ExprCall, ExprClosure, ExprLit, ExprMethodCall, ExprPath, Ident, Item, Lit, Macro, Token,
   punctuated::Punctuated,
   visit::{self, Visit},
 };
@@ -32,7 +32,8 @@ enum FirstUse {
   Guarded,
   /// Inside the argument of a guard, as the function of a call. The guard gets the result, and not the function.
   CalledInGuard,
-  /// In a `move` closure that is itself inside the argument of a guard. Only `Body::with_captures` tells it apart.
+  /// In a `move` closure or an `async move` block that is itself inside the argument of a guard. Only
+  /// `Body::with_captures` tells it apart.
   TakenInGuard,
 }
 
@@ -49,10 +50,10 @@ pub(super) struct Body {
   pub(super) shown: Vec<(String, String)>,
   /// How many arguments of a guard are around the current expression.
   guards: usize,
-  /// Whether a name in a `move` closure is used as it is, whatever guard is inside or around the closure.
+  /// Whether a name in a `move` closure or an `async move` block is used as it is, whatever guard is inside or around it.
   takes_captures: bool,
-  /// Whether the current expression is in a `move` closure that a guard is around.
-  in_guarded_closure: bool,
+  /// Whether the current expression is in a `move` closure or an `async move` block that a guard is around.
+  in_guarded_capture: bool,
   /// Each plain name that is used, and where its first use is.
   first_uses: BTreeMap<String, FirstUse>,
 }
@@ -64,8 +65,9 @@ impl Body {
     body
   }
 
-  /// Reads the names in a `move` closure as what the closure takes. A guard inside does not exist before a call of the
-  /// closure, and one around the closure drops all that it took in one go, so neither keeps a value by itself.
+  /// Reads the names in a `move` closure or an `async move` block as what it takes. A guard inside does not exist before
+  /// a call of the closure or a poll of the future, and one around it drops all that it took in one go, so neither keeps
+  /// a value by itself.
   pub(super) fn with_captures(block: &Block) -> Self {
     let mut body = Self { takes_captures: true, ..Self::default() };
     body.visit_block(block);
@@ -87,9 +89,19 @@ impl Body {
     self.first_uses.get(name) == Some(&FirstUse::Guarded)
   }
 
-  /// Whether the first use of `name` is in a `move` closure that goes into a guard, as in `UserValue::new(move || f())`.
+  /// Whether the first use of `name` is in a `move` closure or an `async move` block that goes into a guard, as in
+  /// `UserValue::new(move || f())`.
   pub(super) fn is_taken_in_guard_first(&self, name: &str) -> bool {
     self.first_uses.get(name) == Some(&FirstUse::TakenInGuard)
+  }
+
+  /// Uses each name in the `body` of a `move` closure or an `async move` block.
+  fn take_captures(&mut self, body: TokenStream) {
+    let guards = std::mem::take(&mut self.guards);
+    self.in_guarded_capture = guards > 0;
+    self.read_tokens(body);
+    self.in_guarded_capture = false;
+    self.guards = guards;
   }
 
   fn use_macro(&mut self, name: &Ident) {
@@ -107,7 +119,7 @@ impl Body {
 
   fn use_name(&mut self, name: String) {
     let first_use = match self.guards {
-      | 0 if self.in_guarded_closure => FirstUse::TakenInGuard,
+      | 0 if self.in_guarded_capture => FirstUse::TakenInGuard,
       | 0 => FirstUse::Open,
       | _ => FirstUse::Guarded,
     };
@@ -166,14 +178,19 @@ impl<'ast> Visit<'ast> for Body {
   }
 
   fn visit_expr_closure(&mut self, closure: &'ast ExprClosure) {
-    if !self.takes_captures || closure.capture.is_none() {
-      return visit::visit_expr_closure(self, closure);
+    if self.takes_captures && closure.capture.is_some() {
+      self.take_captures(closure.body.to_token_stream());
+    } else {
+      visit::visit_expr_closure(self, closure);
     }
-    let guards = std::mem::take(&mut self.guards);
-    self.in_guarded_closure = guards > 0;
-    self.read_tokens(closure.body.to_token_stream());
-    self.in_guarded_closure = false;
-    self.guards = guards;
+  }
+
+  fn visit_expr_async(&mut self, future: &'ast ExprAsync) {
+    if self.takes_captures && future.capture.is_some() {
+      self.take_captures(future.block.to_token_stream());
+    } else {
+      visit::visit_expr_async(self, future);
+    }
   }
 
   fn visit_expr_call(&mut self, call: &'ast ExprCall) {

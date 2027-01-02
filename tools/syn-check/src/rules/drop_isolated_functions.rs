@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, path::Path};
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::{
-  ExprClosure, Field, Fields, File, Generics, Ident, Item, ItemEnum, ItemImpl, ItemStruct, ItemType, Type,
+  ExprAsync, ExprClosure, Field, Fields, File, Generics, Ident, Item, ItemEnum, ItemImpl, ItemStruct, ItemType, Type,
   visit::{self, Visit},
 };
 
@@ -14,6 +14,7 @@ use crate::{
   ast,
   check_context::CheckContext,
   cohesion::checkout_root,
+  position::Position,
   rule::Rule,
   rules::{
     body_uses::Body,
@@ -45,7 +46,7 @@ impl Rule for DropIsolatedFunctions {
   }
 
   fn help(&self) -> &'static str {
-    "Give each value a guard of its own (`fraktor_actor_kernel::kernel`): write the field as `UserValue<Arc<dyn Fn(..)>>` or `DropOneByOne<Option<..>>`, and shadow what a `move` closure takes with `let on_failure = UserValue::new(on_failure);` in front of it."
+    "Give each value a guard of its own (`fraktor_actor_kernel::kernel`): write the field as `UserValue<Arc<dyn Fn(..)>>` or `DropOneByOne<Option<..>>`, and shadow what a `move` closure or an `async move` block takes with `let on_failure = UserValue::new(on_failure);` in front of it."
   }
 
   fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink) {
@@ -58,7 +59,7 @@ impl Rule for DropIsolatedFunctions {
       HOLDERS.iter().filter(|(name, home)| file.text().contains(name) && is_open(name, &checkout.join(home)));
     names.aliases.extend(holders.map(|(name, _)| name.to_string()));
     Items { names: &names, sink }.visit_file(ast);
-    Function::each(ast, |function| check_closures(function, &names, sink));
+    Function::each(ast, |function| check_captures(function, &names, sink));
   }
 }
 
@@ -198,8 +199,8 @@ fn is_side_by_side(are_functions: impl Iterator<Item = bool>) -> bool {
   are_functions.len() > 1 && are_functions.contains(&true)
 }
 
-/// Reports the parameters that one `move` closure takes side by side.
-fn check_closures(function: &Function<'_>, names: &FunctionNames, sink: &mut Sink) {
+/// Reports the parameters that one `move` closure or one `async move` block takes side by side.
+fn check_captures(function: &Function<'_>, names: &FunctionNames, sink: &mut Sink) {
   let names = names.within(function);
   let body = Body::with_captures(function.block);
   let scope = function.scope();
@@ -208,33 +209,48 @@ fn check_closures(function: &Function<'_>, names: &FunctionNames, sink: &mut Sin
     let is_function = names.holds_function(&param.ty);
     ((is_function || is_owned(param, &scope)) && !body.is_kept_first(&name)).then_some((name, is_function))
   });
-  Closures { function: &function.sig.ident, params: params.collect(), sink }.visit_block(function.block);
+  Captures { function: &function.sig.ident, params: params.collect(), sink }.visit_block(function.block);
 }
 
-struct Closures<'a> {
+struct Captures<'a> {
   function: &'a Ident,
   /// The unguarded parameters, and whether each is a function.
   params: Vec<(String, bool)>,
   sink: &'a mut Sink,
 }
 
-impl<'ast> Visit<'ast> for Closures<'_> {
+impl Captures<'_> {
+  /// `owner` at `position` takes each parameter that its `body` names.
+  fn check(&mut self, position: Position, owner: &str, body: TokenStream) {
+    let mut names = BTreeSet::new();
+    read_names(body, &mut names);
+    let taken: Vec<_> = self.params.iter().filter(|(name, _)| names.contains(name)).collect();
+    if is_side_by_side(taken.iter().map(|(_, is_function)| *is_function)) {
+      for (name, _) in taken {
+        self.sink.report(position, format!("`{name}` in {owner} of `{}` {PROBLEM}", self.function));
+      }
+    }
+  }
+}
+
+impl<'ast> Visit<'ast> for Captures<'_> {
   /// A nested item is no part of the body. Its functions are checked by themselves.
   fn visit_item(&mut self, _: &'ast Item) {}
 
-  /// A closure inside a `move` closure gets its values from that one, so only the outer one counts.
+  /// A closure or a block inside a `move` closure gets its values from that one, so only the outer one counts.
   fn visit_expr_closure(&mut self, closure: &'ast ExprClosure) {
     if closure.capture.is_none() {
       return visit::visit_expr_closure(self, closure);
     }
-    let mut names = BTreeSet::new();
-    read_names(closure.body.to_token_stream(), &mut names);
-    let taken: Vec<_> = self.params.iter().filter(|(name, _)| names.contains(name)).collect();
-    if is_side_by_side(taken.iter().map(|(_, is_function)| *is_function)) {
-      for (name, _) in taken {
-        self.sink.report(ast::start(closure), format!("`{name}` in a `move` closure of `{}` {PROBLEM}", self.function));
-      }
+    self.check(ast::start(closure), "a `move` closure", closure.body.to_token_stream());
+  }
+
+  /// The future holds what it took until somebody polls it, as a closure does until somebody calls it.
+  fn visit_expr_async(&mut self, future: &'ast ExprAsync) {
+    if future.capture.is_none() {
+      return visit::visit_expr_async(self, future);
     }
+    self.check(ast::start(future), "an `async move` block", future.block.to_token_stream());
   }
 }
 

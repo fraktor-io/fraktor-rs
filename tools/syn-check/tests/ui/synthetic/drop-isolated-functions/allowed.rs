@@ -111,3 +111,21 @@ fn owns_one(f: &Notify, matcher: &CompletionMatcher, plain: Plain, g: Notify) ->
 fn copies<F: Fn() + Copy, M>(f: F, boxed: Box<F>, message: M) -> impl Fn() {
   move || run(f, &boxed, &message)
 }
+
+fn guarded_for_a_future<T>(f: impl Fn(&T), value: T) -> impl Future<Output = ()> {
+  let (f, value) = (UserValue::new(f), UserValue::new(value));
+  async move { f(&value) }
+}
+
+fn one_left_for_a_future<T>(f: impl Fn(&T), value: T) -> impl Future<Output = ()> {
+  let f = UserValue::new(f);
+  async move { f(&value) }
+}
+
+// Without `move`, as for a closure
+fn borrows_in_a_future(f: impl Fn(u64), g: impl Fn(u64)) {
+  block_on(async {
+    f(1);
+    g(1);
+  });
+}

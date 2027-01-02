@@ -191,3 +191,20 @@ fn run<T: Clone>(value: &T, f: impl FnOnce()) {
   let after = before.replace("move || { let f = UserValue::new(f);", "{ let f = UserValue::new(f); move ||");
   assert_eq!(named(&after), NOTHING);
 }
+
+/// The same for a future that nobody has polled when the `Clone` panics.
+#[test]
+fn a_guard_in_an_unpolled_future_is_rejected_until_it_is_in_front() {
+  let before = r#"
+fn run<T: Clone>(value: &T, f: impl FnOnce()) {
+  let task = async move { let f = UserValue::new(f); (f.into_inner())() };
+  value.clone();
+  drop(task);
+}
+"#;
+  assert_eq!(named(before), ["f .clone()"]);
+  let after = before
+    .replace("async move { let f = UserValue::new(f);", "{ let f = UserValue::new(f); async move {")
+    .replace("() };", "() } };");
+  assert_eq!(named(&after), NOTHING);
+}
