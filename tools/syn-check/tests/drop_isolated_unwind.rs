@@ -242,3 +242,36 @@ fn a_guard_counts_only_for_what_comes_behind_it() {
   assert_eq!(run(&format!("{clone} {guard} resume_unwind(failure);")), ["f .clone()"]);
   assert_eq!(run(&format!("{guard} {clone} resume_unwind(failure);")), NOTHING);
 }
+
+/// A closure in the argument of a guard runs behind the guard only when the guard gets the closure itself.
+#[test]
+fn a_closure_that_runs_in_the_argument_of_a_guard_has_no_guard_yet() {
+  let run = |argument: &str| {
+    named(&format!("fn run<T: Clone>(value: &T, f: impl FnOnce()) {{ let held = UserValue::new({argument}); }}"))
+  };
+  let closure = "move || { value.clone(); f }";
+  let future = "async move { value.clone(); f }";
+  for called in [
+    format!("({closure})()"),
+    format!("(({closure}))()"),
+    format!("Some(({closure})())"),
+    format!("build({closure})"),
+    format!("Some(1).map({closure})"),
+    format!("{future}.await"),
+    format!("block_on({future})"),
+  ] {
+    assert_eq!(run(&called), ["f .clone()"], "{called}");
+  }
+  for held in [
+    closure.to_string(),
+    format!("({closure})"),
+    format!("Some({closure})"),
+    format!("Arc::new({closure})"),
+    format!("Box::new({closure}) as Box<dyn FnOnce()>"),
+    format!("(1, {closure})"),
+    format!("DropOneByOne(Some(Box::pin({future})))"),
+    format!("move || ({closure})()"),
+  ] {
+    assert_eq!(run(&held), NOTHING, "{held}");
+  }
+}

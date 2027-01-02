@@ -30,6 +30,10 @@ const TEXT_MACROS: [&str; 4] = ["format", "format_args", "write", "writeln"];
 const BORROWING_METHODS: [&str; 5] = ["clone", "cloned", "iter", "iter_mut", "text"];
 const BORROWING_PREFIXES: [&str; 3] = ["as_", "is_", "to_"];
 
+/// Pointers, and their functions that hold the argument as it is.
+const POINTERS: [&str; 3] = ["Arc", "Box", "Rc"];
+const POINTER_FUNCTIONS: [&str; 3] = ["from", "new", "pin"];
+
 /// Where the first use of a name is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FirstUse {
@@ -46,14 +50,23 @@ enum FirstUse {
 }
 
 /// The call that makes a guard. Until its end nothing holds the value.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct GuardCall {
-  start: Position,
   end: Position,
+  /// Where each `move` closure and `async move` block starts that the guard gets as it is.
+  held: Vec<Position>,
+}
+
+impl GuardCall {
+  fn of(call: &ExprCall) -> Self {
+    let mut held = Vec::new();
+    call.args.iter().for_each(|argument| add_held(argument, &mut held));
+    Self { end: ast::end(call), held }
+  }
 }
 
 /// The guard that gets a value at the first use of its name.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Guard {
   call: GuardCall,
   /// Where the innermost `move` closure or `async move` block around it starts.
@@ -62,11 +75,10 @@ pub(super) struct Guard {
 
 impl Guard {
   /// Whether the guard is there for an operation that ends at `end` inside of `captures`: it is made in front of the
-  /// operation, and in no closure or block that the operation is outside of. A closure or a block in the argument of the
-  /// guard runs behind it.
+  /// operation, and in no closure or block that the operation is outside of. A closure or a block that the guard holds
+  /// runs behind it. Any other one in its argument may run before the guard is there.
   pub(super) fn covers(&self, end: Position, captures: &[Position]) -> bool {
-    let is_in_argument = |capture: &Position| self.call.start < *capture && *capture < self.call.end;
-    let is_in_front = self.call.end < end || captures.iter().any(is_in_argument);
+    let is_in_front = self.call.end < end || captures.iter().any(|capture| self.call.held.contains(capture));
     is_in_front && self.capture.is_none_or(|capture| captures.contains(&capture))
   }
 }
@@ -124,14 +136,14 @@ impl Body {
 
   /// The guard that gets `name` at its first use, by itself or with the `move` closure or the `async move` block that
   /// takes it, as in `UserValue::new(move || f())`.
-  pub(super) fn guard(&self, name: &str) -> Option<Guard> {
-    self.kept.get(name).copied()
+  pub(super) fn guard(&self, name: &str) -> Option<&Guard> {
+    self.kept.get(name)
   }
 
   /// Uses each name in the `body` of a `move` closure or an `async move` block.
   fn take_captures(&mut self, body: TokenStream) {
     let guards = std::mem::take(&mut self.guards);
-    self.guard_of_capture = guards.last().copied();
+    self.guard_of_capture = guards.last().cloned();
     self.read_tokens(body);
     self.guard_of_capture = None;
     self.guards = guards;
@@ -154,13 +166,13 @@ impl Body {
     if self.first_uses.contains_key(&name) {
       return;
     }
-    let (first_use, call) = match (self.guards.last(), self.guard_of_capture) {
-      | (Some(call), _) => (FirstUse::Guarded, Some(*call)),
+    let (first_use, call) = match (self.guards.last(), &self.guard_of_capture) {
+      | (Some(call), _) => (FirstUse::Guarded, Some(call)),
       | (None, Some(call)) => (FirstUse::TakenInGuard, Some(call)),
       | (None, None) => (FirstUse::Open, None),
     };
     if let Some(call) = call {
-      self.kept.insert(name.clone(), Guard { call, capture: self.captures.last().copied() });
+      self.kept.insert(name.clone(), Guard { call: call.clone(), capture: self.captures.last().copied() });
     }
     self.first_uses.insert(name, first_use);
   }
@@ -252,7 +264,7 @@ impl<'ast> Visit<'ast> for Body {
     self.use_beside_guard(&call.func);
     self.visit_expr(&call.func);
     let outside = self.guards.len();
-    self.guards.extend(is_guard(&call.func).then(|| GuardCall { start: ast::start(call), end: ast::end(call) }));
+    self.guards.extend(is_guard(&call.func).then(|| GuardCall::of(call)));
     for argument in &call.args {
       self.visit_expr(argument);
     }
@@ -331,6 +343,32 @@ fn plain_name(value: &Expr) -> Option<&Ident> {
     | Expr::Assign(named) => plain_name(&named.right),
     | _ => None,
   }
+}
+
+/// Adds the start of each `move` closure and `async move` block that `value` holds without running it: `value` itself, or
+/// a part of a tuple, a pointer or a constructor such as `Some(..)`.
+fn add_held(value: &Expr, held: &mut Vec<Position>) {
+  match value {
+    | Expr::Closure(closure) => held.extend(closure.capture.map(|_| ast::start(closure))),
+    | Expr::Async(future) => held.extend(future.capture.map(|_| ast::start(future))),
+    | Expr::Paren(inner) => add_held(&inner.expr, held),
+    | Expr::Cast(cast) => add_held(&cast.expr, held),
+    | Expr::Tuple(tuple) => tuple.elems.iter().for_each(|part| add_held(part, held)),
+    | Expr::Call(call) if is_guard(&call.func) || is_constructor(&call.func) => {
+      call.args.iter().for_each(|argument| add_held(argument, held));
+    },
+    | _ => {},
+  }
+}
+
+/// `Some`, `AssertUnwindSafe` and the like, which start with a capital letter, or `Box::new` and its relatives.
+fn is_constructor(function: &Expr) -> bool {
+  let Expr::Path(function) = function else { return false };
+  let mut names = function.path.segments.iter().rev().map(|segment| &segment.ident);
+  names.next().is_some_and(|last| {
+    last.to_string().starts_with(char::is_uppercase)
+      || is_any(last, &POINTER_FUNCTIONS) && names.next().is_some_and(|owner| is_any(owner, &POINTERS))
+  })
 }
 
 /// `DropOneByOne`, `UserValue::new` or `ActorError::into_parts`, the function of a call that guards its argument.

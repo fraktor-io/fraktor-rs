@@ -75,8 +75,13 @@ pub(super) fn param_name(param: &PatType) -> String {
   }
 }
 
+/// Whether `bounds` name a function of the user. One that is `Copy` has no `Drop`.
 pub(super) fn names_function(bounds: &Punctuated<TypeParamBound, Token![+]>) -> bool {
-  bound_names(bounds).any(|bound| FUNCTIONS.iter().any(|function| bound.ident == function))
+  !is_copy(bounds) && bound_names(bounds).any(|bound| FUNCTIONS.iter().any(|function| bound.ident == function))
+}
+
+fn is_copy(bounds: &Punctuated<TypeParamBound, Token![+]>) -> bool {
+  bound_names(bounds).any(|bound| bound.ident == "Copy")
 }
 
 /// Whether the type parameter `name` has one of `bounds`, behind the parameter or in the `where` clause.
@@ -99,6 +104,7 @@ pub(super) fn is_bounded(generics: &Generics, name: &Ident, bounds: &[&str]) -> 
 /// Whether the written type of `param` owns a user value outside a guard.
 pub(super) fn is_owned(param: &PatType, scope: &TypeParams<'_>) -> bool {
   match &*param.ty {
+    | Type::ImplTrait(ty) if is_copy(&ty.bounds) => false,
     | Type::ImplTrait(ty) => bound_names(&ty.bounds).any(|bound| {
       CODE.iter().any(|code| bound.ident == code)
         || ITERATORS.iter().any(|iterator| bound.ident == iterator)

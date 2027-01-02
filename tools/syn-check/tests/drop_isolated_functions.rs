@@ -255,3 +255,22 @@ pub async fn after<F: Future, W: Future>(wait_for: impl FnOnce() -> W, value: im
     .replace("value().await\n}", "value().await\n}}");
   assert_eq!(named(&after), NOTHING);
 }
+
+/// What is `Copy` has no `Drop`, whether its type has a name or not.
+#[test]
+fn a_function_that_is_copy_does_not_count() {
+  let run = |f: &str, g: &str| {
+    let closure = format!("fn run(f: {f}, g: {g}) -> impl Fn() {{ move || {{ f(); g(); }} }}");
+    let future = format!("async fn run(f: {f}, g: {g}) {{ f(); g(); }}");
+    let found = named(&closure);
+    assert_eq!(named(&future), found);
+    found
+  };
+  assert_eq!(run("impl Fn() + Copy", "impl Fn() + Copy"), NOTHING);
+  assert_eq!(run("impl Fn() + Copy", "impl Fn()"), NOTHING);
+  assert_eq!(run("impl Copy + Fn()", "Message"), NOTHING);
+  assert_eq!(run("impl Fn() + Clone", "impl Fn()"), ["f", "g"]);
+  let fields = |f: &str| named(&format!("struct Pair<F: {f}, G: Fn()> {{\n  f: F,\n  g: G,\n}}"));
+  assert_eq!(fields("Fn() + Copy"), NOTHING);
+  assert_eq!(fields("Fn() + Clone"), ["f", "g"]);
+}

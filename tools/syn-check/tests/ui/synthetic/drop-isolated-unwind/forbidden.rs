@@ -170,6 +170,18 @@ impl<T: Clone, K> Stage<T, K> {
     let both = UserValue::new(Both::of(f, value.clone()));
   }
 
+  /// The closure runs before the guard is there.
+  fn calls_a_closure_in_the_guard(value: &T, f: impl FnOnce()) { //~ f
+    let held = UserValue::new((move || {
+      value.clone();
+      f
+    })());
+  }
+
+  fn hands_a_closure_to_a_call_in_the_guard(value: &T, f: impl FnOnce()) { //~ f
+    let held = DropOneByOne(self.look().map(move |_| (f, value.clone())));
+  }
+
   fn guards_its_closure_behind_a_clone(value: &T, f: impl FnOnce()) { //~ f
     value.clone();
     let task = UserValue::new(move || f());

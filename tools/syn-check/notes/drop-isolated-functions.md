@@ -19,7 +19,7 @@ The same files as `drop-isolated-field`: `crates/<group>/<role>/src/**` without 
 **A function** is one of these, also inside `Box`, `Arc`, `Option` and the like:
 
 - `dyn Fn`, `dyn FnMut` or `dyn FnOnce`, or a parameter written as `impl` of one
-- a type parameter that the `struct`, the `enum`, or any `impl` in the same file bounds by `Fn`, `FnMut` or `FnOnce`. A bound of a function counts for its own parameters only. A type parameter of the function that is `Copy` as well has no `Drop` and does not count
+- a type parameter that the `struct`, the `enum`, or any `impl` in the same file bounds by `Fn`, `FnMut` or `FnOnce`. A bound of a function counts for its own parameters only. A type parameter that is `Copy` as well, or an `impl Fn() + Copy`, has no `Drop` and does not count
 - a `type` alias of such a type in the same file
 - a name in `HOLDERS` of `src/rules/drop_isolated_functions.rs`: `CompletionMatcher`, `FailureMatcher`, `SinkDelivery` and `StageTarget`. The table gives the file of each. The name counts while that file has a field with an unguarded function, or an alias of that name for one. It also counts when the file is gone
 
