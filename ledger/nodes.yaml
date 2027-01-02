@@ -5569,6 +5569,9 @@ nodes:
     - test: std_out_logger_must_include_the_cause_message_of_a_no_stack_trace_of_pekko_itself
       kind: auxiliary
       reason: 'The case of MyCause (LoggerSpec.scala:330-343) once more with AskTimeoutException, a NoStackTrace of Pekko itself (AskSupport.scala:39). Not a case of the original spec (#3979).'
+    - test: std_out_logger_must_include_the_cause_message_of_a_status_reply_that_an_actor_passes_on
+      kind: auxiliary
+      reason: 'StatusReply.ErrorMessage mixes in NoStackTrace (StatusReply.scala:182-184), so a failed reply that an actor passes on is logged on one line (Logging.scala:1167). Not a case of the original spec (#4051).'
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/java/org/apache/pekko/event/LoggingAdapterTest.java

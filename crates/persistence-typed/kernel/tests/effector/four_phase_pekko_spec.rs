@@ -31,7 +31,10 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{setup::ActorSystemSetup, supervision::ActorError},
+  actor::{
+    setup::ActorSystemSetup,
+    supervision::{ActorError, FailureCause},
+  },
   message::Message,
 };
 use fraktor_actor_typed_kernel::{
@@ -41,6 +44,7 @@ use fraktor_actor_typed_kernel::{
 };
 use fraktor_persistence_domain::event_sourcing::Recovery;
 use fraktor_persistence_kernel::{
+  classic::RecoveryTimedOutError,
   extension::{PersistenceSetup, PluginSettings},
   journal::{AsyncWriteJournal, JournalSettings},
   snapshot::{SnapshotStore, SnapshotStoreSettings},
@@ -743,33 +747,46 @@ fn should_deliver_signals_immediately_during_recovery_and_death_pact_on_unhandle
 /// loading or event replay exceeds `recovery-event-timeout`, emitting `RecoveryFailed`.
 #[test]
 fn should_timeout_stalled_snapshot_load_and_event_replay() {
-  for stall_snapshot in [true, false] {
+  let timeout = Duration::from_secs(2);
+  let cases = [
+    // `ReplayingSnapshot.scala:139-140`.
+    (true, RecoveryTimedOutError::Snapshot { timeout }, "Recovery timed out, didn't get snapshot within 2s"),
+    // `ReplayingEvents.scala:244-246`.
+    (
+      false,
+      RecoveryTimedOutError::Replay { timeout, highest_sequence_nr: 0 },
+      "Replay timed out, didn't get event within [2s], highest sequence number seen [0]",
+    ),
+  ];
+  for (stall_snapshot, expected, text) in cases {
     let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
     if stall_snapshot {
       snaps.load_gate.set_hold(true);
     } else {
       journal.read_gate.set_hold(true);
     }
-    let j_settings = JournalSettings::new().with_recovery_event_timeout(Duration::from_secs(2));
+    let j_settings = JournalSettings::new().with_recovery_event_timeout(timeout);
     let kit = build_kit("RecTimeout", &journal, &snaps, j_settings, SnapshotStoreSettings::new(), 10, true);
     let time = ManualTime::from_system(kit.system());
-    let failed_msgs = Arc::new(Mutex::new(Vec::new()));
-    let f_ref = Arc::clone(&failed_msgs);
+    let failures = Arc::new(Mutex::new(Vec::new()));
+    let f_ref = Arc::clone(&failures);
     let cfg = base_config("timeout-entity").with_signal_handler(move |_, sig| {
       if let EffectorSignal::Persistence(EventSourcedSignal::RecoveryFailed(cause)) = sig {
-        f_ref.lock().expect("failed").push(cause.to_string());
+        f_ref.lock().expect("failed").push(cause.clone());
       }
       Ok(true)
     });
     let actor = kit.spawn(simple_behavior(cfg, Arc::new(Mutex::new(Vec::new()))));
     run_until_idle(&kit);
-    assert!(failed_msgs.lock().expect("failed").is_empty());
+    assert!(failures.lock().expect("failed").is_empty());
 
     time.time_passes(Duration::from_secs(3));
     run_until_idle(&kit);
-    let msgs = failed_msgs.lock().expect("failed");
-    assert_eq!(msgs.len(), 1, "stall_snapshot={stall_snapshot}");
-    assert!(msgs[0].contains("timed out"), "stall_snapshot={stall_snapshot}: {}", msgs[0]);
+    let causes = failures.lock().expect("failed");
+    let [cause] = causes.as_slice() else { panic!("stall_snapshot={stall_snapshot}: {causes:?}") };
+    assert_eq!(cause.downcast_ref::<RecoveryTimedOutError>(), Some(&expected));
+    assert_eq!(cause.to_string(), text);
+    assert!(FailureCause::from(cause.clone()).leaves_out_stack_trace(), "stall_snapshot={stall_snapshot}");
     let classic = actor.to_classic().expect("classic");
     assert!(kit.system().classic().is_actor_terminated(&classic));
   }

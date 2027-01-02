@@ -20,12 +20,14 @@ use core::{error::Error, fmt, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::supervision::NoStackTrace;
 
-/// What did not arrive within `recovery-event-timeout`.
+/// What did not arrive within the time that a recovery allows.
 ///
-/// Mirrors `RecoveryTimedOut` (`PersistentActor.scala:116`).
+/// Mirrors `RecoveryTimedOut` (`PersistentActor.scala:116`), which the typed persistence raises as
+/// well. Pekko gives the exception its text where it raises it; here each variant has one of these
+/// texts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryTimedOutError {
-  /// The snapshot store did not answer (`Eventsourced.scala:725`).
+  /// The snapshot store did not answer (`Eventsourced.scala:725`, `ReplayingSnapshot.scala:139-140`).
   Snapshot {
     /// The time that the actor waited.
     timeout: Duration,
@@ -37,6 +39,19 @@ pub enum RecoveryTimedOutError {
     /// The last event that arrived.
     highest_sequence_nr: u64,
   },
+  /// The journal sent no further event to a typed event-sourced behavior
+  /// (`ReplayingEvents.scala:244-246`).
+  Replay {
+    /// The time that the actor waited.
+    timeout: Duration,
+    /// The last event that arrived.
+    highest_sequence_nr: u64,
+  },
+  /// The durable state store did not answer (`Recovering.scala:153`).
+  State {
+    /// The time that the actor waited.
+    timeout: Duration,
+  },
 }
 
 impl fmt::Display for RecoveryTimedOutError {
@@ -47,6 +62,11 @@ impl fmt::Display for RecoveryTimedOutError {
         f,
         "Recovery timed out, didn't get event within {timeout:?}, highest sequence number seen {highest_sequence_nr}"
       ),
+      | Self::Replay { timeout, highest_sequence_nr } => write!(
+        f,
+        "Replay timed out, didn't get event within [{timeout:?}], highest sequence number seen [{highest_sequence_nr}]"
+      ),
+      | Self::State { timeout } => write!(f, "Recovery timed out, didn't get state within {timeout:?}"),
     }
   }
 }

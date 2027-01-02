@@ -28,12 +28,12 @@ use std::time::Duration;
 use event_sourced_behavior::{step, stepping_journal, stepping_test_kit};
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 use fraktor_actor_typed_kernel::{actor_ref::ActorRef, behavior::Behavior};
-use fraktor_persistence_kernel::journal::JournalSettings;
+use fraktor_persistence_kernel::{classic::RecoveryTimedOutError, journal::JournalSettings};
 use fraktor_persistence_testkit::dilated;
 use fraktor_persistence_typed_kernel::{
   behavior::{Effect, EventSourcedBehavior},
   signal::{EffectorSignal, EventSourcedSignal},
-  JournalFailureError, RecoveryTimedOutError,
+  JournalFailureError,
 };
 use fraktor_testkit_typed::logging_test_kit::LoggingTestKit;
 
@@ -67,7 +67,8 @@ fn test_behavior(persistence_id: &str, probe: &ActorRef<Seen>) -> Behavior<Strin
 /// `EventSourcedBehaviorRecoveryTimeoutSpec.scala:80-117`.
 #[test]
 fn fail_recovery_if_timeout_is_not_met_when_recovering() {
-  let settings = JournalSettings::new().with_recovery_event_timeout(dilated(Duration::from_secs(3)));
+  let timeout = dilated(Duration::from_secs(3));
+  let settings = JournalSettings::new().with_recovery_event_timeout(timeout);
   let kit = stepping_test_kit("EventSourcedBehaviorRecoveryTimeoutSpec", settings);
   let probe = kit.create_test_probe();
   let persisting = kit.spawn(test_behavior("c1", probe.actor_ref()));
@@ -95,7 +96,8 @@ fn fail_recovery_if_timeout_is_not_met_when_recovering() {
 
       match probe.receive_message_within(Duration::from_secs(10)) {
         | Seen::RecoveryFailed(cause) => {
-          assert!(cause.is::<RecoveryTimedOutError>(), "{cause}");
+          let expected = RecoveryTimedOutError::Replay { timeout, highest_sequence_nr: 0 };
+          assert_eq!(cause.downcast_ref::<RecoveryTimedOutError>(), Some(&expected), "{cause}");
           // `RecoveryTimedOut` mixes in `NoStackTrace` (PersistentActor.scala:116, #4051).
           assert!(FailureCause::from(cause).leaves_out_stack_trace());
         },

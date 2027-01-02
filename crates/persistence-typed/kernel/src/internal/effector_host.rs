@@ -31,6 +31,7 @@ use fraktor_actor_typed_kernel::{
 };
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
+  classic::RecoveryTimedOutError,
   journal::protocol::{
     DeleteMessagesFailure, DeleteMessagesSuccess, ReplayBatchResponse, ReplayResponse, WriteResponse,
   },
@@ -53,7 +54,7 @@ use crate::{
     StoredContinuation,
   },
   signal::{DeletionTarget, EffectorSignal, EventSourcedSignal, SnapshotMetadata},
-  EffectorError, EventRejectedError, EventSourcedEffector, JournalFailureError, RecoveryTimedOutError,
+  EffectorError, EventRejectedError, EventSourcedEffector, JournalFailureError,
 };
 
 type OnRecovered<S, E, M> =
@@ -274,21 +275,19 @@ where
     }
     if tick.snapshot {
       if self.cell.is_replaying_snapshot() {
-        let msg =
-          format!("Recovery timed out, didn't get snapshot within {:?}", self.cell.setup.recovery_event_timeout);
-        return self.fail_snapshot_recovery(ctx, ActorError::no_stack_trace(RecoveryTimedOutError::new(msg)));
+        let cause = RecoveryTimedOutError::Snapshot { timeout: self.cell.setup.recovery_event_timeout };
+        return self.fail_snapshot_recovery(ctx, ActorError::no_stack_trace(cause));
       }
       return Ok(Behaviors::same());
     }
     match self.cell.check_and_reset_replay_progress() {
       | Some(true) => Ok(Behaviors::same()),
       | Some(false) => {
-        let msg = format!(
-          "Replay timed out, didn't get event within [{:?}], highest sequence number seen [{}]",
-          self.cell.setup.recovery_event_timeout,
-          self.cell.seq_nr()
-        );
-        self.fail_event_recovery(ctx, ActorError::no_stack_trace(RecoveryTimedOutError::new(msg)))
+        let cause = RecoveryTimedOutError::Replay {
+          timeout: self.cell.setup.recovery_event_timeout,
+          highest_sequence_nr: self.cell.seq_nr(),
+        };
+        self.fail_event_recovery(ctx, ActorError::no_stack_trace(cause))
       },
       | None => Ok(Behaviors::same()),
     }

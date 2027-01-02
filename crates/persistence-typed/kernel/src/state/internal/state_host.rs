@@ -17,7 +17,7 @@
 //! The behavior of a state-sourced aggregate in all of its phases
 //! (`RequestingRecoveryPermit.scala`, `Recovering.scala`, `Running.scala`).
 
-use alloc::{boxed::Box, format, sync::Arc};
+use alloc::{boxed::Box, sync::Arc};
 use core::{any::Any, mem};
 
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message, UserValue};
@@ -26,7 +26,7 @@ use fraktor_actor_typed_kernel::{
   behavior::{Behavior, Behaviors, DeathPactError, ExtensibleBehavior, Signal},
   context::{ActorContext, EffectorScope},
 };
-use fraktor_persistence_kernel::permitter::RecoveryPermitGranted;
+use fraktor_persistence_kernel::{classic::RecoveryTimedOutError, permitter::RecoveryPermitGranted};
 use fraktor_persistence_typed_domain::{
   state_effector::{StateEffectorEvent, StateEffectorPhase},
   StateRevision,
@@ -44,7 +44,7 @@ use crate::{
     drop_input, handle_typed_stash_overflow, AdmitOutcome, ContinuationBehavior, IncarnationReply, Input, SignalGuard,
   },
   state::{DurableStateSignal, DurableStateStoreError, StateEffectorSignal, StateQuery, StateSourcedEffector},
-  EffectorError, RecoveryTimedOutError,
+  EffectorError,
 };
 
 type Outcome<M> = Result<Behavior<M>, ActorError>;
@@ -77,8 +77,7 @@ where
       | StateReply::Loaded(Ok((value, revision))) => self.on_loaded(ctx, value.as_ref(), *revision),
       | StateReply::Loaded(Err(cause)) => self.fail_recovery(ctx, StateEffectorEvent::GetFailed, cause.clone()),
       | StateReply::RecoveryTimeout => {
-        let timeout = self.cell.recovery_timeout();
-        let cause = RecoveryTimedOutError::new(format!("Recovery timed out, didn't get state within {timeout:?}"));
+        let cause = RecoveryTimedOutError::State { timeout: self.cell.recovery_timeout() };
         self.fail_recovery(ctx, StateEffectorEvent::RecoveryTimedOut, ActorError::no_stack_trace(cause))
       },
       | StateReply::Written(Ok(())) => self.on_written(ctx),
