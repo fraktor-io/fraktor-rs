@@ -35,8 +35,12 @@ impl<'a> Function<'a> {
 
   /// Whether a type parameter in scope has one of `bounds`.
   pub(super) fn has_param_bounded_by(&self, bounds: &[&str]) -> bool {
-    let mut params = self.generics.iter().flat_map(|generics| generics.type_params());
-    params.any(|param| self.is_bounded(&param.ident, bounds))
+    self.type_params().any(|name| self.is_bounded(name, bounds))
+  }
+
+  /// The names of the type parameters in scope.
+  pub(super) fn type_params(&self) -> impl Iterator<Item = &'a Ident> {
+    self.generics.iter().flat_map(|generics| generics.type_params()).map(|param| &param.ident)
   }
 
   /// The type parameters in scope that may stand for a value of the user.
@@ -47,19 +51,18 @@ impl<'a> Function<'a> {
   /// The parameters whose written type owns a user value outside a guard.
   pub(super) fn user_params(&self) -> impl Iterator<Item = &'a PatType> {
     let scope = self.scope();
-    self.sig.inputs.iter().filter_map(move |input| by_value(input, &scope))
+    self.typed_params().filter(move |param| is_owned(param, &scope))
   }
 
-  /// Whether the written type of `param` is a function of the user, or `impl` of one.
-  pub(super) fn is_function(&self, param: &PatType) -> bool {
-    match &*param.ty {
-      | Type::ImplTrait(ty) => names_function(&ty.bounds),
-      | Type::Path(ty) => ty.path.get_ident().is_some_and(|name| self.is_bounded(name, &FUNCTIONS)),
-      | _ => false,
-    }
+  /// The parameters with a written type, whatever they own.
+  pub(super) fn typed_params(&self) -> impl Iterator<Item = &'a PatType> {
+    self.sig.inputs.iter().filter_map(|input| match input {
+      | FnArg::Typed(param) => Some(param),
+      | FnArg::Receiver(_) => None,
+    })
   }
 
-  fn is_bounded(&self, name: &Ident, bounds: &[&str]) -> bool {
+  pub(super) fn is_bounded(&self, name: &Ident, bounds: &[&str]) -> bool {
     self.generics.iter().any(|generics| is_bounded(generics, name, bounds))
   }
 }
@@ -93,17 +96,16 @@ pub(super) fn is_bounded(generics: &Generics, name: &Ident, bounds: &[&str]) -> 
     })
 }
 
-fn by_value<'a>(input: &'a FnArg, scope: &TypeParams<'_>) -> Option<&'a PatType> {
-  let FnArg::Typed(param) = input else { return None };
-  let owns = match &*param.ty {
+/// Whether the written type of `param` owns a user value outside a guard.
+pub(super) fn is_owned(param: &PatType, scope: &TypeParams<'_>) -> bool {
+  match &*param.ty {
     | Type::ImplTrait(ty) => bound_names(&ty.bounds).any(|bound| {
       CODE.iter().any(|code| bound.ident == code)
         || ITERATORS.iter().any(|iterator| bound.ident == iterator)
           && type_arguments(bound).into_iter().any(|item| scope.holds_payload(item))
     }),
     | ty => scope.holds_payload(ty),
-  };
-  owns.then_some(param)
+  }
 }
 
 struct Functions<F> {

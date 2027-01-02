@@ -13,14 +13,16 @@ The same files as `drop-isolated-field`: `crates/<group>/<role>/src/**` without 
 | Place | Values that are compared | Finding |
 |---|---|---|
 | The fields of a `struct` or of one `enum` variant | Each field whose written type owns a user value outside `UserValue` and `DropOneByOne` | Each of them, when there are two or more and one is a function |
-| The body of a `move` closure | Each parameter of the function around it that owns a user value, is named in the closure, and did not go into a guard at its first use | Each of them, when there are two or more and one is a function |
+| The body of a `move` closure | Each parameter of the function around it that owns a user value, is named in the closure, and did not go into a guard at its first use, outside of any `move` closure | Each of them, when there are two or more and one is a function |
 
 **A function** is one of these, also inside `Box`, `Arc`, `Option` and the like:
 
 - `dyn Fn`, `dyn FnMut` or `dyn FnOnce`, or a parameter written as `impl` of one
-- a type parameter that the `struct`, the `enum`, the function, or any `impl` in the same file bounds by `Fn`, `FnMut` or `FnOnce`
+- a type parameter that the `struct`, the `enum`, or any `impl` in the same file bounds by `Fn`, `FnMut` or `FnOnce`. A bound of a function counts for its own parameters only. A type parameter of the function that is `Copy` as well has no `Drop` and does not count
 - a `type` alias of such a type in the same file
 - a name in `HOLDERS` of `src/rules/drop_isolated_functions.rs`: `CompletionMatcher`, `FailureMatcher`, `SinkDelivery` and `StageTarget`. The table gives the file of each. The name counts while that file has a field with an unguarded function, or an alias of that name for one. It also counts when the file is gone
+
+**A guard inside a `move` closure** ends no finding. The closure owns the raw values until somebody calls it, and drops them in one go when nobody does. A guard around the closure does not help either.
 
 **A user value** is a function, or what `drop-isolated-field` takes for payload. A reference, `fn(..)`, `ActorRef`, `Weak` and `PhantomData` hold none.
 
@@ -31,6 +33,9 @@ The same files as `drop-isolated-field`: `crates/<group>/<role>/src/**` without 
 | `{ on_next: UserValue<Arc<dyn Fn(T)>>, on_error: Arc<dyn Fn(u64)> }` | Clean: the one that is left drops alone |
 | `{ on_next: Arc<dyn Fn(T)>, limit: usize }` | Clean |
 | `{ first: T, second: T }` | Clean: no function |
+| `fn run<F: Fn(), M>(f: Box<F>, m: M) { spawn(move \|\| send(f, m)) }` | Two findings |
+| `move \|\| { let f = UserValue::new(f); let g = UserValue::new(g); .. }` | Two findings |
+| `let f = UserValue::new(f); let g = UserValue::new(g); move \|\| ..` | Clean |
 
 ## How to fix it
 

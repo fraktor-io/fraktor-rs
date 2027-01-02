@@ -82,3 +82,32 @@ fn another_member(f: impl Fn(u64), g: impl Fn(u64)) -> impl Fn(u64) {
   store(g);
   move |id| f(id.g)
 }
+
+fn guarded_names<F: Fn(), M>(f: Notify, matcher: CompletionMatcher, boxed: Box<F>, message: M) -> impl Fn() {
+  let (f, matcher) = (UserValue::new(f), UserValue::new(matcher));
+  let (boxed, message) = (UserValue::new(boxed), DropOneByOne(Some(message)));
+  move || run(&f, &matcher, &boxed, &message)
+}
+
+// The guards are outside the closure that takes them
+fn guarded_in_a_block<T>(f: impl Fn(&T), value: T) {
+  run(|| {
+    let (f, value) = (UserValue::new(f), UserValue::new(value));
+    spawn(move || f(&value));
+  });
+}
+
+fn the_other_one_inside<T>(f: impl Fn(&T), value: T) -> impl FnOnce() {
+  let f = UserValue::new(f);
+  move || f(&UserValue::new(value))
+}
+
+// A reference and a plain function hold no user value
+fn owns_one(f: &Notify, matcher: &CompletionMatcher, plain: Plain, g: Notify) -> impl Fn(u64) {
+  move |id| run(f, matcher, plain, &g, id)
+}
+
+// A function that is `Copy` has no `Drop`
+fn copies<F: Fn() + Copy, M>(f: F, boxed: Box<F>, message: M) -> impl Fn() {
+  move || run(f, &boxed, &message)
+}

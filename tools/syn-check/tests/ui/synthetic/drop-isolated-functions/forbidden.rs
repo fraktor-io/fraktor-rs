@@ -92,3 +92,57 @@ fn nested(f: impl Fn(), g: impl Fn()) {
     })
   });
 }
+
+// A function behind a name
+fn aliased(f: Notify, g: Notify) -> impl Fn(u64) {
+  move |id| { //~ f g
+    f(id);
+    g(id);
+  }
+}
+
+fn held_elsewhere(matcher: CompletionMatcher, reply: Message) {
+  spawn(move || matcher.complete(reply)); //~ matcher reply
+}
+
+// The function or the method bounds what a pointer holds
+fn boxed<F: Fn(), M>(f: Box<F>, message: M) {
+  spawn(move || send(f, message)); //~ f message
+}
+
+impl<M> Stage<M> {
+  fn boxed_later<H>(f: Option<Box<H>>, message: M)
+  where
+    H: FnOnce(M),
+  {
+    spawn(move || send(f, message)); //~ f message
+  }
+}
+
+fn held_code(f: Option<impl Fn()>, message: Message) {
+  spawn(move || send(f, message)); //~ f message
+}
+
+// The closure may drop before it makes the guards
+fn guarded_inside(f: impl Fn(), g: impl Fn()) -> impl FnOnce() {
+  move || { //~ f g
+    let f = UserValue::new(f);
+    let g = UserValue::new(g);
+    f();
+    g();
+  }
+}
+
+fn guarded_around(f: impl Fn(&Message), message: Message) -> UserValue<impl Fn()> {
+  UserValue::new(move || f(&message)) //~ f message
+}
+
+fn guarded_in_the_inner_one(f: impl Fn(), g: impl Fn()) {
+  spawn(move || { //~ f g
+    run(|| {
+      let (f, g) = (UserValue::new(f), UserValue::new(g));
+      f();
+      g();
+    })
+  });
+}
