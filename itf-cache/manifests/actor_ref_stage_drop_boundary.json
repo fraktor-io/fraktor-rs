@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "actor_ref_stage_drop_boundary/init": {
+      "spec": "crates/stream-typed/kernel/specs/boundary/actor_ref_stage_drop_boundary.qnt",
+      "trace": "itf-cache/traces/actor_ref_stage_drop_boundary/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x4178",
+      "max_samples": 90,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "4f2a1b05058537a583f6d2b8c31d3ae94ea4f3482721d6438030de9be17f619f",
+      "itf_json_hash": "658e67455bc5002367148874ee875af15ef0b2d4cce61a7446088d157b852832"
+    },
+    "actor_ref_stage_drop_boundary/mutantDropIsHeard": {
+      "spec": "crates/stream-typed/kernel/specs/boundary/actor_ref_stage_drop_boundary.qnt",
+      "trace": "itf-cache/traces/actor_ref_stage_drop_boundary/mutantDropIsHeard.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantDropIsHeard",
+      "seed": "0x4178",
+      "max_samples": 120,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "4f2a1b05058537a583f6d2b8c31d3ae94ea4f3482721d6438030de9be17f619f",
+      "itf_json_hash": "2e085fc06f91f5763501d9bf93d8f77f3c508661470fbbbe525e24445e86c451"
+    },
+    "actor_ref_stage_drop_boundary/mutantPanicsMeet": {
+      "spec": "crates/stream-typed/kernel/specs/boundary/actor_ref_stage_drop_boundary.qnt",
+      "trace": "itf-cache/traces/actor_ref_stage_drop_boundary/mutantPanicsMeet.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantPanicsMeet",
+      "seed": "0x4178",
+      "max_samples": 120,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "4f2a1b05058537a583f6d2b8c31d3ae94ea4f3482721d6438030de9be17f619f",
+      "itf_json_hash": "762ae4e29176b37683f8874cdb8b7e26bdd186166254c011348d9c41c32e7886"
+    },
+    "actor_ref_stage_drop_boundary/mutantReasonIsLost": {
+      "spec": "crates/stream-typed/kernel/specs/boundary/actor_ref_stage_drop_boundary.qnt",
+      "trace": "itf-cache/traces/actor_ref_stage_drop_boundary/mutantReasonIsLost.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantReasonIsLost",
+      "seed": "0x4178",
+      "max_samples": 120,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "4f2a1b05058537a583f6d2b8c31d3ae94ea4f3482721d6438030de9be17f619f",
+      "itf_json_hash": "85bfec17940d67b9c033e43d9dc77929cd5cf44f9162556cef10a0a01880b0bf"
+    },
+    "actor_ref_stage_drop_boundary/mutantValueStays": {
+      "spec": "crates/stream-typed/kernel/specs/boundary/actor_ref_stage_drop_boundary.qnt",
+      "trace": "itf-cache/traces/actor_ref_stage_drop_boundary/mutantValueStays.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantValueStays",
+      "seed": "0x4178",
+      "max_samples": 120,
+      "max_steps": 1,
+      "mbt": true,
+      "qnt_closure_hash": "4f2a1b05058537a583f6d2b8c31d3ae94ea4f3482721d6438030de9be17f619f",
+      "itf_json_hash": "80b42001b0b48bd9c7f6ec9c50b66e2d89fd92df39d5f36d93884a02178b6dba"
+    }
+  }
+}

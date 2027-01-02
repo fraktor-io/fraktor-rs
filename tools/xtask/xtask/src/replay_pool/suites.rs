@@ -196,7 +196,14 @@ pub(super) const SUITES: &[Suite] = &[
     shards: Shards::One(4),
     group:  Group::StreamUsers,
     step:   "Stream typed MBT",
-    args:   &["-p", "fraktor-stream-typed-kernel", "--test", "stream_typed_actor_source_sink_mbt_test"],
+    args:   &[
+      "-p",
+      "fraktor-stream-typed-kernel",
+      "--test",
+      "stream_typed_actor_source_sink_mbt_test",
+      "--test",
+      "stream_typed_actor_ref_drop_mbt_test",
+    ],
     filter: None,
   },
   Suite {
