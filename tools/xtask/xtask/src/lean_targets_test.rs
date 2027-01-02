@@ -268,6 +268,24 @@ fn an_import_from_a_target_that_is_not_declared_is_rejected() {
 }
 
 #[test]
+fn a_file_that_a_character_class_lists_is_read() {
+  let fault = "tools/lean/targets/Beta.json: imports 'Alpha' without declaring depends_on";
+  let repo = Repo::new();
+  repo.write("tools/lean/Beta/Step1.lean", "import Alpha\n");
+  repo.write("tools/lean/Beta/StepX.lean", "import Root.Proofs\n");
+  repo.set("Beta", "/lean_paths", json!(["tools/lean/Beta.lean", "tools/lean/Beta/Step[0-9]*"]));
+  assert_eq!(repo.faults(), [fault]);
+  // Only a pattern with `*` may name no file, so this one is looked up as written as well.
+  repo.set("Beta", "/lean_paths", json!(["tools/lean/Beta/Step[!A-Z].lean"]));
+  assert_eq!(repo.faults(), [
+    "tools/lean/targets/Beta.json: missing lean_paths path 'tools/lean/Beta/Step[!A-Z].lean'",
+    fault,
+  ]);
+  repo.set("Beta", "/lean_paths", json!(["tools/lean/Beta.lean", "tools/lean/Beta/Step[A-Z]*"]));
+  assert_eq!(repo.faults(), ["tools/lean/targets/Beta.json: imports 'Gamma' without declaring depends_on"]);
+}
+
+#[test]
 fn files_below_a_root_with_another_name_than_the_target_are_read() {
   let repo = Repo::new();
   repo.set("Gamma", "/depends_on", json!([]));

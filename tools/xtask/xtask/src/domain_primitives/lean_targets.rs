@@ -4,6 +4,7 @@
 use std::{
   collections::{BTreeMap, BTreeSet},
   fs,
+  ops::RangeInclusive,
 };
 
 use serde_json::{Map, Value};
@@ -67,19 +68,76 @@ pub(crate) fn load_lean_targets(files: &BTreeSet<String>) -> Result<BTreeMap<Str
   Ok(targets)
 }
 
+enum GlobPart {
+  Star,
+  AnyChar,
+  Literal(char),
+  Class { negated: bool, ranges: Vec<RangeInclusive<char>> },
+}
+
+impl GlobPart {
+  fn matches(&self, c: char) -> bool {
+    match self {
+      | Self::Star | Self::AnyChar => true,
+      | Self::Literal(literal) => *literal == c,
+      | Self::Class { negated, ranges } => ranges.iter().any(|range| range.contains(&c)) != *negated,
+    }
+  }
+}
+
+/// Splits the text after a `[` into its class and the rest. Without a closing `]`, the `[` stands
+/// for itself. A `]` at the start of the class is one of its characters.
+fn split_glob_class(text: &[char]) -> Option<(GlobPart, &[char])> {
+  let (negated, text) = match text {
+    | ['!', rest @ ..] => (true, rest),
+    | _ => (false, text),
+  };
+  let end = 1 + text.get(1..)?.iter().position(|c| *c == ']')?;
+  let mut ranges = Vec::new();
+  let mut class = &text[..end];
+  while let [first, rest @ ..] = class {
+    let (last, rest) = match rest {
+      | ['-', last, rest @ ..] => (last, rest),
+      | _ => (first, rest),
+    };
+    ranges.push(*first..=*last);
+    class = rest;
+  }
+  Some((GlobPart::Class { negated, ranges }, &text[end + 1..]))
+}
+
+fn glob_parts(pattern: &str) -> Vec<GlobPart> {
+  let pattern: Vec<char> = pattern.chars().collect();
+  let mut parts = Vec::new();
+  let mut rest = &pattern[..];
+  while let [c, after @ ..] = rest {
+    let (part, after) = match c {
+      | '*' => (GlobPart::Star, after),
+      | '?' => (GlobPart::AnyChar, after),
+      | '[' => split_glob_class(after).unwrap_or((GlobPart::Literal('['), after)),
+      | c => (GlobPart::Literal(*c), after),
+    };
+    parts.push(part);
+    rest = after;
+  }
+  parts
+}
+
+/// Whether the whole text matches a pattern of Python's `fnmatch.fnmatchcase`, with which
+/// `scripts/lean_verify_ci.py` reads the same lists.
 pub(crate) fn glob_matches(pattern: &str, text: &str) -> bool {
-  let pat: Vec<char> = pattern.chars().collect();
+  let pat = glob_parts(pattern);
   let txt: Vec<char> = text.chars().collect();
   let (mut pi, mut ti) = (0usize, 0usize);
   let (mut star, mut backtrack) = (None, 0usize);
   while ti < txt.len() {
-    if pi < pat.len() && (pat[pi] == '?' || pat[pi] == txt[ti]) {
-      pi += 1;
-      ti += 1;
-    } else if pi < pat.len() && pat[pi] == '*' {
+    if matches!(pat.get(pi), Some(GlobPart::Star)) {
       star = Some(pi);
       pi += 1;
       backtrack = ti;
+    } else if pat.get(pi).is_some_and(|part| part.matches(txt[ti])) {
+      pi += 1;
+      ti += 1;
     } else if let Some(star_pos) = star {
       pi = star_pos + 1;
       backtrack += 1;
@@ -88,10 +146,7 @@ pub(crate) fn glob_matches(pattern: &str, text: &str) -> bool {
       return false;
     }
   }
-  while pi < pat.len() && pat[pi] == '*' {
-    pi += 1;
-  }
-  pi == pat.len()
+  pat[pi..].iter().all(|part| matches!(part, GlobPart::Star))
 }
 
 fn lean_rel_path(src_dir: &str, tail: &str) -> String {
