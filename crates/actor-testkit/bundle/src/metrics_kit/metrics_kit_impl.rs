@@ -23,6 +23,8 @@ use std::io::{self, Write};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 
+use fraktor_actor_kernel::kernel::UserValue;
+
 use super::console_reporter::KitReportOutcome;
 use super::{
   file_descriptor::FileDescriptorMetricSet, AveragingGauge, ConsoleReporter, FileDescriptorGauge, HdrHistogram,
@@ -191,6 +193,7 @@ impl MetricsKit {
   /// Returns [`MetricsError::KindConflict`] when `key` is registered with another
   /// kind of metric. `run` is not executed in that case.
   pub fn timed_with_known_ops<T>(&self, key: &MetricKey, ops: i64, run: impl FnOnce() -> T) -> Result<T, MetricsError> {
+    let run = UserValue::new(run);
     let timer = {
       let mut state = self.shared.registry.lock().unwrap_or_else(|e| e.into_inner());
       if let Some(existing) = state.metrics.get(key.as_str()) {
@@ -212,7 +215,7 @@ impl MetricsKit {
     };
 
     let guard = TimerStopGuard { timer };
-    let result = run();
+    let result = run.into_inner()();
     drop(guard);
     Ok(result)
   }

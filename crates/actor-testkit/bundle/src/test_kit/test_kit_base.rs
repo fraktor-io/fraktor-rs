@@ -37,6 +37,7 @@ use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Terminated;
 use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::UserValue;
 
 use crate::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use crate::test_kit::expected_messages::ClassOf;
@@ -211,7 +212,9 @@ impl TestKitBase {
   /// already in its mailbox are still judged by the filter they were sent
   /// under.
   pub(crate) fn ignore_msg(&self, filter: Box<dyn Fn(&Message) -> bool + Send>) {
-    self.test_actor.tell(SetIgnore::new(filter), self.system.dead_letters());
+    let filter = UserValue::new(filter);
+    let dead_letters = self.system.dead_letters();
+    self.test_actor.tell(SetIgnore::new(filter.into_inner()), dead_letters);
   }
 
   /// Takes the filter of [`ignore_msg`](Self::ignore_msg) away.
@@ -230,7 +233,9 @@ impl TestKitBase {
   ///
   /// Mirrors `setAutoPilot`, which tells the test actor `SetAutoPilot`.
   pub(crate) fn set_auto_pilot(&self, pilot: Box<dyn AutoPilot>) {
-    self.test_actor.tell(SetAutoPilot::new(pilot), self.system.dead_letters());
+    let pilot = UserValue::new(pilot);
+    let dead_letters = self.system.dead_letters();
+    self.test_actor.tell(SetAutoPilot::new(pilot.into_inner()), dead_letters);
   }
 
   /// Waits for the next message and returns it when it equals `expected`.
@@ -271,12 +276,13 @@ impl TestKitBase {
   /// Mirrors `TestKitBase.expectMsgPF`: a `None` of `pick` stands for a message
   /// that the partial function is not defined at, and fails the call.
   pub(crate) fn expect_msg_pf<T>(&mut self, max: Duration, hint: &str, pick: impl FnOnce(&Message) -> Option<T>) -> T {
+    let pick = UserValue::new(pick);
     let received = self.receive_one(max);
     let Some(received) = received.as_ref() else {
       panic!("timeout ({max:?}) during expectMsg: {hint}");
     };
     let found = received.message();
-    pick(found).unwrap_or_else(|| panic!("expected: {hint} but got unexpected message {found:?}"))
+    pick.into_inner()(found).unwrap_or_else(|| panic!("expected: {hint} but got unexpected message {found:?}"))
   }
 
   /// Waits for the next message and returns it when it is the `Terminated` of
@@ -394,8 +400,10 @@ impl TestKitBase {
   pub(crate) fn receive_while<T>(
     &mut self,
     limits: ReceiveWhile,
-    mut pick: impl FnMut(&Message) -> Option<T>,
+    pick: impl FnMut(&Message) -> Option<T>,
   ) -> DropOneByOne<Vec<T>> {
+    let mut pick = DropOneByOne(Some(pick));
+    let pick = pick.as_mut().expect("nobody else takes the function");
     let max = match limits.max_limit() {
       | Some(max) => self.settings.dilated(max),
       | None => self.remaining_or_default(),
@@ -539,6 +547,7 @@ impl TestKitBase {
     hint: &str,
     pick: impl Fn(&Message) -> Option<bool>,
   ) -> Message {
+    let pick = UserValue::new(pick);
     let end = Instant::now() + max;
     let mut budget = SETTLE_LIMIT;
     loop {
@@ -569,6 +578,7 @@ impl TestKitBase {
     hint: &str,
     pick: impl Fn(&Message) -> Option<T>,
   ) -> T {
+    let pick = UserValue::new(pick);
     let end = Instant::now() + max;
     let mut budget = SETTLE_LIMIT;
     loop {
@@ -589,16 +599,19 @@ impl TestKitBase {
   /// the deadline arrives just after a failed attempt, and the successful
   /// value is returned otherwise. Messages that arrive between attempts are
   /// delivered, so a probe can observe what the driven actors send.
-  pub(crate) fn await_assert<T>(&mut self, max: Duration, interval: Duration, mut assertion: impl FnMut() -> T) -> T {
+  pub(crate) fn await_assert<T>(&mut self, max: Duration, interval: Duration, assertion: impl FnMut() -> T) -> T {
+    let mut assertion = DropOneByOne(Some(assertion));
+    let assertion = assertion.as_mut().expect("nobody else takes the function");
     let stop = Instant::now() + max;
     loop {
-      let attempt = AssertUnwindSafe(&mut assertion);
+      let attempt = AssertUnwindSafe(&mut *assertion);
       match panic::catch_unwind(attempt) {
         | Ok(value) => return value,
         | Err(failure) => {
+          let failure = UserValue::new(failure);
           self.drive_for(POLL_INTERVAL);
           if Instant::now() + interval >= stop {
-            panic::resume_unwind(failure);
+            panic::resume_unwind(failure.into_inner());
           }
           let remaining = stop.saturating_duration_since(Instant::now());
           self.drive_for(remaining.min(interval));
@@ -614,16 +627,19 @@ impl TestKitBase {
   /// same shape as `awaitCond`: a long interval cannot use up the whole budget
   /// after the first failure, and the last attempt still happens before the
   /// deadline.
-  pub(crate) fn eventually(&mut self, max: Duration, interval: Duration, mut assertion: impl FnMut()) {
+  pub(crate) fn eventually(&mut self, max: Duration, interval: Duration, assertion: impl FnMut()) {
+    let mut assertion = DropOneByOne(Some(assertion));
+    let assertion = assertion.as_mut().expect("nobody else takes the function");
     let stop = Instant::now() + max;
     loop {
-      let attempt = AssertUnwindSafe(&mut assertion);
+      let attempt = AssertUnwindSafe(&mut *assertion);
       match panic::catch_unwind(attempt) {
         | Ok(()) => return,
         | Err(failure) => {
+          let failure = UserValue::new(failure);
           let remaining = stop.saturating_duration_since(Instant::now());
           if remaining == Duration::ZERO {
-            panic::resume_unwind(failure);
+            panic::resume_unwind(failure.into_inner());
           }
           self.drive_for(remaining.min(interval));
         },
@@ -643,11 +659,13 @@ impl TestKitBase {
   /// raised by the condition itself propagates.
   pub(crate) fn await_cond(
     &mut self,
-    mut condition: impl FnMut() -> bool,
+    condition: impl FnMut() -> bool,
     max: Duration,
     interval: Duration,
     message: &str,
   ) {
+    let mut condition = DropOneByOne(Some(condition));
+    let condition = condition.as_mut().expect("nobody else takes the function");
     let stop = Instant::now() + max;
     loop {
       if condition() {

@@ -398,7 +398,7 @@ impl TestProbe {
   /// Panics when no message is accepted before `max` passes.
   pub fn fish_for_message(&mut self, max: Duration, predicate: impl Fn(&Message) -> bool) -> Message {
     let max = self.base.settings().dilated(max);
-    self.base.fish_for_message(max, "", |message| Some(predicate(message)))
+    self.base.fish_for_message(max, "", move |message| Some(predicate(message)))
   }
 
   /// Waits until `pick` answers `Some(true)` for a message, dropping the ones

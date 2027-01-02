@@ -39,6 +39,7 @@ use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::UserValue;
 use fraktor_actor_port::supervision::RunOutcome;
 
 use super::TestFsmRef;
@@ -83,7 +84,7 @@ where
   where
     F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static,
   {
-    match Self::start(system, factory, None, None, None) {
+    match Self::start(system, UserValue::new(factory), None, None, None) {
       | Ok(started) => started,
       | Err(error) => panic!("{error}"),
     }
@@ -106,7 +107,7 @@ where
   where
     F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static,
   {
-    Self::start(system, factory, None, Some(name), None)
+    Self::start(system, UserValue::new(factory), None, Some(name), None)
   }
 
   /// Starts the machine `factory` builds as a child of `supervisor`, under a
@@ -124,7 +125,7 @@ where
   where
     F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static,
   {
-    match Self::start(system, factory, Some(supervisor), None, None) {
+    match Self::start(system, UserValue::new(factory), Some(supervisor), None, None) {
       | Ok(started) => started,
       | Err(error) => panic!("{error}"),
     }
@@ -153,7 +154,7 @@ where
   where
     F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static,
   {
-    Self::start(system, factory, Some(supervisor), Some(name), None)
+    Self::start(system, UserValue::new(factory), Some(supervisor), Some(name), None)
   }
 
   /// Starts the machine `factory` builds below the guardian, on the
@@ -176,7 +177,7 @@ where
   where
     F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static,
   {
-    match Self::start(system, factory, None, None, Some(dispatcher)) {
+    match Self::start(system, UserValue::new(factory), None, None, Some(dispatcher)) {
       | Ok(started) => started,
       | Err(error) => panic!("{error}"),
     }
@@ -202,7 +203,7 @@ where
   where
     F: Fn(&mut ActorContext<'_>) -> Fsm<S, D> + Send + Sync + 'static,
   {
-    match Self::start(system, factory, Some(supervisor), None, Some(dispatcher)) {
+    match Self::start(system, UserValue::new(factory), Some(supervisor), None, Some(dispatcher)) {
       | Ok(started) => started,
       | Err(error) => panic!("{error}"),
     }
@@ -210,7 +211,7 @@ where
 
   fn start<F>(
     system: &mut ActorSystem,
-    factory: F,
+    factory: UserValue<F>,
     supervisor: Option<&ActorRef>,
     name: Option<&str>,
     dispatcher: Option<&str>,
@@ -224,7 +225,7 @@ where
 
   pub(super) fn start_with_timeout<F>(
     system: &mut ActorSystem,
-    factory: F,
+    factory: UserValue<F>,
     supervisor: Option<&ActorRef>,
     name: Option<&str>,
     dispatcher: Option<&str>,
@@ -370,10 +371,14 @@ where
     let control = Message::new(control.take().expect("nobody else takes the control"));
     let outcome = self.system.receive_directly(&self.actor_ref, control, self.dead_letters.clone());
     if let RunOutcome::Failed { message, payload, .. } = outcome {
-      match (message, payload) {
-        | (Some(message), _) => panic!("{message}"),
-        | (None, Some(payload)) => panic::resume_unwind(payload),
-        | (None, None) => panic!("the actor failed without a message"),
+      // The value that the machine failed with belongs to this call, also while its text goes on as a panic.
+      let payload = DropOneByOne(payload);
+      if let Some(message) = message {
+        panic!("{message}");
+      }
+      match payload.into_inner() {
+        | Some(payload) => panic::resume_unwind(payload),
+        | None => panic!("the actor failed without a message"),
       }
     }
   }
