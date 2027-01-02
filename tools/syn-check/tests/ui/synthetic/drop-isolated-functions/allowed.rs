@@ -47,6 +47,49 @@ enum Step<T> {
   Done(T),
 }
 
+// One field that holds a guard for each value, or one value
+struct GuardedPairs<P: Fn(), T> {
+  each: (UserValue<P>, UserValue<T>),
+  around: UserValue<(P, T)>,
+  optional: DropOneByOne<Option<(P, T)>>,
+  both: [UserValue<P>; 2],
+  nested: ((UserValue<P>, DropOneByOne<Option<T>>), UserValue<T>),
+}
+
+struct OneLeftInAPair<P: Fn(), T> {
+  pair: (P, UserValue<T>),
+}
+
+struct FunctionAndNumber {
+  pair: (Notify, usize, ActorRef<Message>),
+}
+
+struct OneElement {
+  one: [Notify; 1],
+}
+
+struct PairOfValues<T> {
+  pair: (T, T),
+  both: [T; 2],
+}
+
+struct PairOfPointers<'a, T> {
+  pair: (&'a dyn Fn(&T), T),
+  plain: [Plain; 2],
+  marker: PhantomData<(Notify, T)>,
+  signature: fn((Notify, T)) -> (Notify, T),
+}
+
+struct PairOfCopies<F: Fn() + Copy, T> {
+  pair: (F, T),
+  both: [F; 2],
+}
+
+/// Only one of the two is there.
+struct Either<T> {
+  either: Result<Notify, T>,
+}
+
 fn guarded<T>(f: impl Fn(&T), value: T) -> impl Fn() {
   let (f, value) = (UserValue::new(f), UserValue::new(value));
   move || f(&value)

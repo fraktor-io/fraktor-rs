@@ -274,3 +274,45 @@ fn a_function_that_is_copy_does_not_count() {
   assert_eq!(fields("Fn() + Copy"), NOTHING);
   assert_eq!(fields("Fn() + Clone"), ["f", "g"]);
 }
+
+/// A tuple and an array drop their values in one go, as the fields of a struct do (#4207).
+#[test]
+fn the_values_in_a_tuple_or_an_array_are_rejected_until_each_has_a_guard() {
+  let run = |ty: &str| named(&format!("struct Stage<F: Fn(), T, U> {{ held: {ty} }}"));
+  for open in [
+    "(F, T)",
+    "(T, F)",
+    "((F, T))",
+    "((F, T), U)",
+    "((F, usize), U)",
+    "(F, UserValue<T>, U)",
+    "[F; 2]",
+    "[F; LEN]",
+    "[[F; 2]; 1]",
+    "[(F, T); 1]",
+    "(usize, [F; 2])",
+    "Option<(F, T)>",
+    "Arc<[F; 2]>",
+    "Result<usize, (F, T)>",
+  ] {
+    assert_eq!(run(open), ["held"], "{open}");
+  }
+  for guarded in [
+    "(UserValue<F>, UserValue<T>)",
+    "(UserValue<F>, T)",
+    "UserValue<(F, T)>",
+    "((UserValue<F>, UserValue<T>), UserValue<U>)",
+    "[UserValue<F>; 2]",
+    "UserValue<[F; 2]>",
+    "DropOneByOne<[F; 2]>",
+    "DropOneByOne<Option<(F, T)>>",
+    "Option<(UserValue<F>, UserValue<T>)>",
+  ] {
+    assert_eq!(run(guarded), NOTHING, "{guarded}");
+  }
+  for lone in
+    ["(F, usize)", "(T, U)", "[T; 2]", "[F; 1]", "[(F, T); 0]", "&'static (F, T)", "Weak<(F, T)>", "Result<F, T>"]
+  {
+    assert_eq!(run(lone), NOTHING, "{lone}");
+  }
+}

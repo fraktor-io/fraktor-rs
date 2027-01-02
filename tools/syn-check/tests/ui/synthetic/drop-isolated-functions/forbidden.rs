@@ -60,6 +60,52 @@ struct OneGuard<T> {
   value: T, //~ value
 }
 
+// One field that holds the values side by side
+struct Paired<F: Fn(), T> {
+  pair: (F, T), //~ pair
+}
+
+struct Repeated {
+  both: [Notify; 2], //~ both
+}
+
+struct Counted<const N: usize> {
+  all: [Notify; N], //~ all
+}
+
+struct Nested<F: Fn(), T, U> {
+  deep: ((F, T), U), //~ deep
+}
+
+struct NestedArrays {
+  rows: [[Notify; 1]; 2], //~ rows
+}
+
+struct ArrayOfPairs<T> {
+  pairs: [(Notify, T); 1], //~ pairs
+}
+
+struct HalfGuarded<T> {
+  three: (UserValue<Notify>, Notify, T), //~ three
+}
+
+struct Wrapped<T> {
+  pair: Option<Box<(Notify, T)>>, //~ pair
+}
+
+struct Positional<T>((Notify, T), usize); //~ 0
+
+enum PairedStep<T> {
+  Run((Box<dyn FnOnce()>, T)), //~ 0
+  Retry { pair: (Notify, ActorError) }, //~ pair
+}
+
+/// Each field counts once, whatever it holds.
+struct PairAndValue<T> {
+  pair: (Notify, T), //~ pair
+  value: T, //~ value
+}
+
 // What one `move` closure takes
 fn two_functions(tell: impl Fn(u64), fail: impl Fn(u64)) -> impl Fn(u64) {
   move |value| if value > 0 { tell(value) } else { fail(value) } //~ tell fail

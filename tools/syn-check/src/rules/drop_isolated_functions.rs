@@ -6,7 +6,8 @@ use std::{collections::BTreeSet, path::Path};
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::{
-  ExprAsync, ExprClosure, Field, Fields, File, Generics, Ident, Item, ItemEnum, ItemImpl, ItemStruct, ItemType, Type,
+  Expr, ExprAsync, ExprClosure, ExprLit, Field, Fields, File, Generics, Ident, Item, ItemEnum, ItemImpl, ItemStruct,
+  ItemType, Lit, Type, TypeArray,
   visit::{self, Visit},
 };
 
@@ -115,6 +116,26 @@ impl FunctionNames {
     };
     is_function || !is_one_of(ty, &GUARDS) && held_types(ty).into_iter().any(|held| self.holds_function(held))
   }
+
+  /// The user values outside a guard that the drop of a `ty` drops in one go, and whether each is a function. A tuple
+  /// and an array hold theirs side by side, also in a `Box` or an `Option`. Any other type counts as one value.
+  fn values_in(&self, ty: &Type, scope: &TypeParams<'_>) -> Vec<bool> {
+    let values_in = |held: &Type| self.values_in(held, scope);
+    match ty {
+      | Type::Tuple(tuple) => return tuple.elems.iter().flat_map(values_in).collect(),
+      | Type::Array(array) => return values_in(&array.elem).repeat(repeats(array)),
+      | Type::Paren(paren) => return values_in(&paren.elem),
+      | Type::Path(_) if !is_one_of(ty, &GUARDS) => {
+        let mut inside = held_types(ty).into_iter().map(values_in);
+        if let Some(values) = inside.find(|values| is_side_by_side(values)) {
+          return values;
+        }
+      },
+      | _ => {},
+    }
+    let is_function = self.holds_function(ty);
+    Vec::from_iter((is_function || scope.holds_payload(ty)).then_some(is_function))
+  }
 }
 
 impl<'ast> Visit<'ast> for FunctionNames {
@@ -135,6 +156,14 @@ impl<'ast> Visit<'ast> for FunctionNames {
     if Self::default().holds_function(&item.ty) {
       self.aliases.insert(item.ident.to_string());
     }
+  }
+}
+
+/// How often the element of `array` counts. Two stand for every length that is no literal or is a larger one.
+fn repeats(array: &TypeArray) -> usize {
+  match &array.len {
+    | Expr::Lit(ExprLit { lit: Lit::Int(len), .. }) => len.base10_parse().unwrap_or(2).min(2),
+    | _ => 2,
   }
 }
 
@@ -169,16 +198,17 @@ struct Items<'a> {
 impl Items<'_> {
   fn check_fields(&mut self, owner: &str, generics: &Generics, fields: &Fields) {
     let scope = TypeParams::of([generics]).without(|name| is_bounded(generics, name, &COPY));
-    let mut held = Vec::new();
+    let (mut held, mut are_functions) = (Vec::new(), Vec::new());
     for (index, field) in fields.iter().enumerate() {
-      let is_function = self.names.holds_function(&field.ty);
-      if is_function || scope.holds_payload(&field.ty) {
+      let values = self.names.values_in(&field.ty, &scope);
+      if !values.is_empty() {
         let name = field.ident.as_ref().map_or_else(|| index.to_string(), Ident::to_string);
-        held.push((name, is_function, ast::decl_start(field)));
+        held.push((name, ast::decl_start(field)));
+        are_functions.extend(values);
       }
     }
-    if is_side_by_side(held.iter().map(|(_, is_function, _)| *is_function)) {
-      for (name, _, position) in held {
+    if is_side_by_side(&are_functions) {
+      for (name, position) in held {
         self.sink.report(position, format!("field `{name}` of `{owner}` {PROBLEM}"));
       }
     }
@@ -198,8 +228,7 @@ impl<'ast> Visit<'ast> for Items<'_> {
 }
 
 /// Whether there are two user values, one of which is a function. Two plain values are the business of other rules.
-fn is_side_by_side(are_functions: impl Iterator<Item = bool>) -> bool {
-  let are_functions: Vec<_> = are_functions.collect();
+fn is_side_by_side(are_functions: &[bool]) -> bool {
   are_functions.len() > 1 && are_functions.contains(&true)
 }
 
@@ -215,7 +244,7 @@ fn check_captures(function: &Function<'_>, names: &FunctionNames, sink: &mut Sin
   // The future takes every parameter before the body runs, so no guard in the body counts.
   if function.sig.asyncness.is_some() {
     let held: Vec<_> = held.collect();
-    if is_side_by_side(held.iter().map(|(_, is_function)| *is_function)) {
+    if is_side_by_side(&held.iter().map(|(_, is_function)| *is_function).collect::<Vec<_>>()) {
       for (param, _) in held {
         let (name, function) = (param_name(param), &function.sig.ident);
         let message = format!("`{name}` in the future of `async fn {function}` {PROBLEM}");
@@ -243,7 +272,7 @@ impl Captures<'_> {
     let mut names = BTreeSet::new();
     read_names(body, &mut names);
     let taken: Vec<_> = self.params.iter().filter(|(name, _)| names.contains(name)).collect();
-    if is_side_by_side(taken.iter().map(|(_, is_function)| *is_function)) {
+    if is_side_by_side(&taken.iter().map(|(_, is_function)| *is_function).collect::<Vec<_>>()) {
       for (name, _) in taken {
         self.sink.report(position, format!("`{name}` in {owner} of `{}` {PROBLEM}", self.function));
       }
