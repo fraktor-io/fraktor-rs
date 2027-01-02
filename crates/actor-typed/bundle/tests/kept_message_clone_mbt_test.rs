@@ -30,13 +30,13 @@ mod support {
 use std::{
   any::Any,
   cell::RefCell,
-  io,
+  io, mem,
   panic::{self, AssertUnwindSafe},
   rc::Rc,
   sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     mpsc::{self, Receiver, Sender},
-    Arc, Mutex,
+    Arc, Mutex, Weak,
   },
   thread,
   time::Duration,
@@ -166,6 +166,10 @@ struct Scene {
   /// Whether the drops of the values of the user panic.
   armed: AtomicBool,
   got: AtomicUsize,
+  /// Every message of this walk has a handle on this.
+  messages: Arc<()>,
+  /// Whether a thread of this walk never came back. It keeps the scene for good.
+  hangs: AtomicBool,
 }
 
 impl Scene {
@@ -215,26 +219,37 @@ impl Scene {
   }
 }
 
-/// The message that the serializer keeps.
-struct Kept(Arc<Scene>);
+/// The message that the serializer keeps. The scene has its handle and its event, so the message only
+/// has a weak handle on the scene.
+struct Kept {
+  scene: Weak<Scene>,
+  _alive: Arc<()>,
+}
+
+impl Kept {
+  fn new(scene: &Arc<Scene>) -> Self {
+    Self { scene: Arc::downgrade(scene), _alive: Arc::clone(&scene.messages) }
+  }
+}
 
 impl Clone for Kept {
   fn clone(&self) -> Self {
-    let on_clone = self.0.on_clone.lock().unwrap().take();
+    let scene = self.scene.upgrade().expect("whoever clones the message has the scene");
+    let on_clone = scene.on_clone.lock().unwrap().take();
     if let Some((reports, orders)) = on_clone {
       reports.send(Report::Cloning).unwrap();
       // The driver ends the `Clone` by letting go of its side.
       for order in orders {
         match order {
-          | Order::Read(answers) => answers.send(self.0.read_by_type()).unwrap(),
+          | Order::Read(answers) => answers.send(scene.read_by_type()).unwrap(),
           | Order::Panic => {
-            self.0.armed.store(true, Ordering::SeqCst);
+            scene.armed.store(true, Ordering::SeqCst);
             panic::panic_any(CLONE_PANIC);
           },
         }
       }
     }
-    Self(Arc::clone(&self.0))
+    Self::new(&scene)
   }
 }
 
@@ -254,8 +269,8 @@ impl Drop for Captured {
   }
 }
 
-/// Keeps what it has read back.
-struct Keeper(Arc<Scene>);
+/// Keeps what it has read back. The event refers to actors of its system, so this only has a weak handle.
+struct Keeper(Weak<Scene>);
 
 impl Serializer for Keeper {
   fn identifier(&self) -> SerializerId {
@@ -280,18 +295,20 @@ impl Serializer for Keeper {
     _manifest: Option<&SerializableType>,
     _cx: &mut DeserializeContext<'_>,
   ) -> Result<Message, SerializationError> {
-    let kept = Message::new(Kept(Arc::clone(&self.0)));
-    Ok(self.0.held_by_serializer.lock().unwrap().insert(kept).clone())
+    let scene = self.0.upgrade().expect("the scene of this system");
+    let kept = Message::new(Kept::new(&scene));
+    *scene.held_by_serializer.lock().unwrap() = Some(kept.clone());
+    Ok(kept)
   }
 }
 
 /// Makes an event whose message the serializer keeps.
 fn keep_an_event() -> Arc<Scene> {
   let scene = Arc::new(Scene::default());
-  let keeper = Arc::clone(&scene);
+  let keeper = Arc::downgrade(&scene);
   let serialization = SerializationSetup::new(move |cx| {
     let bound = cx.types().register_cloneable::<Kept>("app.Kept");
-    let keeper = Arc::new(Keeper(Arc::clone(&keeper))) as Arc<dyn Serializer>;
+    let keeper = Arc::new(Keeper(Weak::clone(&keeper))) as Arc<dyn Serializer>;
     vec![SerializerDetails::new("app", keeper, vec![bound])]
   });
   let settings = SerializationSettings::default().with_serialize_messages(true).with_no_verification_prefixes(&[]);
@@ -305,7 +322,7 @@ fn keep_an_event() -> Arc<Scene> {
   let subscriber = system.system_actor_of(subscriber, "subscriber").unwrap().classic_ref().unwrap();
   system.classic().event_stream().subscribe(Some(subscriber), EventClass::of::<ClassicDeadLetter>());
   system.run_until_idle();
-  system.dead_letters::<Kept>().unsafe_upcast::<Kept>().tell(Kept(Arc::clone(&scene)));
+  system.dead_letters::<Kept>().unsafe_upcast::<Kept>().tell(Kept::new(&scene));
   system.run_until_idle();
   let event = DeadLetter::from_classic(letters.try_recv().expect("the subscriber gets the dead letter"));
   *scene.event.lock().unwrap() = Some(Arc::new(event));
@@ -313,16 +330,25 @@ fn keep_an_event() -> Arc<Scene> {
 }
 
 /// Returns what `receiver` gets, or `None` from a thread that hangs.
-fn within_the_limit<T>(receiver: &Receiver<T>) -> Option<T> {
-  receiver.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(20))).ok()
+fn within_the_limit<T>(scene: &Scene, receiver: &Receiver<T>) -> Option<T> {
+  let received = receiver.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(20))).ok();
+  if received.is_none() {
+    scene.hangs.store(true, Ordering::SeqCst);
+  }
+  received
 }
 
 /// Runs `call` in a thread of its own.
 fn elsewhere(scene: &Arc<Scene>, call: impl FnOnce(&Arc<Scene>) -> Answer + Send + 'static) -> Answer {
   let (sender, answers) = mpsc::channel();
-  let scene = Arc::clone(scene);
-  thread::spawn(move || sender.send(call(&scene)));
-  within_the_limit(&answers).unwrap_or(Answer::Hangs)
+  let shared = Arc::clone(scene);
+  thread::spawn(move || {
+    let answer = call(&shared);
+    // The scene may go as soon as the answer is there.
+    drop(shared);
+    sender.send(answer)
+  });
+  within_the_limit(scene, &answers).unwrap_or(Answer::Hangs)
 }
 
 /// A call whose `Clone` is in flight.
@@ -366,13 +392,15 @@ impl CloneDriver {
         | Call::Reads => scene.read_as_a_box(),
         | Call::Takes => scene.take(),
       };
+      // The scene may go as soon as the answer is there.
+      drop(scene);
       reporter.send(Report::Returned(answer))
     });
     self.wait_for(InFlight { call, orders, reports });
   }
 
   fn wait_for(&mut self, in_flight: InFlight) {
-    match within_the_limit(&in_flight.reports) {
+    match within_the_limit(&self.scene, &in_flight.reports) {
       | Some(Report::Cloning) => self.in_flight = Some(in_flight),
       | Some(Report::Returned(answer)) => {
         // A call without a `Clone` leaves the hook for it behind.
@@ -403,7 +431,29 @@ impl CloneDriver {
     let (sender, answers) = mpsc::channel();
     let in_flight = self.in_flight.as_ref().expect("a `Clone` in flight");
     in_flight.orders.send(Order::Read(sender)).expect("the `Clone` waits for orders");
-    self.answered_in_clone(within_the_limit(&answers).unwrap_or(Answer::Hangs));
+    self.answered_in_clone(within_the_limit(&self.scene, &answers).unwrap_or(Answer::Hangs));
+  }
+}
+
+/// Ends a walk, after which nobody may keep its scene or one of its messages.
+impl Drop for CloneDriver {
+  fn drop(&mut self) {
+    // A replay that fails already says why, and a thread that hangs keeps its scene.
+    let has_failed = thread::panicking() || self.scene.hangs.load(Ordering::SeqCst);
+    if let Some(InFlight { orders, reports, .. }) = self.in_flight.take() {
+      // The `Clone` returns, and its call lets go of the scene before it reports.
+      drop(orders);
+      let report = within_the_limit(&self.scene, &reports);
+      assert!(has_failed || report.is_some(), "the last call of a walk never returns");
+    }
+    if has_failed {
+      return;
+    }
+    let scene = mem::take(&mut self.scene);
+    let (reclaimed, messages) = (Arc::downgrade(&scene), Arc::downgrade(&scene.messages));
+    drop(scene);
+    assert!(reclaimed.upgrade().is_none(), "the scene of a walk outlives it");
+    assert!(messages.upgrade().is_none(), "a message of a walk outlives it");
   }
 }
 
