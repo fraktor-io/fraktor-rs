@@ -154,7 +154,7 @@ drop-isolated-unwind crates/actor/kernel/src/kernel/dispatch/pool/execution_cont
 drop-isolated-unwind crates/actor/kernel/src/kernel/execution_context/task_report_panic.rs 2 #4157
 drop-isolated-unwind crates/actor/kernel/src/kernel/execution_host.rs 2 #4157
 drop-isolated-unwind crates/actor/kernel/src/kernel/executor/event_publication.rs 1 #4157
-drop-isolated-unwind crates/actor/kernel/src/kernel/executor/send_verification.rs 2 #4157
+drop-isolated-unwind crates/actor/kernel/src/kernel/executor/send_verification.rs 1 #4157
 drop-isolated-unwind crates/actor/kernel/src/kernel/pattern/circuit_breaker/settlement_report.rs 1 #4157
 drop-isolated-unwind crates/actor/kernel/src/kernel/routing/listeners/subscribers.rs 1 #4157
 drop-isolated-unwind crates/persistence-query/bundle/src/read_journal.rs 5 #4157
