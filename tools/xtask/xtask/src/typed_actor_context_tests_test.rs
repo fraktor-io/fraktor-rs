@@ -5,13 +5,12 @@ use std::{fs, path::Path};
 
 use tempfile::{tempdir, TempDir};
 
-use super::{check, inspect, parse_args, ACTOR_CONTEXT, TESTKIT_CRATE, TESTKIT_TESTS};
+use super::{check, inspect, parse_args, ACTOR_CONTEXT, HARNESS, MANIFEST, TESTKIT_TESTS};
 
 const CONTEXT: &str = "pub trait ActorContext<T: 'static> {\n  fn self_ref(&self);\n  fn spawn_child(&mut self);\n}\n\
                        impl<T: 'static> dyn ActorContext<T> + '_ {\n  pub fn spawn(&mut self) {\n    \
                        self.spawn_child();\n  }\n}\n";
-const AUTOMATIC: &str = "[package]\nname = \"fraktor-testkit-typed\"\n";
-const HARNESS: &str = "[package]\nautotests = false\n\n[[test]]\nname = \"all\"\npath = \"tests/all.rs\"\n";
+const NAMES_A: &str = "[package]\nautotests = false\n\n[[test]]\nname = \"a\"\npath = \"tests/a.rs\"\n";
 const REAL: &str =
   "#[test]\nfn real() {\n  let kit = ActorTestKit::new(\"Real\");\n  kit.spawn(Behaviors::receive(|ctx, _: \
                     ()| {\n    ctx.self_ref();\n    ctx.spawn();\n    Behaviors::same()\n  }));\n}\n";
@@ -22,75 +21,59 @@ fn write(root: &Path, path: &str, text: &str) {
   fs::write(file, text).unwrap();
 }
 
-fn tree(context: &str, manifest: &str, tests: &[(&str, &str)]) -> TempDir {
+/// A tree whose manifest names `tests/a.rs`.
+fn tree(context: &str, harness: &str, tests: &[(&str, &str)]) -> TempDir {
   let tree = tempdir().unwrap();
   write(tree.path(), ACTOR_CONTEXT, context);
-  write(tree.path(), &format!("{TESTKIT_CRATE}/Cargo.toml"), manifest);
+  write(tree.path(), MANIFEST, NAMES_A);
+  write(tree.path(), HARNESS, harness);
   for (name, text) in tests {
     write(tree.path(), &format!("{TESTKIT_TESTS}/{name}"), text);
   }
   tree
 }
 
-fn missing(context: &str, manifest: &str, tests: &[(&str, &str)]) -> Vec<String> {
-  inspect(tree(context, manifest, tests).path()).unwrap().missing
+fn missing(context: &str, harness: &str, tests: &[(&str, &str)]) -> Vec<String> {
+  inspect(tree(context, harness, tests).path()).unwrap().missing
 }
 
 #[test]
 fn a_method_without_a_test_is_missing() {
-  assert_eq!(missing(CONTEXT, AUTOMATIC, &[("a.rs", REAL)]), [""; 0]);
+  assert_eq!(missing(CONTEXT, "mod b;", &[("a.rs", REAL)]), [""; 0]);
   let of_trait = CONTEXT.replace("fn self_ref(&self);", "fn self_ref(&self);\n  fn untested(&mut self);");
-  assert_eq!(missing(&of_trait, AUTOMATIC, &[("a.rs", REAL)]), ["untested"]);
+  assert_eq!(missing(&of_trait, "mod b;", &[("a.rs", REAL)]), ["untested"]);
   let of_dyn = of_trait.replace("pub fn spawn", "pub fn pipe(&self) { self.untested() }\n  pub fn spawn");
-  assert_eq!(missing(&of_dyn, AUTOMATIC, &[("a.rs", REAL)]), ["pipe"]);
+  assert_eq!(missing(&of_dyn, "mod b;", &[("a.rs", REAL)]), ["pipe"]);
   let halves = [("a.rs", &*REAL.replace("ctx.spawn();", "")), ("b.rs", &*REAL.replace("ctx.self_ref();", ""))];
-  assert_eq!(missing(CONTEXT, AUTOMATIC, &halves), [""; 0]);
-  assert_eq!(missing(CONTEXT, AUTOMATIC, &halves[..1]), ["spawn"]);
+  assert_eq!(missing(CONTEXT, "mod b;", &halves), [""; 0]);
+  assert_eq!(missing(CONTEXT, "mod b;", &halves[..1]), ["spawn"]);
 }
 
 #[test]
-fn only_the_files_that_cargo_builds_count() {
+fn only_a_file_that_the_manifest_or_the_harness_names_counts() {
   let all = ["self_ref", "spawn"];
-  assert_eq!(missing(CONTEXT, AUTOMATIC, &[("suite/main.rs", REAL)]), [""; 0]);
-  assert_eq!(missing(CONTEXT, AUTOMATIC, &[("suite/other.rs", REAL)]), all);
-  assert_eq!(missing(CONTEXT, HARNESS, &[("all.rs", ""), ("other.rs", REAL)]), all);
-  assert_eq!(missing(CONTEXT, HARNESS, &[("all.rs", "// mod other;"), ("other.rs", REAL)]), all);
-  assert_eq!(missing(CONTEXT, HARNESS, &[("all.rs", "mod other;"), ("other.rs", REAL)]), [""; 0]);
-
-  let without_manifest = tree(CONTEXT, AUTOMATIC, &[("suite/other.rs", REAL)]);
-  fs::remove_file(without_manifest.path().join(TESTKIT_CRATE).join("Cargo.toml")).unwrap();
-  assert_eq!(inspect(without_manifest.path()).unwrap().missing, [""; 0]);
-}
-
-#[test]
-fn modules_are_found_where_rust_looks_for_them() {
-  let moved = "#[path = \"x\"]\nmod inline { mod leaf; }";
-  let dot = "#[path = \".\"]\nmod suite { mod child; }";
-  for (files, found) in [
-    (&[("all.rs", "mod suite;"), ("suite/mod.rs", "mod child;"), ("suite/child.rs", REAL)][..], true),
-    (&[("all.rs", "mod suite;"), ("suite.rs", "mod child;"), ("suite/child.rs", REAL)], true),
-    (&[("all.rs", "mod suite;"), ("suite.rs", "mod child;"), ("child.rs", REAL)], false),
-    (&[("all.rs", "mod suite { mod child; }"), ("suite/child.rs", REAL)], true),
-    (&[("all.rs", "mod suite { mod child; }"), ("child.rs", REAL)], false),
-    (&[("all.rs", "mod a { pub mod b { mod leaf; } }"), ("a/b/leaf.rs", REAL)], true),
-    (&[("all.rs", dot), ("child.rs", REAL)], true),
-    (&[("all.rs", dot), ("suite/child.rs", REAL)], false),
-    (&[("all.rs", "mod sub;"), ("sub.rs", moved), ("x/leaf.rs", REAL)], true),
-    (&[("all.rs", "mod sub;"), ("sub.rs", moved), ("sub/x/leaf.rs", REAL)], false),
-    (&[("all.rs", "#[cfg(any())]\nmod suite;"), ("suite.rs", REAL)], false),
-    (&[("all.rs", "#[cfg(test)]\nmod suite;"), ("suite.rs", REAL)], true),
-    (&[("all.rs", "mod suite;"), ("suite.rs", "#![cfg(any())]\nmod child;"), ("suite/child.rs", REAL)], false),
-    (&[("all.rs", "mod suite;"), ("suite.rs", "#[path = \"..\"] mod up { mod tests; }\nmod all;")], false),
+  for (harness, file, counts) in [
+    ("", "a.rs", true),
+    ("", "b.rs", false),
+    ("mod b;", "b.rs", true),
+    ("// mod b;", "b.rs", false),
+    ("mod suite { mod b; }", "b.rs", false),
+    ("mod suite {\n  mod b;\n}", "suite/b.rs", false),
+    ("mod b;", "b/mod.rs", false),
+    ("mod b;\nmod gone;", "b.rs", true),
   ] {
-    assert_eq!(missing(CONTEXT, HARNESS, files).is_empty(), found, "{files:?}");
+    let expected = if counts { &all[2..] } else { &all[..] };
+    assert_eq!(missing(CONTEXT, harness, &[(file, REAL)]), expected, "{harness} {file}");
   }
+  assert_eq!(missing(CONTEXT, "mod b;", &[("b.rs", "mod c;"), ("b/c.rs", REAL), ("c.rs", REAL)]), all);
+  assert_eq!(missing(CONTEXT, "", &[("a.rs", &format!("#![cfg(unix)]\n{REAL}"))]), all);
 }
 
 #[test]
 fn carriage_returns_change_nothing() {
   let windows = |text: &str| text.replace('\n', "\r\n");
   let test = windows(&REAL.replace("ctx.spawn();", "// note\n    ctx.spawn();"));
-  assert_eq!(missing(&windows(CONTEXT), &windows(AUTOMATIC), &[("a.rs", &test)]), [""; 0]);
+  assert_eq!(missing(&windows(CONTEXT), &windows("mod b;\nmod c;\n"), &[("c.rs", &test)]), [""; 0]);
 }
 
 #[test]
@@ -98,11 +81,16 @@ fn a_tree_that_cannot_be_read_is_an_error() {
   let empty = tempdir().unwrap();
   let absent = check(empty.path()).unwrap_err();
   assert_eq!(absent, format!("{ACTOR_CONTEXT} not found under {}", empty.path().display()));
-  let unknown = tree("pub struct ActorContext;", AUTOMATIC, &[("a.rs", REAL)]);
+  for path in [MANIFEST, HARNESS] {
+    let incomplete = tree(CONTEXT, "", &[("a.rs", REAL)]);
+    let file = incomplete.path().join(path);
+    fs::remove_file(&file).unwrap();
+    assert!(check(incomplete.path()).unwrap_err().starts_with(&format!("failed to read {}", file.display())));
+  }
+  let unknown = tree("pub struct ActorContext;", "mod b;", &[("a.rs", REAL)]);
   assert_eq!(check(unknown.path()).unwrap_err(), format!("no public ActorContext methods found in {ACTOR_CONTEXT}"));
-  let binary = tree(CONTEXT, AUTOMATIC, &[]);
+  let binary = tree(CONTEXT, "mod b;", &[]);
   let file = binary.path().join(TESTKIT_TESTS).join("a.rs");
-  fs::create_dir_all(file.parent().unwrap()).unwrap();
   fs::write(&file, [0xff]).unwrap();
   assert!(check(binary.path()).unwrap_err().starts_with(&format!("failed to read {}", file.display())));
 }

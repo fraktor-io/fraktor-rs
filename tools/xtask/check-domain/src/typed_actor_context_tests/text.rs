@@ -3,14 +3,6 @@
 
 use alloc::{string::String, vec::Vec};
 
-/// An outer attribute is `#[..]`, and an inner one is `#![..]`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum AttributeForm {
-  Outer,
-  Inner,
-  Either,
-}
-
 /// A function that is declared with `fn <name>(` or `fn <name><`.
 pub(crate) struct FnHead {
   pub(crate) name:  String,
@@ -49,12 +41,6 @@ pub(crate) fn some_space(text: &[char], at: usize) -> Option<usize> {
 
 pub(crate) fn find(text: &[char], from: usize, wanted: char) -> Option<usize> {
   (from..text.len()).find(|&at| text[at] == wanted)
-}
-
-pub(crate) fn trim(text: &[char]) -> &[char] {
-  let start = skip_space(text, 0);
-  let end = text.iter().rposition(|&c| !is_space(c)).map_or(start, |last| last + 1);
-  &text[start..end]
 }
 
 /// Whether a word may start at `at`.
@@ -117,49 +103,18 @@ pub(crate) fn next_fn(text: &[char], from: usize) -> Option<FnHead> {
   })
 }
 
-/// The bracket that closes the one at `open`, or the last place of the text.
+/// The `}` that closes the `{` at `open`, or the last place of the text.
 pub(crate) fn matching(text: &[char], open: usize) -> usize {
-  let (opening, closing) = match text[open] {
-    | '(' => ('(', ')'),
-    | '[' => ('[', ']'),
-    | _ => ('{', '}'),
-  };
-  closing_place(text, open, opening, closing).unwrap_or(text.len() - 1)
-}
-
-pub(crate) fn matching_paren(text: &[char], open: usize) -> Option<usize> {
-  closing_place(text, open, '(', ')')
-}
-
-fn closing_place(text: &[char], open: usize, opening: char, closing: char) -> Option<usize> {
   let mut depth = 0_i64;
-  (open..text.len()).find(|&at| {
-    if text[at] == opening {
-      depth += 1;
-    } else if text[at] == closing {
-      depth -= 1;
-      return depth == 0;
-    }
-    false
-  })
-}
-
-/// The comma-separated items of `text`, without those in brackets.
-pub(crate) fn items(text: &[char]) -> Vec<&[char]> {
-  let (mut items, mut start, mut depth) = (Vec::new(), 0, 0_i64);
-  for (at, c) in text.iter().enumerate() {
-    match c {
-      | '(' | '[' | '{' => depth += 1,
-      | ')' | ']' | '}' => depth -= 1,
-      | ',' if depth == 0 => {
-        items.push(&text[start..at]);
-        start = at + 1;
-      },
+  let close = (open..text.len()).find(|&at| {
+    match text[at] {
+      | '{' => depth += 1,
+      | '}' => depth -= 1,
       | _ => (),
     }
-  }
-  items.push(&text[start..]);
-  items
+    depth == 0
+  });
+  close.unwrap_or(text.len() - 1)
 }
 
 /// The stretches of a Rust block that are in no inner braces, as start and end.
@@ -188,50 +143,7 @@ pub(crate) fn top_level_items(body: &[char]) -> Vec<(usize, usize)> {
   segments
 }
 
-/// The place of the `[` of an attribute whose `#` is at `at`.
-pub(crate) fn attribute_bracket(text: &[char], at: usize, form: AttributeForm) -> Option<usize> {
-  if !starts(text, at, "#") {
-    return None;
-  }
-  let mut next = skip_space(text, at + 1);
-  let is_inner = starts(text, next, "!");
-  if is_inner && form == AttributeForm::Outer || !is_inner && form == AttributeForm::Inner {
-    return None;
-  }
-  if is_inner {
-    next = skip_space(text, next + 1);
-  }
-  starts(text, next, "[").then_some(next)
-}
-
-fn matching_open_bracket(text: &[char], close: usize) -> Option<usize> {
-  let mut depth = 0_i64;
-  (0..=close).rev().find(|&at| {
-    match text[at] {
-      | ']' => depth += 1,
-      | '[' => {
-        depth -= 1;
-        return depth == 0;
-      },
-      | _ => (),
-    }
-    false
-  })
-}
-
-/// Where the outer attributes directly before `at` start.
-pub(crate) fn attributes_start(masked: &[char], at: usize) -> usize {
-  let last = |end: usize| (0..end).rev().find(|&place| !is_space(masked[place]));
-  let mut start = at;
-  while let Some(close) = last(start).filter(|&close| masked[close] == ']') {
-    let Some(open) = matching_open_bracket(masked, close) else { break };
-    let Some(hash) = last(open).filter(|&hash| masked[hash] == '#') else { break };
-    start = hash;
-  }
-  start
-}
-
-pub(crate) fn blank(text: &mut [char], start: usize, end: usize) {
+fn blank(text: &mut [char], start: usize, end: usize) {
   text[start..end].iter_mut().filter(|c| **c != '\n').for_each(|c| *c = ' ');
 }
 

@@ -21,137 +21,41 @@ set_option maxRecDepth 2048
 
 namespace check_domain
 
-/-- [check_domain::typed_actor_context_tests::negate]:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 30:0-36:1 -/
-def typed_actor_context_tests.negate
-  (value : typed_actor_context_tests.CfgValue) :
-  Result typed_actor_context_tests.CfgValue
-  := do
-  match value with
-  | typed_actor_context_tests.CfgValue.True =>
-    ok typed_actor_context_tests.CfgValue.False
-  | typed_actor_context_tests.CfgValue.False =>
-    ok typed_actor_context_tests.CfgValue.True
-  | typed_actor_context_tests.CfgValue.Unknown =>
-    ok typed_actor_context_tests.CfgValue.Unknown
-
-/-- [check_domain::typed_actor_context_tests::cfg_value]: loop 0:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 42:2-49:3
-    Visibility: public -/
-@[rust_loop]
-def typed_actor_context_tests.cfg_value_loop
-  (arguments : Slice typed_actor_context_tests.CfgValue) (has_true : Bool)
-  (has_false : Bool) (has_unknown : Bool) (index : Std.Usize) :
-  Result (Bool × Bool × Bool)
-  := do
-  let i := Slice.len arguments
-  if index < i
-  then
-    let cv ← Slice.index_usize arguments index
-    let (has_true1, has_false1, has_unknown1) ←
-      match cv with
-      | typed_actor_context_tests.CfgValue.True =>
-        ok (true, has_false, has_unknown)
-      | typed_actor_context_tests.CfgValue.False =>
-        ok (has_true, true, has_unknown)
-      | typed_actor_context_tests.CfgValue.Unknown =>
-        ok (has_true, has_false, true)
-    let index1 ← index + 1#usize
-    typed_actor_context_tests.cfg_value_loop arguments has_true1 has_false1
-      has_unknown1 index1
-  else ok (has_true, has_false, has_unknown)
-partial_fixpoint
-
-/-- [check_domain::typed_actor_context_tests::cfg_value]:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 39:0-59:1
-    Visibility: public -/
-def typed_actor_context_tests.cfg_value
-  (operator : typed_actor_context_tests.CfgOperator)
-  (arguments : Slice typed_actor_context_tests.CfgValue) :
-  Result typed_actor_context_tests.CfgValue
-  := do
-  let (has_true, has_false, has_unknown) ←
-    typed_actor_context_tests.cfg_value_loop arguments false false false
-      0#usize
-  match operator with
-  | typed_actor_context_tests.CfgOperator.All =>
-    if has_false
-    then ok typed_actor_context_tests.CfgValue.False
-    else
-      if has_unknown
-      then ok typed_actor_context_tests.CfgValue.Unknown
-      else ok typed_actor_context_tests.CfgValue.True
-  | typed_actor_context_tests.CfgOperator.Any =>
-    if has_true
-    then ok typed_actor_context_tests.CfgValue.True
-    else
-      if has_unknown
-      then ok typed_actor_context_tests.CfgValue.Unknown
-      else ok typed_actor_context_tests.CfgValue.False
-  | typed_actor_context_tests.CfgOperator.Not =>
-    let i := Slice.len arguments
-    if i = 1#usize
-    then
-      let cv ← Slice.index_usize arguments 0#usize
-      typed_actor_context_tests.negate cv
-    else ok typed_actor_context_tests.CfgValue.Unknown
-
-/-- [check_domain::typed_actor_context_tests::is_test_target]:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 73:0-75:1
-    Visibility: public -/
-def typed_actor_context_tests.is_test_target
-  (autotests : Bool) (listed : Bool)
-  (place : typed_actor_context_tests.TestPlace) :
-  Result Bool
-  := do
-  if listed
-  then ok true
-  else
-    if autotests
-    then
-      match place with
-      | typed_actor_context_tests.TestPlace.TopLevel => ok true
-      | typed_actor_context_tests.TestPlace.DirectoryMain => ok true
-      | typed_actor_context_tests.TestPlace.Elsewhere => ok false
-    else ok false
-
-/-- [check_domain::typed_actor_context_tests::is_real_path_test]: loop 0:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 91:2-102:1
-    Visibility: public -/
-@[rust_loop]
-def typed_actor_context_tests.is_real_path_test_loop
-  (reached : Slice typed_actor_context_tests.Reached) (is_real : Bool)
-  (index : Std.Usize) :
-  Result Bool
-  := do
-  let i := Slice.len reached
-  if index < i
-  then
-    let body ← Slice.index_usize reached index
-    if body.behavior_test_kit
-    then ok false
-    else
-      let is_real1 ← if body.actor_test_kit
-                       then ok true
-                       else ok is_real
-      let index1 ← index + 1#usize
-      typed_actor_context_tests.is_real_path_test_loop reached is_real1 index1
-  else ok is_real
-partial_fixpoint
-
 /-- [check_domain::typed_actor_context_tests::is_real_path_test]:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 85:0-102:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 34:0-40:1
     Visibility: public -/
 def typed_actor_context_tests.is_real_path_test
-  (ignored : Bool) (reached : Slice typed_actor_context_tests.Reached) :
+  (file : typed_actor_context_tests.TestFile)
+  (test : typed_actor_context_tests.TestBody) :
   Result Bool
   := do
-  if ignored
-  then ok false
-  else typed_actor_context_tests.is_real_path_test_loop reached false 0#usize
+  if file.in_manifest
+  then
+    if file.mentions_cfg
+    then ok false
+    else
+      if test.ignored
+      then ok false
+      else
+        if test.actor_test_kit
+        then ok (¬ test.behavior_test_kit)
+        else ok false
+  else
+    if file.in_harness
+    then
+      if file.mentions_cfg
+      then ok false
+      else
+        if test.ignored
+        then ok false
+        else
+          if test.actor_test_kit
+          then ok (¬ test.behavior_test_kit)
+          else ok false
+    else ok false
 
 /-- [check_domain::typed_actor_context_tests::is_required]:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 122:0-127:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 60:0-65:1
     Visibility: public -/
 def typed_actor_context_tests.is_required
   (declared : typed_actor_context_tests.Declared) : Result Bool := do
@@ -161,7 +65,7 @@ def typed_actor_context_tests.is_required
   | typed_actor_context_tests.Declared.DynMethod => ok true
 
 /-- [check_domain::typed_actor_context_tests::is_missing]:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 129:0-131:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 67:0-69:1
     Visibility: public -/
 def typed_actor_context_tests.is_missing
   (point : typed_actor_context_tests.EntryPoint) : Result Bool := do
@@ -171,7 +75,7 @@ def typed_actor_context_tests.is_missing
   else ok false
 
 /-- [check_domain::typed_actor_context_tests::verdict]: loop 0:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 149:2-157:3
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 87:2-95:3
     Visibility: public -/
 @[rust_loop]
 def typed_actor_context_tests.verdict_loop
@@ -197,7 +101,7 @@ def typed_actor_context_tests.verdict_loop
 partial_fixpoint
 
 /-- [check_domain::typed_actor_context_tests::verdict]:
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 146:0-165:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 84:0-103:1
     Visibility: public -/
 def typed_actor_context_tests.verdict
   (points : Slice typed_actor_context_tests.EntryPoint) :

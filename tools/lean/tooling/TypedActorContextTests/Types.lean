@@ -20,42 +20,24 @@ set_option maxRecDepth 2048
 
 namespace check_domain
 
-/-- [check_domain::typed_actor_context_tests::CfgValue]
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 16:0-21:1
+/-- [check_domain::typed_actor_context_tests::TestFile]
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 15:0-22:1
     Visibility: public -/
-@[discriminant isize]
-inductive typed_actor_context_tests.CfgValue where
-| True : typed_actor_context_tests.CfgValue
-| False : typed_actor_context_tests.CfgValue
-| Unknown : typed_actor_context_tests.CfgValue
+structure typed_actor_context_tests.TestFile where
+  in_manifest : Bool
+  in_harness : Bool
+  mentions_cfg : Bool
 
-/-- [check_domain::typed_actor_context_tests::CfgOperator]
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 24:0-28:1
+/-- [check_domain::typed_actor_context_tests::TestBody]
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 26:0-30:1
     Visibility: public -/
-@[discriminant isize]
-inductive typed_actor_context_tests.CfgOperator where
-| All : typed_actor_context_tests.CfgOperator
-| Any : typed_actor_context_tests.CfgOperator
-| Not : typed_actor_context_tests.CfgOperator
-
-/-- [check_domain::typed_actor_context_tests::TestPlace]
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 63:0-69:1
-    Visibility: public -/
-@[discriminant isize]
-inductive typed_actor_context_tests.TestPlace where
-| TopLevel : typed_actor_context_tests.TestPlace
-| DirectoryMain : typed_actor_context_tests.TestPlace
-| Elsewhere : typed_actor_context_tests.TestPlace
-
-/-- [check_domain::typed_actor_context_tests::Reached]
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 79:0-82:1
-    Visibility: public -/
-structure typed_actor_context_tests.Reached where
+structure typed_actor_context_tests.TestBody where
+  ignored : Bool
   actor_test_kit : Bool
   behavior_test_kit : Bool
 
 /-- [check_domain::typed_actor_context_tests::Declared]
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 106:0-113:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 44:0-51:1
     Visibility: public -/
 @[discriminant isize]
 inductive typed_actor_context_tests.Declared where
@@ -64,14 +46,14 @@ inductive typed_actor_context_tests.Declared where
 | DynMethod : typed_actor_context_tests.Declared
 
 /-- [check_domain::typed_actor_context_tests::EntryPoint]
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 116:0-120:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 54:0-58:1
     Visibility: public -/
 structure typed_actor_context_tests.EntryPoint where
   declared : typed_actor_context_tests.Declared
   called : Bool
 
 /-- [check_domain::typed_actor_context_tests::Verdict]
-    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 134:0-144:1
+    Source: 'check-domain/src/typed_actor_context_tests.rs', lines 72:0-82:1
     Visibility: public -/
 @[discriminant isize]
 inductive typed_actor_context_tests.Verdict where
