@@ -48,25 +48,37 @@ impl SharedTables {
   /// Pekko (`actor/dungeon/Dispatch.scala:181-207`). What is sent before the
   /// serialization extension of the system exists, or while a serializer factory
   /// creates it, is delivered as it is. No lock is held.
-  pub(crate) fn verify_send(&self, message: Message) -> Result<Message, SerializationCheckFailed> {
-    let Some(check) = &self.serialization_check else {
+  ///
+  /// Nobody takes `message` once its copy is delivered. So a panic of its drop stays inside and is
+  /// logged, and the copy still arrives (#4178).
+  pub(crate) fn verify_send(self: &Arc<Self>, message: Message) -> Result<Message, SerializationCheckFailed> {
+    let Some(copy) = self.copy_to_deliver(&message)? else {
       return Ok(message);
+    };
+    Self::drop_untaken(message, || Some(Arc::clone(self)));
+    Ok(copy)
+  }
+
+  /// Returns the copy of `message` that is delivered in its place, or `None` when it is delivered itself.
+  fn copy_to_deliver(&self, message: &Message) -> Result<Option<Message>, SerializationCheckFailed> {
+    let Some(check) = &self.serialization_check else {
+      return Ok(None);
     };
     let letter = message.downcast_ref::<DeadLetter>();
-    let payload = letter.map_or(&message, DeadLetter::message);
+    let payload = letter.map_or(message, DeadLetter::message);
     if check.exempts(payload) {
-      return Ok(message);
+      return Ok(None);
     }
     let Some(serialization) = self.serialization(payload)? else {
-      return Ok(message);
+      return Ok(None);
     };
     let copy = check.verify(&serialization, payload, self.failure_catcher())?;
-    Ok(match letter {
+    Ok(Some(match letter {
       | Some(letter) => {
         Message::new(DeadLetter::from_message(copy, letter.sender().clone(), letter.recipient().clone()))
       },
       | None => copy.made_from(message.dead_letter_event()),
-    })
+    }))
   }
 
   fn serialization(&self, payload: &Message) -> Result<Option<Arc<Serialization>>, SerializationCheckFailed> {

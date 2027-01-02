@@ -52,6 +52,7 @@ use crate::kernel::{
   message::{AutoReceivedKind, Envelope, Message, MessageKind},
   routing::routed_endpoint::RoutedEndpoint,
   sync::{Arc, Weak},
+  UserValue,
 };
 
 #[cfg(test)]
@@ -585,6 +586,8 @@ impl ActorRef {
   pub(crate) fn catch_send(&self, mailbox: &Mailbox<ActorCell>, send: impl FnOnce() -> Option<SecondRefusal>) {
     // The mailbox of a router keeps a system message for the start (`RepointableActorRef.scala:292-303`).
     if mailbox.awaits_queue() && !matches!(self.endpoint(), Endpoint::Routed(_)) {
+      // A log handler may panic, and the message in `send` would go while that panic unwinds (#4178).
+      let _unsent = UserValue::new(send);
       return self.report_send_without_queue(mailbox);
     }
     let Some(catcher) = mailbox.failure_catcher() else {
