@@ -33,6 +33,7 @@ use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::UserValue;
 
 use self::event_filter_impl::{CauseType, EventFilterText, FilterCause};
+use crate::test_kit_extension::TestKitSettings;
 
 #[cfg(test)]
 #[path = "event_filter_test.rs"]
@@ -85,8 +86,9 @@ impl EventFilter {
   /// `occurrences`, which defaults to `usize::MAX` and so checks no count;
   /// [`with_occurrences`](Self::with_occurrences) narrows it to an exact
   /// number. The port ensures the system's listener is subscribed, arms its
-  /// registry, drives the system to idle, checks the count, and disarms the
-  /// filter.
+  /// registry, drives the system to idle, and waits at most the filter leeway
+  /// for the events that other threads are publishing. Then it checks the
+  /// count and disarms the filter.
   ///
   /// # Panics
   ///
@@ -95,8 +97,10 @@ impl EventFilter {
   pub fn intercept<R>(&self, system: &mut ActorSystem, body: impl FnOnce() -> R) -> R {
     let body = UserValue::new(body);
     let registry = registry_of(system).expect("the actor system has no event sink to intercept");
+    let settings = TestKitSettings::from_system(system);
+    let leeway = settings.dilated(settings.test_event_filter_leeway());
     let _listener = EventFilterListenerScope::enter(system, &registry);
-    registry.with_filters(slice::from_ref(self), system.uid(), || {
+    registry.with_filters(slice::from_ref(self), system.uid(), leeway, || {
       // The outcome belongs to this call until it returns.
       let mut outcome = DropOneByOne(Some(body.into_inner()()));
       system.run_until_idle();
