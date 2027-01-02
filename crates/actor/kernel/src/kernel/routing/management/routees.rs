@@ -18,6 +18,7 @@
 
 use alloc::vec::Vec;
 
+use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::routing::Routee;
 
 /// Reply to [`GetRoutees`](crate::kernel::routing::management::GetRoutees) carrying a
@@ -26,13 +27,13 @@ use crate::kernel::routing::Routee;
 /// Mirrors `org.apache.pekko.routing.Routees`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Routees {
-  routees: Vec<Routee>,
+  routees: DropOneByOne<Vec<Routee>>,
 }
 
 impl Routees {
   /// Creates a `Routees` reply containing `routees`.
   pub fn new(routees: Vec<Routee>) -> Self {
-    Self { routees }
+    Self { routees: DropOneByOne(routees) }
   }
 
   /// Returns a slice of the contained routees.
@@ -42,6 +43,6 @@ impl Routees {
 
   /// Consumes this reply and returns the underlying vector of routees.
   pub fn into_routees(self) -> Vec<Routee> {
-    self.routees
+    self.routees.into_inner()
   }
 }

@@ -33,6 +33,7 @@ use crate::kernel::executor::SharedTables;
 use crate::kernel::message::{Message, UntakenMessage};
 use crate::kernel::routing::{AskTimeoutError, CustomRoutee, Routee, RouterDeliveryError};
 use crate::kernel::sync::{Arc, Weak};
+use crate::kernel::UserValue;
 
 #[cfg(test)]
 #[path = "routees_test.rs"]
@@ -47,7 +48,8 @@ static SHUFFLED: DrawCount = DrawCount::new();
 /// Mirrors `org.apache.pekko.routing.TailChoppingRoutees`
 /// (`routing/TailChopping.scala:537-576`).
 pub(crate) struct TailChoppingRoutees {
-  routees: Arc<[Routee]>,
+  /// Each keeps the panic of its drop inside, as whoever lets go last drops them in one go (#4224).
+  routees: Arc<[UserValue<Routee>]>,
   within: Duration,
   interval: Duration,
   context: Option<Arc<dyn TaskExecutor>>,
@@ -63,11 +65,11 @@ impl TailChoppingRoutees {
     interval: Duration,
     context: Option<Arc<dyn TaskExecutor>>,
   ) -> Self {
-    Self { routees: Arc::from(routees), within, interval, context }
+    Self { routees: routees.iter().cloned().map(UserValue::new).collect(), within, interval, context }
   }
 
   fn system(&self) -> Option<Arc<SharedTables>> {
-    self.routees.iter().find_map(|routee| match routee {
+    self.routees.iter().find_map(|routee| match &**routee {
       | Routee::ActorRef(actor) => actor.system_tables(),
       | Routee::ActorSelection(selection) => selection.anchor().system_tables(),
       | Routee::Several(_) | Routee::Custom(_) | Routee::NoRoutee => None,
@@ -96,7 +98,9 @@ impl TailChoppingRoutees {
     system.map_or(Ok(()), |system| system.check_router_delay(self.interval))
   }
 
-  /// Asks the first routee, and each of the others an interval after the one before. When the delivery
+  /// Hands the first question to the dispatcher, and books the deadline of the delivery behind it, as the
+  /// original does (`TailChopping.scala:83-104`). Each of the other questions is an interval after the one
+  /// before. A dispatcher that refuses the first question ends the delivery without a deadline. When the delivery
   /// ends before that, the message goes here, also while the failure of `sender` unwinds, and the system
   /// of `dead_letters` logs a panic of its drop (#4178).
   fn deliver(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
@@ -139,27 +143,29 @@ impl TailChoppingRoutees {
       let cause = AskTimeoutError::new(format!("Ask timed out on [{sender_label}] after [{within_millis} ms]"));
       expire_request.complete(Message::new(Status::failure(cause)));
     });
-    let within_key = match system.arm_router_deadline(self.within, Some(&context), expire) {
-      | Ok(key) => key,
-      | Err(error) => {
-        let failure = error.map_or_else(|| Status::failure(RouterDeliveryError::SystemNotRunning), Status::failure);
-        request.complete(Message::new(failure));
-        return;
-      },
-    };
-    request.set_within_key(within_key);
+    let mut is_asked = false;
     message.give_to(|message| {
       let rounds = Rounds {
         system: Arc::downgrade(&system),
-        request,
+        request: Arc::clone(&request),
         routees: Arc::clone(&self.routees),
         order,
         message: DropOneByOne(Some(message)),
         interval: self.interval,
-        context,
+        context: Arc::clone(&context),
       };
-      rounds.start();
+      is_asked = rounds.start();
     });
+    if !is_asked {
+      return;
+    }
+    match system.arm_router_deadline(self.within, Some(&context), expire) {
+      | Ok(key) => request.set_within_key(key),
+      | Err(error) => {
+        let failure = error.map_or_else(|| Status::failure(RouterDeliveryError::SystemNotRunning), Status::failure);
+        request.complete(Message::new(failure));
+      },
+    }
   }
 }
 
@@ -168,7 +174,7 @@ impl TailChoppingRoutees {
 struct Rounds {
   system: Weak<SharedTables>,
   request: Arc<TailChoppingRequest>,
-  routees: Arc<[Routee]>,
+  routees: Arc<[UserValue<Routee>]>,
   order: Arc<Vec<usize>>,
   /// The message, which is there as long as its rounds. It may go while the failure of a routee unwinds.
   message: DropOneByOne<Option<Message>>,
@@ -181,13 +187,16 @@ impl Rounds {
   /// router's dispatcher at once (`LightArrayRevolverScheduler.scala:223-227`). A send
   /// returns nothing here, so the dispatcher reports a refusal instead of throwing it to
   /// the sender. A panic of that report reaches the sender in its place.
-  fn start(self) {
+  ///
+  /// Returns whether the dispatcher has taken the round.
+  fn start(self) -> bool {
     let (request, context) = (Arc::clone(&self.request), Arc::clone(&self.context));
     match submit(&context, Box::new(move || self.run())) {
-      | Ok(()) => {},
+      | Ok(()) => true,
       | Err(refusal @ SubmitFailure::Refused(_)) => {
         request.abandon();
         refusal.report_to(&context);
+        false
       },
       | Err(SubmitFailure::Unwound(payload)) => {
         request.abandon();
@@ -205,7 +214,7 @@ impl Rounds {
     let TailChoppingStep::SendTo(index) = step else {
       return;
     };
-    let routee = self.order.get(index).and_then(|&position| self.routees.get(position));
+    let routee = self.order.get(index).and_then(|&position| self.routees.get(position)).map(|routee| &**routee);
     if let (Some(routee @ (Routee::ActorRef(_) | Routee::ActorSelection(_))), Some(message)) =
       (routee, self.message.as_ref())
     {

@@ -5902,6 +5902,15 @@
     ],
     "scope": "SchedulerSetup \u3092\u5165\u308c\u305f\u30b7\u30b9\u30c6\u30e0\u3067 ActorSystem::scheduler\u30fb\u5f31\u3044\u53c2\u7167\u30fbactor \u306e context \u304c\u5de5\u5834\u306e\u4f5c\u3063\u305f\u30b9\u30b1\u30b8\u30e5\u30fc\u30e9\u3092\u8fd4\u3057\u3001\u30b7\u30b9\u30c6\u30e0\u3054\u3068\u306b\u5225\u306e\u5b9f\u4f53\u306b\u306a\u308a\u3001\u5165\u308c\u306a\u3044\u30b7\u30b9\u30c6\u30e0\u306f\u56de\u8ee2\u5f0f\u30b9\u30b1\u30b8\u30e5\u30fc\u30e9\u306e\u307e\u307e\u3067\u3042\u308b\u3053\u3068\u3092\u7167\u5408\u3059\u308b\u3002dyn Scheduler \u304b\u3089\u5177\u4f53\u306e\u578b\u3078\u623b\u305b\u308b\u3053\u3068\u3092\u4f7f\u3044\u3001\u5dee\u3057\u66ff\u3048\u305f ManualScheduler \u306e Scheduler \u3068\u3057\u3066\u306e\u4e88\u7d04\u30fb\u505c\u6b62\u30fb\u53d6\u6d88\u3092 .qnt \u3068 MBT \u3067\u7167\u5408\u3059\u308b\u3002"
   },
+  "routee-several-drop": {
+    "mbt": [
+      "several-values-drop"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/boundary/several_values_drop_boundary.qnt#invariant"
+    ],
+    "scope": "A Routee::Several that lets go of its custom routees drops each of them once and never ends the process, also when every drop panics (#4224)."
+  },
   "router-declaration": {
     "lean": [
       "tools/lean/product/RouterDeclaration/Proofs.lean#answers_one",

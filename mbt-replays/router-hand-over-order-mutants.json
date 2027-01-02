@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/router_hand_over_order_boundary.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/router_hand_over_order_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "kernel_crate::kernel::executor::executor_value::tests::router_hand_over_order_mbt_test::router_hand_over_order_mbt_rejects_each_mutant"
+}

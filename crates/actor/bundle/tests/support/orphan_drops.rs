@@ -36,6 +36,7 @@ use fraktor_actor_kernel::kernel::actor::logging::{Error, EventSink, LogEvent, L
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Identify, Props};
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::event::{ActorEventBus, EventClass};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::listeners::{Subscribe, Subscribers};
@@ -271,7 +272,7 @@ impl RoutingLogic for Group {
     if self.is_empty {
       return SelectedRoutee::Several(&[]);
     }
-    SelectedRoutee::Owned(Routee::Several(routees.to_vec()))
+    SelectedRoutee::Owned(Routee::Several(DropOneByOne(routees.to_vec())))
   }
 }
 
@@ -567,7 +568,7 @@ fn send_along(
       let router = Router::new(logic, routees.clone());
       catch_unwind(AssertUnwindSafe(|| match route {
         | Route::BroadcastMessage => router.route(Message::new(Broadcast::new(value)), sender, &dead_letters),
-        | Route::SeveralRoutees => Routee::Several(routees).send(Message::new(value), sender),
+        | Route::SeveralRoutees => Routee::Several(DropOneByOne(routees)).send(Message::new(value), sender),
         | Route::SelectedRoutees => SelectedRoutee::Several(&routees).send(Message::new(value), sender),
         | _ => router.route(Message::new(value), sender, &dead_letters),
       }))

@@ -104,6 +104,7 @@ mod pooled_ticket_test;
 mod receive_timeout_mbt_test;
 mod remote_watch_mbt_test;
 mod remote_watch_test;
+mod router_hand_over_order_mbt_test;
 mod router_mailbox_selection_mbt_test;
 mod started_head_leaves_mbt_test;
 mod started_head_leaves_test;

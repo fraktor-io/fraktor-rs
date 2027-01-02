@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/several_values_drop_boundary.qnt",
+  "main": "several_values_drop_boundary",
+  "invariant": "invariant",
+  "max_steps": 3,
+  "timeout_sec": 30,
+  "full_max_steps": 5,
+  "full_timeout_sec": 60
+}

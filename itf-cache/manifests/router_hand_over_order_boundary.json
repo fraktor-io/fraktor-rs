@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "router_hand_over_order_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/router_hand_over_order_boundary.qnt",
+      "trace": "itf-cache/traces/router_hand_over_order_boundary/init.itf.json",
+      "kind": "run",
+      "main": "router_hand_over_order_boundary",
+      "init": "init",
+      "seed": "0x4224",
+      "max_samples": 50,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "bd3f91983aa7c96db1b0bbb5588a41cb4a215693a9e75bbe807f91401c1d49b9",
+      "itf_json_hash": "4686e265532450d51b7987cebfe86a7681b70f974bb09abc3f079135b29fac25"
+    },
+    "router_hand_over_order_boundary/router_hand_over_order_rejects_each_mutant_book-first": {
+      "spec": "crates/actor/kernel/specs/boundary/router_hand_over_order_boundary.qnt",
+      "trace": "itf-cache/traces/router_hand_over_order_boundary/router_hand_over_order_rejects_each_mutant_book-first.itf.json",
+      "kind": "run",
+      "main": "router_hand_over_order_boundary",
+      "init": "init",
+      "seed": "0x4224",
+      "max_samples": 50,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "bd3f91983aa7c96db1b0bbb5588a41cb4a215693a9e75bbe807f91401c1d49b9",
+      "itf_json_hash": "4fb821a2561e446bbae381fefd34d3bbaef7b43c59fa415f13e49c60f9e226c3"
+    },
+    "router_hand_over_order_boundary/router_hand_over_order_rejects_each_mutant_start-in-one-batch": {
+      "spec": "crates/actor/kernel/specs/boundary/router_hand_over_order_boundary.qnt",
+      "trace": "itf-cache/traces/router_hand_over_order_boundary/router_hand_over_order_rejects_each_mutant_start-in-one-batch.itf.json",
+      "kind": "run",
+      "main": "router_hand_over_order_boundary",
+      "init": "init",
+      "seed": "0x4224",
+      "max_samples": 50,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "bd3f91983aa7c96db1b0bbb5588a41cb4a215693a9e75bbe807f91401c1d49b9",
+      "itf_json_hash": "c8759d75f1a1d27a8e5c8e401767a3bbce7a0304cad70ecf1d7ea2064e1d69db"
+    }
+  }
+}

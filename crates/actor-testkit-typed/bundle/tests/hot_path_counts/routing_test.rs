@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::ActorSystem},
+  drop_one_by_one::DropOneByOne,
   message::Message,
   routing::{
     consistent_hashing::{ConsistentHashMapping, ConsistentHashableEnvelope, ConsistentHashingRoutingLogic},
@@ -88,7 +89,7 @@ fn an_envelope_lends_its_hash_key() {
 
 #[test]
 fn broadcast_and_round_robin_select_without_allocating() {
-  let routees = [Routee::Several(vec![Routee::NoRoutee]), Routee::NoRoutee];
+  let routees = [Routee::Several(DropOneByOne(vec![Routee::NoRoutee])), Routee::NoRoutee];
   let message = Message::new(7_u32);
   let broadcast = BroadcastRoutingLogic::new();
   let round_robin = RoundRobinRoutingLogic::new();

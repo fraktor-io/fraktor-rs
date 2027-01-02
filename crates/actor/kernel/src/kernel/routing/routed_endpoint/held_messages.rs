@@ -16,34 +16,27 @@
 
 //! The messages a router holds while it starts.
 
-use alloc::vec::Vec;
+use alloc::collections::VecDeque;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::drop_one_by_one::DropOneByOne;
 use crate::kernel::message::Message;
+use crate::kernel::user_value::UserValue;
 
-/// The messages sent to a router before its start is over, with their senders, and the
-/// router they were sent to: what comes before its parent starts it, and what comes while it
-/// makes the queue of its head, starts its routees and runs its initial resize.
-///
-/// Mirrors the queue of the `UnstartedCell` that stands for a router until
-/// `RoutedActorCell.start` has returned (`RepointableActorRef.scala:112-133`).
-use core::mem;
+/// A router, with the messages sent to it while it starts and their senders.
 pub(crate) struct HeldMessages {
   pool: ActorRef,
-  messages: DropOneByOne<Vec<(Message, ActorRef)>>,
+  messages: DropOneByOne<VecDeque<(Message, ActorRef)>>,
   /// How many system messages lie on the list of the head without a run.
   system_sends: usize,
 }
 
-/// What [`HeldMessages::take`] gives the start to hand on.
-pub(crate) struct HeldBatch {
-  /// The router that everything was sent to.
-  pub(crate) pool: ActorRef,
-  /// How many system messages wait for a run of the head.
-  pub(crate) system_sends: usize,
-  /// The messages with their senders, in the order they were sent.
-  pub(crate) messages: DropOneByOne<Vec<(Message, ActorRef)>>,
+/// What the start hands on next.
+pub(crate) enum HandOn {
+  /// The run of the head for a system message, which is on its list.
+  SystemSend,
+  /// A message and its sender.
+  Message(UserValue<Message>, ActorRef),
 }
 
 impl HeldMessages {
@@ -52,9 +45,19 @@ impl HeldMessages {
     Self { pool, messages: DropOneByOne::default(), system_sends: 0 }
   }
 
+  /// Returns the router that everything was sent to.
+  pub(crate) const fn pool(&self) -> &ActorRef {
+    &self.pool
+  }
+
+  /// Returns how many system messages wait for a run of the head.
+  pub(crate) const fn system_sends(&self) -> usize {
+    self.system_sends
+  }
+
   /// Holds `message` from `sender`.
   pub(crate) fn hold(&mut self, message: Message, sender: ActorRef) {
-    self.messages.push((message, sender));
+    self.messages.push_back((message, sender));
   }
 
   /// Leaves the run for a system message, which is on the list of the head, to the start.
@@ -67,14 +70,22 @@ impl HeldMessages {
     self.messages.len()
   }
 
-  /// Returns whether the start has nothing to hand on.
-  pub(crate) fn is_empty(&self) -> bool {
-    self.messages.is_empty() && self.system_sends == 0
+  /// Takes the one thing that the start hands on next, and the router it is for. A system message goes
+  /// ahead of every message, also one that came while the message before was sent
+  /// (`RepointableActorRef.scala:224-250`).
+  pub(crate) fn take_next(&mut self) -> Option<(ActorRef, HandOn)> {
+    let next = if self.system_sends > 0 {
+      self.system_sends -= 1;
+      HandOn::SystemSend
+    } else {
+      let (message, sender) = self.messages.pop_front()?;
+      HandOn::Message(UserValue::new(message), sender)
+    };
+    Some((self.pool.clone(), next))
   }
 
-  /// Takes all that the start has to hand on.
-  pub(crate) fn take(&mut self) -> HeldBatch {
-    let (messages, system_sends) = (mem::take(&mut self.messages), mem::take(&mut self.system_sends));
-    HeldBatch { pool: self.pool.clone(), system_sends, messages }
+  /// Takes the messages with their senders, in the order they were sent.
+  pub(crate) fn into_messages(self) -> DropOneByOne<VecDeque<(Message, ActorRef)>> {
+    self.messages
   }
 }

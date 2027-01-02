@@ -1,0 +1,18 @@
+{
+  "issue": 4224,
+  "behavior": "A router that starts runs the system messages that a held message left ahead of the next held message (actor/RepointableActorRef.scala:224-250), and a tail-chopping delivery hands its first question to the dispatcher ahead of its deadline (routing/TailChopping.scala:83-113)",
+  "spec": "crates/actor/kernel/specs/boundary/router_hand_over_order_boundary.qnt",
+  "module": "router_hand_over_order_boundary",
+  "run": "systemMessageGoesBehindItsMessageTest",
+  "replay": "router-hand-over-order",
+  "evidence": {
+    "operation": "Hold messages in a pool router whose resizer sends a system message to the router at some of them, start the router, and send through a tail-chopping router whose dispatcher takes or refuses the first question",
+    "observation": "The order in which the messages are routed, the head runs its system messages, the dispatcher gets the question and the scheduler gets the deadline",
+    "pending": {
+      "quint": "Locally, quint test passes 4 runs, two of them for the broken steps; quint verify is left to CI, and no CI run is recorded yet",
+      "reach": "Locally, router_hand_over_order_follows_the_cached_walks passes on cached walks that take each of the 5 actions, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, router_hand_over_order_rejects_each_cached_mutant names the order that each of the two controls breaks; no CI run is recorded yet",
+      "before_fix": "Locally, with the kernel before the fix, the cached walks stop at the first difference of the log; no CI run is recorded"
+    }
+  }
+}

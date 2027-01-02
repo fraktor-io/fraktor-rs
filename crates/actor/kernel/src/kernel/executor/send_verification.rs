@@ -53,11 +53,15 @@ impl SharedTables {
   /// Nobody takes `message` once its copy is delivered. So a panic of its drop stays inside and is
   /// logged, and the copy still arrives (#4178).
   pub(crate) fn verify_send(self: &Arc<Self>, message: Message) -> Result<Message, SerializationCheckFailed> {
-    let Some(copy) = self.copy_to_deliver(&message)? else {
-      return Ok(message);
-    };
-    Self::drop_untaken(message, || Some(Arc::clone(self)));
-    Ok(copy)
+    // The envelope and the serializer of the user run while nobody has taken `message` (#4224).
+    let message = UserValue::new(message);
+    match self.copy_to_deliver(&message).transpose() {
+      | None => Ok(message.into_inner()),
+      | Some(copy) => {
+        Self::drop_untaken(message.into_inner(), || Some(Arc::clone(self)));
+        copy
+      },
+    }
   }
 
   /// Returns the copy of `message` that is delivered in its place, or `None` when it is delivered itself.
@@ -165,12 +169,13 @@ impl ActorRef {
 
   #[cold]
   fn verify_send(&self, mailbox: &Mailbox<ActorCell>, message: Message) -> Option<Message> {
+    let message = UserValue::new(message);
     let Some(shared) = mailbox.executor().and_then(|executor| executor.system_tables()) else {
-      return Some(message);
+      return Some(message.into_inner());
     };
     let mut verified = None;
     self.catch_send(mailbox, || {
-      verified = Some(shared.verify_send(message));
+      verified = Some(shared.verify_send(message.into_inner()));
       None
     });
     // Outside the catch, which would report the panic of a log handler as another failed send.

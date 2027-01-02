@@ -48,7 +48,7 @@ use crate::kernel::routing::Router;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use crate::kernel::user_value::UserValue;
 use fraktor_actor_port::{sync::LockFactory, PanicPayload};
-use held_messages::{HeldBatch, HeldMessages};
+use held_messages::{HandOn, HeldMessages};
 pub(crate) use resizable_pool::ResizablePool;
 pub(crate) use resize::Resize;
 
@@ -128,9 +128,10 @@ impl RoutedEndpoint {
     &self.head_mailbox
   }
 
-  /// Returns a snapshot of the router's current routees.
-  pub(crate) fn routees(&self) -> Vec<Routee> {
-    self.current().routees().to_vec()
+  /// Returns a snapshot of the router's current routees. It may be the last owner of those that the
+  /// router gives up meanwhile (#4224).
+  pub(crate) fn routees(&self) -> DropOneByOne<Vec<Routee>> {
+    DropOneByOne(self.current().routees().to_vec())
   }
 
   /// Replaces the router's routees with `routees`.
@@ -317,27 +318,24 @@ impl RoutedEndpoint {
   /// held and sent after the others. An error of the pool's resizer ends the
   /// sending, and the pool must then [abandon holding](Self::abandon_holding).
   ///
-  /// The runs of the system messages that came meanwhile go first, as `replaceWith` empties
-  /// `sysmsgQueue` ahead of the messages (`RepointableActorRef.scala:224-250`).
+  /// The runs of the system messages that wait go ahead of each message, as `replaceWith` empties
+  /// `sysmsgQueue` at first and again behind every single message (`RepointableActorRef.scala:224-250`).
   pub(crate) fn started(&self) -> Result<(), ActorError> {
     if !self.is_starting() {
       return Ok(());
     }
     let _senders_wait = self.head_mailbox.enter_start_lock();
     loop {
-      let (batch, finished) = self.starting.with(|starting| match starting {
-        | Some(held) if !held.is_empty() => (Some(held.take()), None),
-        | _ => (None, starting.take()),
+      let (next, finished) = self.starting.with(|starting| {
+        let next = starting.as_mut().and_then(HeldMessages::take_next);
+        let finished = if next.is_none() { starting.take() } else { None };
+        (next, finished)
       });
       drop(finished);
-      let Some(HeldBatch { pool, system_sends, messages }) = batch else {
-        return Ok(());
-      };
-      for _ in 0..system_sends {
-        pool.hand_on_waiting(&self.head_mailbox);
-      }
-      for (message, sender) in messages {
-        self.send_started(&pool, UserValue::new(message), sender)?;
+      match next {
+        | Some((pool, HandOn::SystemSend)) => pool.hand_on_waiting(&self.head_mailbox),
+        | Some((pool, HandOn::Message(message, sender))) => self.send_started(&pool, message, sender)?,
+        | None => return Ok(()),
       }
     }
   }
@@ -386,9 +384,9 @@ impl RoutedEndpoint {
   /// stays inside.
   pub(crate) fn abandon_holding(&self) {
     let held = self.starting.with(Option::take);
-    if let Some(HeldBatch { pool, system_sends, .. }) = held.map(|mut held| held.take()) {
-      for _ in 0..system_sends {
-        ignore_unwind(|| pool.hand_on_waiting(&self.head_mailbox));
+    if let Some(held) = held {
+      for _ in 0..held.system_sends() {
+        ignore_unwind(|| held.pool().hand_on_waiting(&self.head_mailbox));
       }
     }
   }
@@ -397,7 +395,7 @@ impl RoutedEndpoint {
   /// stops holding. Whoever sends after that finds the closed mailbox.
   pub(crate) fn take_held(&self) -> DropOneByOne<Vec<Envelope>> {
     let held = self.starting.with(Option::take);
-    let messages = held.map(|mut held| held.take().messages).unwrap_or_default();
+    let messages = held.map(HeldMessages::into_messages).unwrap_or_default();
     DropOneByOne(messages.into_iter().map(|(message, sender)| Envelope::without_recipient(message, sender)).collect())
   }
 

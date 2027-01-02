@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/several_values_drop_boundary.qnt",
+  "source": "crates/actor/bundle/tests/several_values_drop_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "several_values_drop_mbt_test",
+  "job": "quint",
+  "step": "Several values drop MBT",
+  "role": "negative",
+  "test": "several_values_drop_rejects_mutants"
+}

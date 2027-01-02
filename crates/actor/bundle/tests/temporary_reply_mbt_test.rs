@@ -45,6 +45,7 @@ use fraktor_actor_kernel::kernel::actor::error::{ActorKilledError, IllegalStateE
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Status, Terminated};
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::{AskError, AskFuture};
@@ -426,7 +427,7 @@ impl GatherFixture {
       },
       | (InitialRoutees::Several | InitialRoutees::NoRoutee, _) => {
         let routee = if matches!(initial_routees, InitialRoutees::Several) {
-          Routee::Several(vec![Routee::ActorRef(system.actor_of(props))])
+          Routee::Several(DropOneByOne(vec![Routee::ActorRef(system.actor_of(props))]))
         } else {
           Routee::NoRoutee
         };
