@@ -9418,6 +9418,15 @@
     ],
     "scope": "An upcast reference tells a real TestProbe messages of another type, and six of its checks return, name the type, or time out as the model says, also in a child process where every message panics as it is dropped. unhandled_messages_any of a real BehaviorTestKit and of a child shows the unhandled messages of both types in the order of the calls."
   },
+  "test-kit-partial-fisher": {
+    "mbt": [
+      "assertion-message-drop"
+    ],
+    "quint": [
+      "crates/actor-testkit-typed/bundle/specs/boundary/assertion_message_drop_boundary.qnt#invariant"
+    ],
+    "scope": "fish_for_message_pf of a real TestProbe fails with its own message when the fisher has no outcome for a message, also when the drops of the messages and of the value that the fisher owns panic. Each value is dropped once, and the other tests of the binary go on (#4178)."
+  },
   "test-kit-runtime": {
     "pbt": [
       "crates/actor-testkit-typed/bundle/tests/actor_test_kit_test.rs#a_kit_waits_for_a_system_that_runs_on_tokio"
