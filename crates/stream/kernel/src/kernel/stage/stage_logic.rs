@@ -101,6 +101,9 @@ pub struct StageLogic {
 }
 
 impl StageLogic {
+  /// The label of a stage that nobody has labelled.
+  pub(crate) const UNNAMED: &'static str = "stage";
+
   /// Creates a stage logic with `in_connections` and `out_connections`.
   #[must_use]
   pub fn new(in_connections: Vec<usize>, out_connections: Vec<usize>) -> Self {
@@ -277,14 +280,18 @@ impl StageLogic {
   /// The stage in a log: the label, which stands for the class name, and the most specific name of
   /// the attributes (`GraphStageLogic.toString`, `GraphStage.scala:1870-1880`).
   pub(crate) fn log_name(&self) -> String {
-    let label = self.label();
-    self.attribute_name.as_ref().map_or_else(|| String::from(label), |name| format!("{label}-{name}"))
+    Self::name_of(self.label.as_deref(), self.attribute_name.as_deref())
+  }
+
+  fn name_of(label: Option<&str>, attribute_name: Option<&str>) -> String {
+    let label = label.unwrap_or(Self::UNNAMED);
+    attribute_name.map_or_else(|| String::from(label), |name| format!("{label}-{name}"))
   }
 
   /// Returns the diagnostic label of this stage: the one it set, or else the name of its type.
   #[must_use]
   pub fn label(&self) -> &str {
-    self.label.as_deref().unwrap_or("stage")
+    self.label.as_deref().unwrap_or(Self::UNNAMED)
   }
 
   /// Sets the [`SupervisionDecider`] for this stage.
@@ -656,6 +663,7 @@ impl StageLogic {
       reading.release(outcome);
     }
     StreamError::release_each(outcome, self.deferred_cancels.drain(..));
-    self.async_parts.close(outcome);
+    let (label, attribute_name) = (self.label.as_deref(), self.attribute_name.as_deref());
+    self.async_parts.close(|| Self::name_of(label, attribute_name), outcome);
   }
 }

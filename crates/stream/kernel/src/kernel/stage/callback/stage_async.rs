@@ -24,9 +24,9 @@ use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, FunctionRef, Pois
 
 use super::{AsyncCallback, AsyncCallbackLifecycle, CallbackHandler, CallbackShared, StopLeftovers};
 use crate::kernel::{
-  error::StreamError,
+  error::{StreamDetachedError, StreamError},
   materializer::SubFusingActorMaterializer,
-  stage::AsyncBinding,
+  stage::{AsyncBinding, StageLogic},
   stage_actor::{StageActor, StageActorError, StageActorReceive, StreamSupervisor},
   sync::Arc,
 };
@@ -113,7 +113,7 @@ impl StageAsync {
     let callback = AsyncCallback::new(&shared);
     if self.closed {
       let mut dropped = Ok(());
-      StopLeftovers::release(vec![shared.close_intake()], &mut dropped, |_| {});
+      StopLeftovers::release(vec![shared.close_intake()], CallbackShared::<()>::detached, &mut dropped, |_| {});
       StreamError::raise(dropped);
     } else if let Some(binding) = &self.binding {
       shared.start(binding);
@@ -136,10 +136,12 @@ impl StageAsync {
     self.shared_env.as_ref()?.sub_fusing_materializer.as_ref()
   }
 
-  /// Stops every callback and releases them (`afterPostStop`, `GraphStage.scala:1654-1667`): the
-  /// intake of every callback closes before any feedback fails, any held value drops or any
-  /// waiter is notified. `outcome` keeps the first panic of a destructor.
-  pub(crate) fn close(&mut self, outcome: &mut Result<(), StreamError>) {
+  /// Stops the actors of the stage, and then every callback (`afterPostStop`, `GraphStage.scala:1654-1667`).
+  ///
+  /// The intake of every callback closes before any feedback fails, and a waiter is notified once
+  /// everything that the callbacks hold has dropped. `stage` names the stage in the error of its
+  /// feedbacks. `outcome` keeps the first panic of a destructor.
+  pub(crate) fn close(&mut self, stage: impl FnOnce() -> String, outcome: &mut Result<(), StreamError>) {
     if self.closed {
       return;
     }
@@ -148,18 +150,19 @@ impl StageAsync {
     let Some(rare) = &mut self.rare else {
       return;
     };
+    for (supervisor, function_ref) in mem::take(&mut rare.owned_refs) {
+      StreamError::release(outcome, || supervisor.remove_function_ref(&function_ref));
+    }
+    for actor in mem::take(&mut rare.owned_actors) {
+      StreamError::release(outcome, || Self::poison(&actor));
+    }
+    if let Some(actor) = &mut rare.stage_actor {
+      actor.stop(outcome);
+    }
     let leftovers: Vec<StopLeftovers> = rare.lifecycles().map(AsyncCallbackLifecycle::close).collect();
     let released = mem::take(&mut rare.callbacks);
-    StopLeftovers::release(leftovers, outcome, |outcome| {
-      for (supervisor, function_ref) in mem::take(&mut rare.owned_refs) {
-        StreamError::release(outcome, || supervisor.remove_function_ref(&function_ref));
-      }
-      for actor in mem::take(&mut rare.owned_actors) {
-        StreamError::release(outcome, || Self::poison(&actor));
-      }
-      if let Some(actor) = &mut rare.stage_actor {
-        actor.stop(outcome);
-      }
+    let detached = || StreamError::no_stack_trace(StreamDetachedError::of_stage(&stage()));
+    StopLeftovers::release(leftovers, detached, outcome, |outcome| {
       StreamError::release_each(outcome, released);
     });
     self.clean_up_substreams(None, outcome);
@@ -203,7 +206,9 @@ impl StageAsync {
     outcome: &mut Result<(), StreamError>,
   ) {
     let leftovers = ports.iter().map(|(_, callback)| callback.close()).collect();
-    StopLeftovers::release(leftovers, outcome, |outcome| StreamError::release_each(outcome, ports));
+    StopLeftovers::release(leftovers, CallbackShared::<()>::detached, outcome, |outcome| {
+      StreamError::release_each(outcome, ports);
+    });
   }
 
   /// Closes every open substream port, failing it with `failure` if any
@@ -303,7 +308,7 @@ impl Drop for StageAsync {
   /// A panic of a destructor ends here, because a sibling of this stage may be unwinding already.
   fn drop(&mut self) {
     let mut outcome = Ok(());
-    self.close(&mut outcome);
+    self.close(|| String::from(StageLogic::UNNAMED), &mut outcome);
     StreamError::run_cleanup(move || outcome);
   }
 }

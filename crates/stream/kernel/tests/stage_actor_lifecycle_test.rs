@@ -45,7 +45,7 @@ use fraktor_stream_kernel::kernel::{
   error::{StreamDetachedError, StreamError},
   interpreter::{Connection, GraphInterpreter},
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{callback::AsyncFeedback, InHandler, OutHandler, StageContext, StageLogic},
   stage_actor::{StageActorReceive, StreamSupervisor},
 };
 use support::TestSystem;
@@ -86,6 +86,7 @@ fn interpreter(supervisor: &StreamSupervisor, behaviour_token: Arc<()>) -> (Grap
   let mut upstream = StageLogic::new(vec![], vec![0]);
   upstream.set_out_handler(0, Box::new(Upstream));
   let mut stage = StageLogic::new(vec![0], vec![]);
+  stage.set_label("stopping");
   stage.set_in_handler(0, Box::new(Ignore));
   stage.set_pre_start(move |cx| {
     cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)?;
@@ -390,4 +391,49 @@ fn a_panicking_stage_actor_behaviour_drop_cannot_leave_feedback_pending() {
   let error = feedback.value().expect("feedback was settled").expect_err("stage stopped");
   assert!(error.downcast_ref::<StreamDetachedError>().is_some());
   assert_eq!(wake.wakes_after_release.load(Ordering::SeqCst), 1);
+}
+
+/// Notes in its `Drop` how many of the feedbacks have an outcome.
+struct NotesOutcomes {
+  feedbacks: Arc<Mutex<Vec<AsyncFeedback>>>,
+  settled: Arc<Mutex<Option<usize>>>,
+}
+
+impl Drop for NotesOutcomes {
+  fn drop(&mut self) {
+    let settled =
+      self.feedbacks.lock().expect("feedbacks").iter().filter(|feedback| feedback.value().is_some()).count();
+    *self.settled.lock().expect("settled") = Some(settled);
+  }
+}
+
+/// `afterPostStop` stops the stage actor first, and then fails every waiting feedback with one exception that names
+/// the stage (`GraphStage.scala:1654-1667,1677-1678`).
+#[test]
+fn the_stage_actor_stops_before_the_feedbacks_fail_with_one_error() {
+  let (system, supervisor) = TestSystem::start("StageActorLifecycle-detached");
+  let (mut interpreter, reference) = interpreter(&supervisor, Arc::new(()));
+  let feedbacks = Arc::new(Mutex::new(Vec::new()));
+  let settled = Arc::new(Mutex::new(None));
+  let notes = NotesOutcomes { feedbacks: feedbacks.clone(), settled: settled.clone() };
+  let waiting = interpreter
+    .with_stage_context(1, move |cx| {
+      cx.get_stage_actor(StageActorReceive::new(move |_, _, _| {
+        let _notes = &notes;
+        Ok(())
+      }))
+      .expect("stage actor");
+      [0, 1].map(|_| cx.async_callback(|_, ()| Ok(())).invoke_with_feedback(()))
+    })
+    .expect("active stage");
+  feedbacks.lock().expect("feedbacks").extend(waiting);
+  interpreter.finish();
+
+  assert!(system.is_actor_terminated(&reference));
+  assert_eq!(*settled.lock().expect("settled"), Some(0), "a feedback failed before the stage actor stopped");
+  let feedbacks = feedbacks.lock().expect("feedbacks");
+  let [first, second] = [0, 1].map(|index| feedbacks[index].value().expect("settled").expect_err("stage stopped"));
+  assert!(first.same_instance(&second), "each feedback failed with an error of its own");
+  assert!(first.downcast_ref::<StreamDetachedError>().is_some());
+  assert_eq!(first.to_string(), "Stage with GraphStageLogic stopping stopped before async invocation was processed");
 }

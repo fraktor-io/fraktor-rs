@@ -152,7 +152,8 @@ impl<T: Send + 'static> SourceStage for BoundedQueueStage<T> {
     logic.set_post_stop_fallible(move || {
       let discarded = stop_core.with(|inner| {
         if !matches!(inner.state, BoundedState::Done(_)) {
-          inner.state = BoundedState::Done(QueueOfferResult::Failure(StreamError::no_stack_trace(StreamDetachedError)));
+          inner.state =
+            BoundedState::Done(QueueOfferResult::Failure(StreamError::no_stack_trace(StreamDetachedError::default())));
         }
         mem::take(&mut inner.buffer)
       });
