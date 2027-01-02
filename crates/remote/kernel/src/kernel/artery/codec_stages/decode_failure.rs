@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The cause in the log of a message that is not read (Codecs.scala:695-706).
+//! The cause in the log of a message that is not read
+//! (`remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:695-706`).
 
 use core::fmt::{Display, Formatter, Result};
 
