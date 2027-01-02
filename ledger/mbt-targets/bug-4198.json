@@ -7,7 +7,7 @@
   "replay": "stream-closing-push-order",
   "evidence": {
     "operation": "Run source ~> relay ~> sink on a GraphInterpreter with an event limit of one. The source ends together with its last element, and the relay passes the element on, completes itself, ignores it, fails itself or throws",
-    "observation": "The handler that each event calls, the state of both ports, the elements of the sink, and whether an event still waits",
+    "observation": "The handler that each event calls, the state of both ports, the number of elements received by the sink, and whether an event still waits",
     "pending": {
       "quint": "Locally, quint test passes 13 runs, four of them for the broken steps, and quint run finds no violation in 2000 traces of 10 steps. quint verify has not run locally; no CI run is recorded yet",
       "reach": "Locally, closing_push_order_follows_the_cached_runs passes at time factors 1 and 3, with the relay in on_push, in a read, and on the two paths of its own; no CI run is recorded yet",
