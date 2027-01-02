@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "entries": {
+    "unsent_message_drop_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/unsent_message_drop_boundary.qnt",
+      "trace": "itf-cache/traces/unsent_message_drop_boundary/init.itf.json",
+      "kind": "run",
+      "main": "unsent_message_drop_boundary",
+      "init": "init",
+      "seed": "0x4178",
+      "max_samples": 100,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "18c20ad6d65cf1c9b0eb29e903d225d827f9a1603c2b5354acd16978a7822e55",
+      "itf_json_hash": "44d0a9c962f9af867611ead8ed7bec9a912443486d51495662a93384a7307e8a"
+    },
+    "unsent_message_drop_boundary/mutantStepFirstMessageLeaks": {
+      "spec": "crates/actor/kernel/specs/boundary/unsent_message_drop_boundary.qnt",
+      "trace": "itf-cache/traces/unsent_message_drop_boundary/mutantStepFirstMessageLeaks.itf.json",
+      "kind": "run",
+      "main": "unsent_message_drop_boundary",
+      "init": "init",
+      "step": "mutantStepFirstMessageLeaks",
+      "seed": "0x4178",
+      "max_samples": 100,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "18c20ad6d65cf1c9b0eb29e903d225d827f9a1603c2b5354acd16978a7822e55",
+      "itf_json_hash": "69f08555e44ffcd3a0d242b5e59795abdcaa244be5ff3c0ca0f63f1a4e34c9da"
+    },
+    "unsent_message_drop_boundary/mutantStepInterceptorEndsTheProcess": {
+      "spec": "crates/actor/kernel/specs/boundary/unsent_message_drop_boundary.qnt",
+      "trace": "itf-cache/traces/unsent_message_drop_boundary/mutantStepInterceptorEndsTheProcess.itf.json",
+      "kind": "run",
+      "main": "unsent_message_drop_boundary",
+      "init": "init",
+      "step": "mutantStepInterceptorEndsTheProcess",
+      "seed": "0x4178",
+      "max_samples": 100,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "18c20ad6d65cf1c9b0eb29e903d225d827f9a1603c2b5354acd16978a7822e55",
+      "itf_json_hash": "c01511a618b4a3c77e8c983be8f51f5bba98df744c27dad77d074ade7e1f20c2"
+    },
+    "unsent_message_drop_boundary/mutantStepLogHandlerEndsTheProcess": {
+      "spec": "crates/actor/kernel/specs/boundary/unsent_message_drop_boundary.qnt",
+      "trace": "itf-cache/traces/unsent_message_drop_boundary/mutantStepLogHandlerEndsTheProcess.itf.json",
+      "kind": "run",
+      "main": "unsent_message_drop_boundary",
+      "init": "init",
+      "step": "mutantStepLogHandlerEndsTheProcess",
+      "seed": "0x4178",
+      "max_samples": 100,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "18c20ad6d65cf1c9b0eb29e903d225d827f9a1603c2b5354acd16978a7822e55",
+      "itf_json_hash": "72e388f9fe219eb7fd55eb343763498083e0db0b2ccd0682e334dabdacb47ea6"
+    }
+  }
+}

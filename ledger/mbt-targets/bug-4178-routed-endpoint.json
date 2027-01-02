@@ -1,0 +1,18 @@
+{
+  "issue": 4178,
+  "behavior": "The exception of a resizer, an interceptor or a log handler leaves the send to a router, and the message that nobody got is given up. It ends the send alone, never the process (routing/RoutedActorCell.scala:145-150, routing/Resizer.scala:302-309, actor/RepointableActorRef.scala:267-290)",
+  "spec": "crates/actor/kernel/specs/boundary/unsent_message_drop_boundary.qnt",
+  "module": "unsent_message_drop_boundary",
+  "run": "interceptorFailsTest",
+  "replay": "unsent-message-drop",
+  "evidence": {
+    "operation": "Send a message for a routee or for the head to a router that is starting or has started, and let the handler of the lock warning, the interceptor or the resizer fail while the send still holds the message, whose drop panics too",
+    "observation": "The process goes on, the message is dropped once, and a failure in the send itself is logged",
+    "pending": {
+      "quint": "Locally, quint test passes 6 runs, three of them for the broken steps; quint verify is left to CI, and no CI run is recorded yet",
+      "reach": "Locally, unsent_message_drop_matches_cached_walks passes on cached walks that take each of the 9 actions, at time factors 1 and 3; no CI run is recorded yet",
+      "rust": "Locally, unsent_message_drop_rejects_cached_mutants names the step and the field of each of the three controls; no CI run is recorded yet",
+      "before_fix": "Locally, with the kernel before the fix, the cached walks end the test process with SIGABRT; no CI run is recorded"
+    }
+  }
+}
