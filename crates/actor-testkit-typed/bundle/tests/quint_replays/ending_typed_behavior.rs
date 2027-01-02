@@ -61,6 +61,7 @@ use crate::{
   frail::{Frail, Journal},
   kept_deliveries::KeptDeliveries,
   typed_behavior_drop_mbt_test::supervised,
+  unrun_behavior::making,
   waiting_adaptation::adapting,
   waiting_unstash::{self, deferring},
   worker_pool::WorkerPool,
@@ -116,6 +117,11 @@ pub(crate) enum Surface {
   SpawnedAdapters,
   /// The functions of two registered adapters. [`Ending::Replace`] registers others in their place.
   RegisteredAdapters,
+  /// The factory of a deferred behavior that a handler returns. The factory panics.
+  ReturnedFactory,
+  /// The factories of two children. The name of the first one is taken, and that of the second one is
+  /// illegal. With [`Ending::Replace`] the actor catches both refusals.
+  RefusedChildren,
 }
 
 impl Surface {
@@ -146,9 +152,17 @@ impl Surface {
     )
   }
 
+  /// Every behavior that never runs. Its values go while another panic unwinds.
+  pub(crate) const fn never_runs(self) -> bool {
+    matches!(self, Self::ReturnedFactory | Self::RefusedChildren)
+  }
+
   /// Every place that keeps the panics inside, because it has nobody to tell.
   pub(crate) const fn is_silent(self) -> bool {
-    self.is_delivery() || self.is_adaptation() || matches!(self, Self::StartingGuardian | Self::WaitingUnstash)
+    self.is_delivery()
+      || self.is_adaptation()
+      || self.never_runs()
+      || matches!(self, Self::StartingGuardian | Self::WaitingUnstash)
   }
 
   /// The command protocol of these actors has no message that ends them.
@@ -318,6 +332,7 @@ impl Target {
       },
       | Surface::WaitingUnstash => deferring(ctx, &self.journal),
       | surface if surface.is_adaptation() => adapting(ctx, &self.journal, (surface, self.ending), self.next()),
+      | surface if surface.never_runs() => making(ctx, &self.journal, (surface, self.ending), self.next()),
       // The other targets are controllers of reliable delivery.
       | _ => Behaviors::empty(),
     }
