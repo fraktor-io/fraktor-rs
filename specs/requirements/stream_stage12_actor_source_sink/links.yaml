@@ -59,6 +59,7 @@ scenarios:
     - actorSinkDirectTargetTerminationTest
     - actorSinkAbruptTest
     - actorSinkFailTest
+    - actorSinkInitFailureTest
     - actorSinkRefusesTargetWithoutClassicTest
     - actorAckSinkRefusesTargetWithoutClassicTest
     - actorAckSourceRefusesTargetWithoutClassicTest
@@ -75,6 +76,7 @@ scenarios:
     - refuseTargetWithoutClassic
     - sinkSendElementNoBackpressure
     - sinkSendInit
+    - sinkInitFails
     - sinkBufferElementWhileAwaitingAck
     - sinkUpstreamCompleteDeferred
     - sinkReceiveAck
@@ -97,6 +99,20 @@ negative_control_runs:
   bugSinkHidesStageTest:
     ears_ids:
     - EARS-TAS-003
+    breaks:
+    - stageIsSender
+    mbt_replays:
+    - mbt-replays/stream-typed-actor-source-sink-mutants.json
+  bugSinkLosesStageAfterFailedInitTest:
+    ears_ids:
+    - EARS-TAS-003
+    breaks:
+    - stageIsSender
+    mbt_replays:
+    - mbt-replays/stream-typed-actor-source-sink-mutants.json
+  bugSourceAckNamesStageTest:
+    ears_ids:
+    - EARS-TAS-001
     breaks:
     - stageIsSender
     mbt_replays:
