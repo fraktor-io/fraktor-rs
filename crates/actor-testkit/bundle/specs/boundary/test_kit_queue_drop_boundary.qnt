@@ -18,7 +18,7 @@
 // when it is empty.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:86, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:135-157, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:172-183, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:219-223, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:265-275, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:300-332, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:412-414, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:35, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:45-60, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:97-113, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/LoggingTestKitImpl.scala:98-121, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/LoggingTestKitImpl.scala:166-167, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:122-140, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:175, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:414-437, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:659-665, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:684-690, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:736-765, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:786-815, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:828-836, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:844-863, testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:126-138, testkit/src/main/scala/org/apache/pekko/testkit/package.scala:25-45, testkit/src/main/scala/org/apache/pekko/testkit/TestFSMRef.scala:66-90, testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:48-51, testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:94-134
+// impl: actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:86, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:135-157, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:172-183, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:219-223, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:265-275, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:300-332, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:375-402, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:412-414, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:35, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:45-60, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:97-113, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/LoggingTestKitImpl.scala:98-121, actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/LoggingTestKitImpl.scala:166-167, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:122-140, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:175, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:414-437, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:659-665, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:684-690, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:736-765, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:786-815, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:828-836, testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:844-863, testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:126-138, testkit/src/main/scala/org/apache/pekko/testkit/package.scala:25-45, testkit/src/main/scala/org/apache/pekko/testkit/TestFSMRef.scala:66-90, testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:48-51, testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:94-134
 // spec: actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/TestProbeSpec.scala:44-46, actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/TestProbeSpec.scala:137-157, actor-testkit-typed/src/test/scala/org/apache/pekko/actor/testkit/typed/scaladsl/BehaviorTestKitSpec.scala:422, testkit/src/test/scala/org/apache/pekko/testkit/TestProbeSpec.scala:126-159, testkit/src/test/scala/org/apache/pekko/testkit/TestProbeSpec.scala:223-227, testkit/src/test/scala/org/apache/pekko/testkit/TestTimeSpec.scala:38-42, testkit/src/test/scala/org/apache/pekko/testkit/TestFSMRefSpec.scala:41-65
 // Differences: a value may fail as it is dropped, which the garbage collector never does.
 module test_kit_queue_drop_rules {
@@ -106,9 +106,10 @@ module test_kit_queue_drop_boundary {
   pure val BRINGS_TWO: Set[Call] = Set(ExpectAllClassOf)
 
   // fraktor-added: the calls that are given a value: the expected one, the result of a block, a message of
-  // another type, a callback, or what a machine should get.
-  pure val BRINGS_ONE: Set[Call] = Set(ExpectOther, TellOtherType, BlockTooQuick, BlockTooSlow, ReceiveOtherType,
-    InterceptTooMany, FilterEventsTooMany, RepeatFails, RefuseLateStart, RefuseZeroInterval, ExpectTooFewEvents,
+  // another type, a callback, what a machine should get, or what a block that never runs or an assertion
+  // that still fails owns (#4178).
+  pure val BRINGS_ONE: Set[Call] = Set(ExpectOther, TellOtherType, BlockTooQuick, BlockTooSlow, BlockTooLate,
+    AssertGivesUp, ReceiveOtherType, InterceptTooMany, FilterEventsTooMany, RepeatFails, RefuseLateStart, RefuseZeroInterval, ExpectTooFewEvents,
     ExpectTooManyEvents, SetState, StartSingleTimer, StartDelayTimer, StartRateTimer)
 
   // fraktor-added: whether the test has an owner, and still holds it.
@@ -130,6 +131,8 @@ module test_kit_queue_drop_boundary {
     | TellOtherType
     | BlockTooQuick
     | BlockTooSlow
+    | BlockTooLate
+    | AssertGivesUp
     | ReceiveOtherType
     | PickFails
     | ExpectAllOf
@@ -202,6 +205,7 @@ module test_kit_queue_drop_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:219-223
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:265-275
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:300-332
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:375-402
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:45-60
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestInboxImpl.scala:97-113
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:414-437
@@ -219,7 +223,7 @@ module test_kit_queue_drop_boundary {
   pure def callsOf(owner: Owner): Set[Call] = match owner {
     | Probe =>
       Set(ExpectNothing, ExpectOther, ReceiveTooMany, FishInVain, FishIgnoresAll, FishRefused, FisherPanics,
-        TellOtherType, BlockTooQuick, BlockTooSlow)
+        TellOtherType, BlockTooQuick, BlockTooSlow, BlockTooLate, AssertGivesUp)
     | Inbox => Set(ExpectOther, ReceiveOtherType)
     | Kit =>
       Set(ExpectNothing, ReceiveTooMany, PickFails, ExpectAllOf, ExpectAllClassOf, BlockTooQuick, BlockTooSlow,
@@ -541,6 +545,10 @@ module test_kit_queue_drop_boundary {
   // fraktor-added: negative control, a `within` that drops the result of its block while the missed time unwinds.
   action mutantBlockResultAborts: bool = abortIn(Set(Probe, Kit), Set(BlockTooQuick, BlockTooSlow))
 
+  // fraktor-added: negative control, the defect of #4178: a `within` that drops its block, or an `awaitAssert` that
+  // drops its assertion, while the failure of the call unwinds.
+  action mutantGivenFunctionAborts: bool = abortIn(Set(Probe), Set(BlockTooLate, AssertGivesUp))
+
   // fraktor-added: negative control, event filters that drop the result of the block while the wrong count unwinds.
   action mutantInterceptedResultAborts: bool = abortIn(Set(Kit), Set(InterceptTooMany, FilterEventsTooMany))
 
@@ -594,6 +602,9 @@ module test_kit_queue_drop_boundary {
 
   // fraktor-added: walks that may take the mutant.
   action mutantStepBlockResultAborts: bool = any { step, mutantBlockResultAborts }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepGivenFunctionAborts: bool = any { step, mutantGivenFunctionAborts }
 
   // fraktor-added: walks that may take the mutant.
   action mutantStepInterceptedResultAborts: bool = any { step, mutantInterceptedResultAborts }
@@ -653,6 +664,18 @@ module test_kit_queue_drop_boundary {
     .then(failWith(BlockTooQuick))
     .then(failWith(BlockTooSlow))
     .expect(state.dropped == 2 and state.waiting == 1 and state.shown == 2 and invariant)
+    .then(receive)
+    .expect(state.handed == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:135-157
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestProbeImpl.scala:375-402
+  // fraktor-added: the block that never runs and the assertion that gives up go, and what waits stays.
+  run givenFunctionsGoTest = init
+    .then(openAs(Probe))
+    .then(arrive)
+    .then(failWith(BlockTooLate))
+    .then(failWith(AssertGivesUp))
+    .expect(state.dropped == 2 and state.waiting == 1 and state.shown == 2 and state.othersRun and invariant)
     .then(receive)
     .expect(state.handed == 1 and invariant)
 
@@ -896,6 +919,12 @@ module test_kit_queue_drop_boundary {
   run bugBlockResultAbortsTest = init
     .then(openAs(Kit))
     .then(mutantBlockResultAborts)
+    .expect(not(testsGoOn(view(state))))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run bugGivenFunctionAbortsTest = init
+    .then(openAs(Probe))
+    .then(mutantGivenFunctionAborts)
     .expect(not(testsGoOn(view(state))))
 
   // fraktor-added: the negative control breaks the invariant.

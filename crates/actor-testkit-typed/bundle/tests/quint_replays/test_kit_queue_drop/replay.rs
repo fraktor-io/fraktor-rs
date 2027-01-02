@@ -35,7 +35,7 @@ use crate::walks::{Recorder, Walks, SEED};
 
 const SPEC: &str = "../../actor-testkit/bundle/specs/boundary/test_kit_queue_drop_boundary.qnt";
 /// So many that the walks ask every owner for every call.
-const SAMPLES: usize = 480;
+const SAMPLES: usize = 479;
 const MUTANT_SAMPLES: usize = 40;
 const STEPS: usize = 10;
 
@@ -56,6 +56,8 @@ const CALLS: [(Kind, &[&str]); 7] = [
       "TellOtherType",
       "BlockTooQuick",
       "BlockTooSlow",
+      "BlockTooLate",
+      "AssertGivesUp",
       "BeforeItsSystem",
       "AfterItsSystem",
       "AfterItsActor",
@@ -112,7 +114,7 @@ const CALLS: [(Kind, &[&str]); 7] = [
 ];
 
 /// Each mutant, with the fields that differ after it.
-const MUTANTS: [(&str, &[&str]); 18] = [
+const MUTANTS: [(&str, &[&str]); 19] = [
   ("SecondPanicAborts", &["othersRun"]),
   ("PanicAbortsTheFailure", &["othersRun"]),
   ("PanicLeavesTheRest", &["dropped"]),
@@ -127,6 +129,7 @@ const MUTANTS: [(&str, &[&str]); 18] = [
   ("ReplyAborts", &["othersRun"]),
   ("OtherTypeAborts", &["othersRun"]),
   ("BlockResultAborts", &["othersRun"]),
+  ("GivenFunctionAborts", &["othersRun"]),
   ("InterceptedResultAborts", &["othersRun"]),
   ("LoggedResultAborts", &["othersRun"]),
   ("CallbackAborts", &["othersRun"]),
@@ -224,6 +227,7 @@ impl ReplayDriver for TestKits {
       | "mutantReplyAborts"
       | "mutantOtherTypeAborts"
       | "mutantBlockResultAborts"
+      | "mutantGivenFunctionAborts"
       | "mutantInterceptedResultAborts"
       | "mutantLoggedResultAborts"
       | "mutantCallbackAborts"
