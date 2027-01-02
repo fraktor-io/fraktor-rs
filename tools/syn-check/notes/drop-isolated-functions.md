@@ -14,6 +14,7 @@ The same files as `drop-isolated-field`: `crates/<group>/<role>/src/**` without 
 |---|---|---|
 | The fields of a `struct` or of one `enum` variant | Each field whose written type owns a user value outside `UserValue` and `DropOneByOne` | Each of them, when there are two or more and one is a function |
 | The body of a `move` closure or an `async move` block | Each parameter of the function around it that owns a user value, is named in there, and did not go into a guard at its first use, outside of any `move` closure and `async move` block | Each of them, when there are two or more and one is a function |
+| The parameters of an `async fn` | Each parameter that owns a user value. Its future takes all of them before the body runs, so a guard in the body does not count | Each of them, when there are two or more and one is a function |
 
 **A function** is one of these, also inside `Box`, `Arc`, `Option` and the like:
 
@@ -53,6 +54,7 @@ let on_failure = UserValue::new(on_failure);
 Self::from_delivery(target, move |signal| /* uses the three */)
 ```
 
+- Make an `async fn` a plain `fn` that returns `impl Future`, makes the guards, and ends with an `async move` block. A parameter whose written type is a guard, such as `f: UserValue<F>`, is clean as well.
 - Give each value its own guard. One guard around a tuple still drops the values in one go.
 - For a type of `HOLDERS`, a guard at the field, as in `UserValue<CompletionMatcher>`, and a guard inside the type, as in `matcher: UserValue<MatchFn>`, both end the finding. The guard inside ends it for every owner. It has to be in the type of the field: a guard that only a closure captures, as in `let f = UserValue::new(f); Box::new(move |x| f(x))`, does not show in any type.
 - When a file in `HOLDERS` moves, add the new path in a change to `tools/syn-check`, or convert the fields that name the type.
@@ -67,7 +69,6 @@ The rule has a name of its own, and is no part of `drop-isolated-field`, because
 
 - A type of another file that holds a function and is missing from `HOLDERS`, such as an alias that is imported.
 - A local variable that a closure or an `async` block takes, and the captures of one without `move`.
-- The parameters of an `async fn`. Its future holds them without a guard until the first poll, and a guard in the body comes too late. Only a plain `fn` that makes the guards and returns an `async move` block can be right, and review covers that.
 - A parameter that only a format string in the closure names, such as `"{value}"`.
 - Two values without a function between them, a tuple, and an array. Review covers them outside the `GUARDED` types.
 

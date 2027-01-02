@@ -109,4 +109,25 @@ impl<T: Clone, K, N: Copy> Stage<T, K, N> {
       run(move || value.clone());
     });
   }
+
+  // The argument with the guard is there before the sender runs
+  fn guards_in_the_argument(f: impl FnOnce()) {
+    recipient.catch_send(&mailbox, UserValue::new(f));
+  }
+
+  fn guards_in_front_of_a_clone(value: &T, f: impl FnOnce()) {
+    let both = (UserValue::new(f), value.clone());
+  }
+
+  // What the closure in a guard does, runs behind the guard
+  fn guards_a_closure_that_throws(f: impl FnOnce() -> Option<T>) {
+    let f = DropOneByOne(Some(move || f().unwrap_or_else(|| panic!("nothing"))));
+    let g = UserValue::new(move || resume_unwind(failure));
+  }
+
+  fn guards_a_closure_that_throws_again(f: impl FnOnce()) {
+    let f = UserValue::new(move || {
+      catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|failure| resume_unwind(failure));
+    });
+  }
 }

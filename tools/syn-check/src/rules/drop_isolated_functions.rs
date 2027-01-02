@@ -46,7 +46,7 @@ impl Rule for DropIsolatedFunctions {
   }
 
   fn help(&self) -> &'static str {
-    "Give each value a guard of its own (`fraktor_actor_kernel::kernel`): write the field as `UserValue<Arc<dyn Fn(..)>>` or `DropOneByOne<Option<..>>`, and shadow what a `move` closure or an `async move` block takes with `let on_failure = UserValue::new(on_failure);` in front of it."
+    "Give each value a guard of its own (`fraktor_actor_kernel::kernel`): write the field as `UserValue<Arc<dyn Fn(..)>>` or `DropOneByOne<Option<..>>`, and shadow what a `move` closure or an `async move` block takes with `let on_failure = UserValue::new(on_failure);` in front of it. An `async fn` cannot do that, so make it a plain `fn` that returns such a block."
   }
 
   fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink) {
@@ -199,17 +199,31 @@ fn is_side_by_side(are_functions: impl Iterator<Item = bool>) -> bool {
   are_functions.len() > 1 && are_functions.contains(&true)
 }
 
-/// Reports the parameters that one `move` closure or one `async move` block takes side by side.
+/// Reports the parameters that one `move` closure, one `async move` block or the future of an `async fn` takes side by
+/// side.
 fn check_captures(function: &Function<'_>, names: &FunctionNames, sink: &mut Sink) {
   let names = names.within(function);
-  let body = Body::with_captures(function.block);
   let scope = function.scope();
-  let params = function.typed_params().filter_map(|param| {
-    let name = param_name(param);
+  let held = function.typed_params().filter_map(|param| {
     let is_function = names.holds_function(&param.ty);
-    ((is_function || is_owned(param, &scope)) && !body.is_kept_first(&name)).then_some((name, is_function))
+    (is_function || is_owned(param, &scope)).then_some((param, is_function))
   });
-  Captures { function: &function.sig.ident, params: params.collect(), sink }.visit_block(function.block);
+  // The future takes every parameter before the body runs, so no guard in the body counts.
+  if function.sig.asyncness.is_some() {
+    let held: Vec<_> = held.collect();
+    if is_side_by_side(held.iter().map(|(_, is_function)| *is_function)) {
+      for (param, _) in held {
+        let (name, function) = (param_name(param), &function.sig.ident);
+        let message = format!("`{name}` in the future of `async fn {function}` {PROBLEM}");
+        sink.report(ast::start(&param.pat), message);
+      }
+    }
+    return;
+  }
+  let body = Body::with_captures(function.block);
+  let params = held.map(|(param, is_function)| (param_name(param), is_function));
+  let params = params.filter(|(name, _)| !body.is_kept_first(name)).collect();
+  Captures { function: &function.sig.ident, params, sink }.visit_block(function.block);
 }
 
 struct Captures<'a> {

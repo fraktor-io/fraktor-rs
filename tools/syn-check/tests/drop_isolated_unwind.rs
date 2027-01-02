@@ -231,3 +231,14 @@ fn a_guard_counts_only_for_the_closure_that_it_is_in() {
   assert_eq!(run("value.clone();", ""), NOTHING);
   assert_eq!(run("let trigger = move || value.clone(); trigger();", ""), NOTHING);
 }
+
+/// The `Clone` panics while `f` has no guard yet.
+#[test]
+fn a_guard_counts_only_for_what_comes_behind_it() {
+  let run = |body: &str| named(&format!("fn run<T: Clone>(value: &T, f: impl FnOnce()) {{ {body} }}"));
+  let (clone, guard) = ("let copy = value.clone();", "let f = UserValue::new(f);");
+  assert_eq!(run(&format!("{clone} {guard}")), ["f .clone()"]);
+  assert_eq!(run(&format!("{guard} {clone}")), NOTHING);
+  assert_eq!(run(&format!("{clone} {guard} resume_unwind(failure);")), ["f .clone()"]);
+  assert_eq!(run(&format!("{guard} {clone} resume_unwind(failure);")), NOTHING);
+}

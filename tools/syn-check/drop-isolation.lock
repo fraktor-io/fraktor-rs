@@ -73,6 +73,8 @@ drop-isolated-functions crates/actor/kernel/src/kernel/dispatch/calling_thread/p
 drop-isolated-functions crates/actor/kernel/src/kernel/dispatch/mailbox.rs 6 #4157
 drop-isolated-functions crates/actor/kernel/src/kernel/event/lookup_event_bus.rs 2 #4157
 drop-isolated-functions crates/actor/kernel/src/kernel/event/scanning_event_bus.rs 2 #4157
+drop-isolated-functions crates/actor/kernel/src/kernel/pattern/after.rs 2 #4157
+drop-isolated-functions crates/actor/kernel/src/kernel/pattern/retry.rs 3 #4157
 drop-isolated-functions crates/actor/kernel/src/kernel/pattern/timeout.rs 2 #4157
 drop-isolated-functions crates/persistence-query/bundle/src/query_cursor_stage.rs 5 #4157
 drop-isolated-functions crates/persistence-typed/kernel/src/behavior/event_sourced_behavior.rs 2 #4157

@@ -20,7 +20,7 @@ const PANICKING_MACROS: [&str; 5] = ["panic", "assert", "assert_eq", "assert_ne"
 const PANICKING_METHODS: [&str; 2] = ["expect", "unwrap"];
 
 /// The macros that a function states a condition with. They may fail on purpose.
-const ASSERTIONS: [&str; 4] = ["panic", "assert", "assert_eq", "assert_ne"];
+pub(super) const ASSERTIONS: [&str; 4] = ["panic", "assert", "assert_eq", "assert_ne"];
 
 /// Methods and macros that run the `Display` or the `Debug` of a value.
 const TEXT_METHODS: [&str; 2] = ["text", "to_string"];
@@ -45,6 +45,32 @@ enum FirstUse {
   TakenInGuard,
 }
 
+/// The call that makes a guard. Until its end nothing holds the value.
+#[derive(Clone, Copy)]
+struct GuardCall {
+  start: Position,
+  end: Position,
+}
+
+/// The guard that gets a value at the first use of its name.
+#[derive(Clone, Copy)]
+pub(super) struct Guard {
+  call: GuardCall,
+  /// Where the innermost `move` closure or `async move` block around it starts.
+  capture: Option<Position>,
+}
+
+impl Guard {
+  /// Whether the guard is there for an operation that ends at `end` inside of `captures`: it is made in front of the
+  /// operation, and in no closure or block that the operation is outside of. A closure or a block in the argument of the
+  /// guard runs behind it.
+  pub(super) fn covers(&self, end: Position, captures: &[Position]) -> bool {
+    let is_in_argument = |capture: &Position| self.call.start < *capture && *capture < self.call.end;
+    let is_in_front = self.call.end < end || captures.iter().any(is_in_argument);
+    is_in_front && self.capture.is_none_or(|capture| captures.contains(&capture))
+  }
+}
+
 /// What the tokens of a function body say, read from top to bottom.
 #[derive(Default)]
 pub(super) struct Body {
@@ -56,16 +82,16 @@ pub(super) struct Body {
   pub(super) asserts: Option<String>,
   /// Each plain name that is made a text, and the operation, such as `.text()` or `format!`.
   pub(super) shown: Vec<(String, String)>,
-  /// How many arguments of a guard are around the current expression.
-  guards: usize,
+  /// Each call of a guard whose argument is around the current expression, from the outside in.
+  guards: Vec<GuardCall>,
   /// Whether a name in a `move` closure or an `async move` block is used as it is, whatever guard is inside or around it.
   takes_captures: bool,
-  /// Whether the current expression is in a `move` closure or an `async move` block that a guard is around.
-  in_guarded_capture: bool,
+  /// The call of the guard that is around the current `move` closure or `async move` block.
+  guard_of_capture: Option<GuardCall>,
   /// Where each `move` closure and `async move` block around the current expression starts, from the outside in.
   captures: Vec<Position>,
-  /// The innermost of `captures` at the first use of a name inside the argument of a guard.
-  kept_in: BTreeMap<String, Position>,
+  /// The guard of each name whose first use puts it into one.
+  kept: BTreeMap<String, Guard>,
   /// Each plain name that is used, and where its first use is.
   first_uses: BTreeMap<String, FirstUse>,
 }
@@ -91,34 +117,23 @@ impl Body {
     matches!(self.first_uses.get(name), Some(FirstUse::Guarded | FirstUse::UsedInGuard))
   }
 
-  /// Whether the first use of `name` is inside the argument of a guard that gets another value, as in
-  /// `DropOneByOne(Some(body()))` and `UserValue::new(value.clone())`.
-  pub(super) fn is_used_in_guard_first(&self, name: &str) -> bool {
-    self.first_uses.get(name) == Some(&FirstUse::UsedInGuard)
-  }
-
   /// Whether the first use of `name` puts the value itself into a guard.
   pub(super) fn is_kept_first(&self, name: &str) -> bool {
     self.first_uses.get(name) == Some(&FirstUse::Guarded)
   }
 
-  /// Where the `move` closure or the `async move` block starts that puts `name` into a guard at its first use.
-  pub(super) fn kept_in(&self, name: &str) -> Option<Position> {
-    self.kept_in.get(name).copied().filter(|_| self.is_kept_first(name))
-  }
-
-  /// Whether the first use of `name` is in a `move` closure or an `async move` block that goes into a guard, as in
-  /// `UserValue::new(move || f())`.
-  pub(super) fn is_taken_in_guard_first(&self, name: &str) -> bool {
-    self.first_uses.get(name) == Some(&FirstUse::TakenInGuard)
+  /// The guard that gets `name` at its first use, by itself or with the `move` closure or the `async move` block that
+  /// takes it, as in `UserValue::new(move || f())`.
+  pub(super) fn guard(&self, name: &str) -> Option<Guard> {
+    self.kept.get(name).copied()
   }
 
   /// Uses each name in the `body` of a `move` closure or an `async move` block.
   fn take_captures(&mut self, body: TokenStream) {
     let guards = std::mem::take(&mut self.guards);
-    self.in_guarded_capture = guards > 0;
+    self.guard_of_capture = guards.last().copied();
     self.read_tokens(body);
-    self.in_guarded_capture = false;
+    self.guard_of_capture = None;
     self.guards = guards;
   }
 
@@ -136,20 +151,23 @@ impl Body {
   }
 
   fn use_name(&mut self, name: String) {
-    let first_use = match self.guards {
-      | 0 if self.in_guarded_capture => FirstUse::TakenInGuard,
-      | 0 => FirstUse::Open,
-      | _ => FirstUse::Guarded,
-    };
-    if let (Some(capture), false) = (self.captures.last(), self.first_uses.contains_key(&name)) {
-      self.kept_in.insert(name.clone(), *capture);
+    if self.first_uses.contains_key(&name) {
+      return;
     }
-    self.first_uses.entry(name).or_insert(first_use);
+    let (first_use, call) = match (self.guards.last(), self.guard_of_capture) {
+      | (Some(call), _) => (FirstUse::Guarded, Some(*call)),
+      | (None, Some(call)) => (FirstUse::TakenInGuard, Some(call)),
+      | (None, None) => (FirstUse::Open, None),
+    };
+    if let Some(call) = call {
+      self.kept.insert(name.clone(), Guard { call, capture: self.captures.last().copied() });
+    }
+    self.first_uses.insert(name, first_use);
   }
 
   /// Uses `value` inside the argument of a guard that gets another value.
   fn use_beside_guard(&mut self, value: &Expr) {
-    if let Some(name) = owner_name(value).filter(|_| self.guards > 0) {
+    if let Some(name) = owner_name(value).filter(|_| !self.guards.is_empty()) {
       self.first_uses.entry(name.to_string()).or_insert(FirstUse::UsedInGuard);
     }
   }
@@ -160,7 +178,7 @@ impl Body {
       if let Some(name) = placeholder.split(['}', ':']).next() {
         let name = name.trim().to_string();
         self.shown.extend(operation.map(|operation| (name.clone(), operation.to_string())));
-        if self.guards > 0 {
+        if !self.guards.is_empty() {
           self.first_uses.entry(name.clone()).or_insert(FirstUse::UsedInGuard);
         }
         self.use_name(name);
@@ -232,13 +250,13 @@ impl<'ast> Visit<'ast> for Body {
 
   fn visit_expr_call(&mut self, call: &'ast ExprCall) {
     self.use_beside_guard(&call.func);
-    let is_guard = usize::from(is_guard(&call.func));
     self.visit_expr(&call.func);
-    self.guards += is_guard;
+    let outside = self.guards.len();
+    self.guards.extend(is_guard(&call.func).then(|| GuardCall { start: ast::start(call), end: ast::end(call) }));
     for argument in &call.args {
       self.visit_expr(argument);
     }
-    self.guards -= is_guard;
+    self.guards.truncate(outside);
   }
 
   fn visit_expr_reference(&mut self, reference: &'ast ExprReference) {

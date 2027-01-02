@@ -13,7 +13,7 @@ use crate::{
   position::Position,
   rule::Rule,
   rules::{
-    body_uses::{Body, macro_arguments},
+    body_uses::{ASSERTIONS, Body, macro_arguments},
     drop_isolated_field,
     user_params::{Function, param_name},
   },
@@ -62,21 +62,16 @@ fn check(function: &Function<'_>, sink: &mut Sink) {
   let captures = Body::with_captures(function.block);
   for param in function.user_params() {
     let name = param_name(param);
-    if captures.is_kept_first(&name) || captures.is_taken_in_guard_first(&name) {
-      continue;
-    }
-    // A guard that only a `move` closure or an `async move` block makes exists for what runs in that one, and not for
-    // what runs before a call or a poll of it.
-    let kept_in = body.kept_in(&name);
+    // A guard that only a `move` closure or an `async move` block makes is in `body` and not in `captures`.
+    let guard = captures.guard(&name).or_else(|| body.guard(&name));
     // What is thrown again is no longer held.
     let holds = |unwind: &&Unwind| {
-      unwind.thrown.as_ref() != Some(&name) && !kept_in.is_some_and(|capture| unwind.captures.contains(&capture))
+      unwind.thrown.as_ref() != Some(&name) && !guard.is_some_and(|guard| guard.covers(unwind.end, &unwind.captures))
     };
-    let unwind = unwinds.found.iter().find(holds);
-    // `drop-isolated-local` takes each use inside a guard for a guard of the value, so its assertions count here.
-    let assertion = body.asserts.as_ref().filter(|_| body.is_used_in_guard_first(&name));
-    let operation = unwind.map(|unwind| &unwind.operation).or(assertion);
-    if let Some(operation) = operation {
+    // `drop-isolated-local` takes each first use inside a guard for a guard in front of everything, so the assertions
+    // without one count here.
+    let asserts = unwinds.asserts.iter().filter(|_| body.is_guarded_first(&name));
+    if let Some(Unwind { operation, .. }) = unwinds.found.iter().chain(asserts).find(holds) {
       let problem = "does not go into `UserValue::new` or `DropOneByOne` first";
       let message = format!("`{name}` of `{}` {problem}, and `{}` can panic", function.sig.ident, operation);
       sink.report(ast::start(&param.pat), message);
@@ -107,6 +102,8 @@ struct Unwind {
   operation: String,
   /// The plain name that a function of `RETHROWS` gets.
   thrown: Option<String>,
+  /// Where the call ends. Its arguments are there by then.
+  end: Position,
   /// Where each `move` closure and `async move` block around it starts.
   captures: Vec<Position>,
 }
@@ -116,13 +113,15 @@ struct Unwind {
 struct Unwinds {
   cloneable: Vec<String>,
   found: Vec<Unwind>,
+  /// The macros of `ASSERTIONS`.
+  asserts: Vec<Unwind>,
   /// Where each `move` closure and `async move` block around the current expression starts, from the outside in.
   captures: Vec<Position>,
 }
 
 impl Unwinds {
-  fn add(&mut self, operation: String, thrown: Option<String>) {
-    self.found.push(Unwind { operation, thrown, captures: self.captures.clone() });
+  fn add(&mut self, operation: String, end: Position, thrown: Option<String>) {
+    self.found.push(Unwind { operation, thrown, end, captures: self.captures.clone() });
   }
 }
 
@@ -149,7 +148,7 @@ impl<'ast> Visit<'ast> for Unwinds {
     let is_user_clone = is_any(&CLONES)
       && plain_name(&call.receiver).is_some_and(|name| self.cloneable.iter().any(|param| name == param));
     if is_user_clone || is_any(&SENDERS) || call.method == CAST_CLONE && !call.args.is_empty() {
-      self.add(format!(".{}()", call.method), None);
+      self.add(format!(".{}()", call.method), ast::end(call), None);
     }
     visit::visit_expr_method_call(self, call);
   }
@@ -159,12 +158,16 @@ impl<'ast> Visit<'ast> for Unwinds {
       && let Some(last) = function.path.segments.last().filter(|last| RETHROWS.iter().any(|name| last.ident == name))
     {
       let thrown = call.args.first().and_then(plain_name).map(Ident::to_string);
-      self.add(format!("{}()", last.ident), thrown);
+      self.add(format!("{}()", last.ident), ast::end(call), thrown);
     }
     visit::visit_expr_call(self, call);
   }
 
   fn visit_macro(&mut self, mac: &'ast Macro) {
+    if let Some(last) = mac.path.segments.last().filter(|last| ASSERTIONS.iter().any(|name| last.ident == name)) {
+      let (operation, captures) = (format!("{}!", last.ident), self.captures.clone());
+      self.asserts.push(Unwind { operation, thrown: None, end: ast::end(mac), captures });
+    }
     for argument in macro_arguments(mac).iter().flatten() {
       self.visit_expr(argument);
     }
