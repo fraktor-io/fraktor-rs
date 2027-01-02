@@ -28,7 +28,7 @@ use std::{
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   dsl::{Sink, Source},
-  error::StreamError,
+  error::{AbruptTerminationError, StreamError},
   operators::{
     recover::{RecoverSource, RecoverWithStage},
     sink::ForeachSink,
@@ -145,6 +145,8 @@ fn run_to_seq_after_shutdown_stops_instead_of_looping() {
   let mut probe = LinearStreamProbe::<i32, i32>::from_elements(vec![0; 300_000], Vec::new());
   probe.request(1);
   probe.shutdown();
+  let error = probe.run_to_seq().expect_err("the shutdown fails the subscriber");
+  assert!(error.downcast_ref::<AbruptTerminationError>().is_some(), "{error:?}");
   let outcome = catch_unwind(AssertUnwindSafe(|| probe.run_to_seq()));
   assert!(outcome.is_err(), "a finished interpreter is not executed again");
 }

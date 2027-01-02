@@ -135,6 +135,7 @@ mod keep_going_stage_spec;
 mod last_sink_spec;
 mod lazy_source_test;
 mod lifecycle_interpreter_spec;
+mod linear_stream_probe_shutdown_test;
 mod maybe_source_spec;
 mod merge_hub_release_spec;
 mod never_source_spec;

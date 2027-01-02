@@ -111,9 +111,15 @@ pub(crate) fn replay_mbt<D: ReplayDriver>(spec: &str, runs: &[(&str, usize)], dr
 where
   D::State: Serialize + DeserializeOwned,
 {
-  let names: Vec<_> = runs.iter().map(|(run, _)| *run).collect();
-  let expected: Vec<_> = runs.iter().map(|(_, states)| Ok(*states)).collect();
-  assert_eq!(replay_runs(spec, &names, driver), expected);
+  assert_follows_runs(mode_from_env(), spec, runs, driver);
+}
+
+/// [`replay_mbt`] on the cached traces in every mode, for a plain `cargo test`.
+pub(crate) fn replay_cached_runs<D: ReplayDriver>(spec: &str, runs: &[(&str, usize)], driver: impl Fn() -> D)
+where
+  D::State: Serialize + DeserializeOwned,
+{
+  assert_follows_runs(ReplayMode::Cache, spec, runs, driver);
 }
 
 /// Asserts that the production code leaves each run, given with its first divergence.
@@ -121,20 +127,59 @@ pub(crate) fn assert_rejects_run_mutants<D: ReplayDriver>(spec: &str, mutants: &
 where
   D::State: Serialize + DeserializeOwned,
 {
-  let names: Vec<_> = mutants.iter().map(|(run, _)| *run).collect();
-  let expected: Vec<_> = mutants.iter().map(|(_, divergence)| Err((*divergence).to_owned())).collect();
-  assert_eq!(replay_runs(spec, &names, driver), expected);
+  assert_leaves_mutants(mode_from_env(), spec, mutants, driver);
 }
 
-/// Replays `runs` of `spec` in the mode that `FRAKTOR_MBT_MODE` names. Returns the number of states of each run, or
-/// its first divergence.
-fn replay_runs<D: ReplayDriver>(spec: &str, runs: &[&str], driver: impl Fn() -> D) -> Vec<Result<usize, String>>
+/// [`assert_rejects_run_mutants`] on the cached traces in every mode, for a plain `cargo test`.
+pub(crate) fn assert_rejects_cached_mutants<D: ReplayDriver>(
+  spec: &str,
+  mutants: &[(&str, &str)],
+  driver: impl Fn() -> D,
+) where
+  D::State: Serialize + DeserializeOwned,
+{
+  assert_leaves_mutants(ReplayMode::Cache, spec, mutants, driver);
+}
+
+fn mode_from_env() -> ReplayMode {
+  ReplayMode::from_env().expect("a valid FRAKTOR_MBT_MODE")
+}
+
+fn assert_follows_runs<D: ReplayDriver>(mode: ReplayMode, spec: &str, runs: &[(&str, usize)], driver: impl Fn() -> D)
+where
+  D::State: Serialize + DeserializeOwned,
+{
+  let names: Vec<_> = runs.iter().map(|(run, _)| *run).collect();
+  let expected: Vec<_> = runs.iter().map(|(_, states)| Ok(*states)).collect();
+  assert_eq!(replay_runs(mode, spec, &names, driver), expected);
+}
+
+fn assert_leaves_mutants<D: ReplayDriver>(
+  mode: ReplayMode,
+  spec: &str,
+  mutants: &[(&str, &str)],
+  driver: impl Fn() -> D,
+) where
+  D::State: Serialize + DeserializeOwned,
+{
+  let names: Vec<_> = mutants.iter().map(|(run, _)| *run).collect();
+  let expected: Vec<_> = mutants.iter().map(|(_, divergence)| Err((*divergence).to_owned())).collect();
+  assert_eq!(replay_runs(mode, spec, &names, driver), expected);
+}
+
+/// Replays `runs` of `spec`. Returns the number of states of each run, or its first divergence.
+fn replay_runs<D: ReplayDriver>(
+  mode: ReplayMode,
+  spec: &str,
+  runs: &[&str],
+  driver: impl Fn() -> D,
+) -> Vec<Result<usize, String>>
 where
   D::State: Serialize + DeserializeOwned,
 {
   assert!(!runs.is_empty(), "no run to replay");
   let module = Path::new(spec).file_stem().and_then(OsStr::to_str).expect("the name of a spec");
-  let traces = match ReplayMode::from_env().expect("a valid FRAKTOR_MBT_MODE") {
+  let traces = match mode {
     | ReplayMode::Cache => None,
     | ReplayMode::Live => Some(TraceDir::generate(spec, module, runs)),
   };
