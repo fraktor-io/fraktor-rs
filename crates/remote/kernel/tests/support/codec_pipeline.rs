@@ -57,7 +57,7 @@ use std::{
   borrow::Cow,
   mem,
   panic::panic_any,
-  sync::{Arc, Mutex},
+  sync::{atomic::AtomicUsize, Arc, Mutex},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,7 +155,14 @@ impl Failures {
   }
 
   const fn failure(self, kind: FailureKind, text: &'static str) -> ScriptedFailure {
-    ScriptedFailure { kind, text, text_panics: self.are_hostile, drop_panics: self.are_hostile }
+    ScriptedFailure {
+      kind,
+      text,
+      text_panics: self.are_hostile,
+      gives_text_once: false,
+      texts: AtomicUsize::new(0),
+      drop_panics: self.are_hostile,
+    }
   }
 
   pub fn panic(self, text: &'static str) -> ! {

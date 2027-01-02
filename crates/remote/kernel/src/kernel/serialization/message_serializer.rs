@@ -19,7 +19,7 @@
 use alloc::{borrow::Cow, boxed::Box, format, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
-  actor::actor_system::WeakActorSystem,
+  actor::{actor_system::WeakActorSystem, supervision::FailureCause},
   bytes::{byte_iterator::ByteOrder, ByteBuffer},
   message::Message,
   serialization::{
@@ -72,7 +72,8 @@ impl MessageSerializer {
   pub fn serialize(&self, message: &Message) -> Result<SerializedMessage, SerializationError> {
     let serializer = self.serialization()?.find_serializer_for(message)?;
     SerializerFailure::catching(|| PayloadSupport::new(&self.system).serialize(message)).map_err(|failure| {
-      let error = failure.into_error();
+      let cause = FailureCause::from_actor_error(failure.into_error());
+      let error = cause.message().unwrap_or_else(|| cause.logged_name());
       SerializationError::new(
         SerializationErrorKind::Other,
         format!(

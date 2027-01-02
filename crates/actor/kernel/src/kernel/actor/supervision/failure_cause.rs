@@ -29,6 +29,7 @@ use crate::kernel::{
   actor::error::ActorKilledError,
   actor::supervision::{ActorError, CauseReadBusy, DeathPactError, ErrorCause, FailureKind},
   drop_one_by_one::{DropOneByOne, FailureChain},
+  execution_host::catch_unwind,
   routing::AskTimeoutError,
   sync::Arc,
 };
@@ -139,8 +140,15 @@ impl CauseLink {
 impl FailureCause {
   /// Builds a [`FailureCause`] directly from an [`ActorError`] without
   /// allocating or locking its shared cause value.
+  ///
+  /// It asks the value for its `Display` text once. A value that panics there has no
+  /// [`message`](Self::message), and keeps its type and itself, as an event of Pekko keeps the
+  /// `Throwable` (`Logging.scala:816-823`).
   pub fn from_actor_error(error: ActorError) -> Self {
-    let message = error.text();
+    let message = catch_unwind(|| error.text()).unwrap_or_else(|panic| {
+      drop(DropOneByOne(Some(panic)));
+      None
+    });
     let cause_type = Some(error.cause_type());
     let value = Some(ErrorCause::from_actor_error(error));
     Self::from_chain(vec![CauseLink::thrown_with_type(FailureKind::MessageHandling, message, cause_type, value)])

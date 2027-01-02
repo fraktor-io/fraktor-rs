@@ -50,7 +50,14 @@ const SENDING: [FailingCall; 3] = [FailingCall::Identifier, FailingCall::Manifes
 const WAYS: [Way; 2] = [Way::Returns, Way::Panics];
 
 fn failing(call: FailingCall, way: Way, is_hostile: bool) -> Script {
-  Script { call, way, text_panics: is_hostile, drop_panics: is_hostile, kind: FailureKind::NotSerializable }
+  Script {
+    call,
+    way,
+    text_panics: is_hostile,
+    gives_text_once: false,
+    drop_panics: is_hostile,
+    kind: FailureKind::NotSerializable,
+  }
 }
 
 /// A failed call costs its own message, and the messages around it pass.
@@ -122,6 +129,36 @@ fn an_error_that_panics_only_in_its_drop_keeps_its_type() {
   });
 }
 
+/// `Codecs.scala:179-184, 207-209, 699-704` hand the exception itself to the log. Its text is read once, so an error that
+/// gives it only once keeps its text and its type in the log and in the failed stage.
+#[test]
+fn an_error_is_asked_for_its_text_once() {
+  in_a_child_process("an_error_is_asked_for_its_text_once", || {
+    for way in WAYS {
+      let script = |call| Script { gives_text_once: true, drop_panics: true, ..failing(call, way, false) };
+      for call in SENDING.into_iter().chain([FailingCall::Deserialize]) {
+        let mut host = CodecHost::new();
+        host.serializer.fail_next(script(call));
+        assert_eq!(host.send("lost"), Sent::Lost, "{call:?} {way:?}");
+        assert_text_was_read_once(&host.take_logged(), script(call));
+        assert_eq!(host.send("after"), Sent::Arrived("after".to_owned()), "{call:?} {way:?}");
+      }
+      for call in SENDING {
+        let mut host = CodecHost::new();
+        host.serializer.fail_next(script(call));
+        assert_eq!(host.send_system("lost"), Sent::StageFailed(Some(FailureKind::NotSerializable)), "{call:?} {way:?}");
+        assert_text_was_read_once(&host.take_logged(), script(call));
+      }
+    }
+  });
+}
+
+fn assert_text_was_read_once(logged: &[Logged], script: Script) {
+  let [Logged { cause, kind, texts, .. }] = logged else { panic!("{script:?}: {logged:?}") };
+  let expected = ("the serializer failed", Some(script.kind), Some(1));
+  assert_eq!((cause.as_str(), *kind, *texts), expected, "{script:?}");
+}
+
 /// The system goes while a serializer fails: nobody hears of the error, which still goes in peace.
 #[test]
 fn a_hostile_error_goes_without_an_event_stream() {
@@ -161,10 +198,8 @@ fn assert_fails_the_stage(script: Script) {
   let mut host = CodecHost::new();
   assert_eq!(host.send_system("before"), Sent::Framed, "{script:?}");
   host.serializer.fail_next(script);
-  // The stage fails with what the serializer threw. An error that cannot give its text has no view as an `Error`, so
-  // only the log leads to its type.
-  let source = (!script.text_panics).then_some(script.kind);
-  assert_eq!(host.send_system("lost"), Sent::StageFailed(source), "{script:?}");
+  // The stage fails with what the serializer threw, whether that gives its text or not.
+  assert_eq!(host.send_system("lost"), Sent::StageFailed(Some(script.kind)), "{script:?}");
   let logged = host.take_logged();
   let [Logged { text, kind, .. }] = &logged[..] else { panic!("{script:?}: {logged:?}") };
   assert!(text.starts_with("Failed to serialize system message ["), "{text}");

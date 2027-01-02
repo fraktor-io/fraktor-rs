@@ -3,7 +3,6 @@
 //! The cause in the log of a message that a codec stage gives up, and of a stage that fails with it
 //! (`Codecs.scala:176-210, 694-705`).
 
-use alloc::format;
 use core::{
   error::Error,
   fmt::{Debug, Display, Formatter, Result},
@@ -18,8 +17,6 @@ use fraktor_actor_kernel::kernel::{
   drop_one_by_one::DropOneByOne,
 };
 
-use crate::kernel::serialization::catch_panic;
-
 /// Keeps the value that the serializer threw, and the text that was read from it once.
 pub(super) struct CodecFailure {
   error: DropOneByOne<Option<ActorError>>,
@@ -28,15 +25,9 @@ pub(super) struct CodecFailure {
 
 impl CodecFailure {
   pub(super) fn new(error: ActorError) -> Self {
-    let name = error.cause_type();
     let shared = error.clone();
     let error = DropOneByOne(Some(error));
-    // `from_actor_error` asks the value of the user for its text. `error` is an owner too, so a panic of that text
-    // never drops the value while it unwinds.
-    let cause = catch_panic(|| FailureCause::from_actor_error(shared)).unwrap_or_else(|panic| {
-      drop(DropOneByOne(Some(panic)));
-      FailureCause::from_actor_error(ActorError::message(format!("{name} gives no text")))
-    });
+    let cause = FailureCause::from_actor_error(shared);
     Self { error, cause }
   }
 
