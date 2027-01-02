@@ -444,6 +444,7 @@ pub const fn fraktor_actor_domain::routing::UnderutilizationSnapshot::start_nano
 pub const fn fraktor_actor_domain::routing::effective_pool_size_change(current_size: i32, change: i32) -> i32	router-pool-size-change
 pub const fn fraktor_actor_domain::serialization::BindingCandidates::of(count: usize, first_is_most_specific: bool, same_serializer: bool) -> Self	serialization-binding-choice
 pub const fn fraktor_actor_domain::serialization::BindingChoice::decide(all: BindingCandidates, not_java: BindingCandidates) -> Self	serialization-binding-choice
+pub const fn fraktor_actor_domain::serialization::MarkerVerdict::decide(is_marker_name: bool, same_type: Option<bool>, marker_is_abstract: Option<bool>, marker_inherits: bool) -> Self	serialize-messages-verification
 pub const fn fraktor_actor_domain::serialization::SerializerIdVerdict::decide(same_instance: Option<bool>) -> Self	serialization-id-claim
 pub const fn fraktor_actor_domain::serialization::SerializerWarnings::is_foreign_due(pekko_class: bool, pekko_serializer: bool) -> bool	serialization-java-warning
 pub const fn fraktor_actor_domain::serialization::SerializerWarnings::is_java_due(self, java_serializer: bool, exempt_name: bool, no_verification_needed: bool) -> bool	serialization-java-warning
@@ -3216,6 +3217,7 @@ pub enum fraktor_actor_domain::routing::SmallestMailboxChoice	smallest-mailbox-r
 pub enum fraktor_actor_domain::routing::TailChoppingStep	gap-actor-domain
 pub enum fraktor_actor_domain::serialization::BindingCandidates	serialization-binding-choice
 pub enum fraktor_actor_domain::serialization::BindingChoice	serialization-binding-choice
+pub enum fraktor_actor_domain::serialization::MarkerVerdict	serialize-messages-verification
 pub enum fraktor_actor_domain::serialization::SerializerIdVerdict	serialization-id-claim
 pub enum fraktor_actor_domain::serialization::VerificationVerdict	serialize-messages-verification
 pub enum fraktor_actor_domain::serialization::decompression::DecompressionStep	serialization-decompression-limit
@@ -4849,6 +4851,7 @@ pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::is<T: Any
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::kind(&self) -> FailureKind	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::leaves_out_stack_trace(&self) -> bool	no-stack-trace-mark
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::logged_name(&self) -> &str	failure-cause-logged-name
+pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::logged_text(&self) -> String	failure-cause-logged-name
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::message(&self) -> Option<&str>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::original_cause(&self) -> Option<FailureCause>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::type_id(&self) -> Option<TypeId>	gap-actor-executor
@@ -10489,6 +10492,11 @@ pub fraktor_actor_domain::serialization::BindingChoice::FirstNotJava	serializati
 pub fraktor_actor_domain::serialization::BindingChoice::FirstNotJavaOfSeveral	serialization-binding-choice
 pub fraktor_actor_domain::serialization::BindingChoice::NoBinding	serialization-binding-choice
 pub fraktor_actor_domain::serialization::BindingChoice::OnlyJava	serialization-binding-choice
+pub fraktor_actor_domain::serialization::MarkerVerdict::ConcreteMarker	serialize-messages-verification
+pub fraktor_actor_domain::serialization::MarkerVerdict::Cycle	serialize-messages-verification
+pub fraktor_actor_domain::serialization::MarkerVerdict::MarkerName	serialize-messages-verification
+pub fraktor_actor_domain::serialization::MarkerVerdict::Register	serialize-messages-verification
+pub fraktor_actor_domain::serialization::MarkerVerdict::TakenName	serialize-messages-verification
 pub fraktor_actor_domain::serialization::SerializerIdVerdict::AlreadySame	serialization-id-claim
 pub fraktor_actor_domain::serialization::SerializerIdVerdict::Conflict	serialization-id-claim
 pub fraktor_actor_domain::serialization::SerializerIdVerdict::Insert	serialization-id-claim

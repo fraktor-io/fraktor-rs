@@ -24,6 +24,8 @@ use alloc::{
 };
 use core::any::{Any, TypeId};
 
+use fraktor_actor_domain::serialization::MarkerVerdict;
+
 use crate::kernel::{
   actor::{deploy::Scope, NoSerializationVerificationNeeded},
   bytes::byte_string::ByteString,
@@ -166,22 +168,27 @@ impl SerializableTypes {
   }
 
   /// Returns why the concrete type `type_id` cannot get the marker under `name`, if it cannot.
+  ///
+  /// [`MarkerVerdict`] decides on what the registry tells of the two names.
   fn marker_conflict(&self, type_id: TypeId, name: &str) -> Option<String> {
     let marker_name = Self::NO_VERIFICATION_NEEDED;
-    if name == marker_name {
-      return Some(format!("serialization name [{name}] belongs to the marker"));
-    }
-    if self.by_name(name).is_some_and(|existing| existing.type_id != Some(type_id)) {
-      return Some(format!("serialization name [{name}] belongs to another type"));
-    }
-    let marker = self.by_name(marker_name)?;
-    if marker.type_id.is_some() {
-      return Some(format!("serialization name [{marker_name}] belongs to a concrete type"));
-    }
+    let marker = self.by_name(marker_name);
     let marked = SerializableType { type_id: Some(type_id), name: Arc::from(name) };
-    self
-      .is_assignable_from(&marked, marker)
-      .then(|| format!("inheritance cycle detected: [{name}] cannot inherit from [{marker_name}]"))
+    let verdict = MarkerVerdict::decide(
+      name == marker_name,
+      self.by_name(name).map(|existing| existing.type_id == marked.type_id),
+      marker.map(|marker| marker.type_id.is_none()),
+      marker.is_some_and(|marker| self.is_assignable_from(&marked, marker)),
+    );
+    match verdict {
+      | MarkerVerdict::Register => None,
+      | MarkerVerdict::MarkerName => Some(format!("serialization name [{name}] belongs to the marker")),
+      | MarkerVerdict::TakenName => Some(format!("serialization name [{name}] belongs to another type")),
+      | MarkerVerdict::ConcreteMarker => Some(format!("serialization name [{marker_name}] belongs to a concrete type")),
+      | MarkerVerdict::Cycle => {
+        Some(format!("inheritance cycle detected: [{name}] cannot inherit from [{marker_name}]"))
+      },
+    }
   }
 
   /// The scope that a message is. `None` when its type was not registered with

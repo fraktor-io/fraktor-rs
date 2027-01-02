@@ -35,7 +35,6 @@ use fraktor_actor_domain::event::LoggedCause;
 
 use crate::kernel::actor::logging::event_origin::{context_tag, uptime_text};
 use crate::kernel::actor::logging::{LogEvent, LogLevel, Mdc};
-use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::text::helpers;
 
 /// Prints log events as lines in Pekko's standard output format.
@@ -172,25 +171,11 @@ fn stack_trace_for(event: &dyn LogEvent) -> String {
         if !text.ends_with('\n') {
           text.push('\n');
         }
-        text.push_str(&format!("Caused by: {}", describe(nested)));
+        text.push_str(&format!("Caused by: {}", nested.logged_text()));
       }
       text
     },
     | None => format!(" ({cause})"),
-  }
-}
-
-/// Returns `cause` as `Throwable.toString` writes it, `<class>: <message>`, or
-/// the class alone where the message is `null`.
-///
-/// A wrapper of the kernel records no type name, so its kind gives the class.
-/// A value whose type is not known is written as its message, and one without
-/// either by its [`FailureCause::logged_name`].
-fn describe(cause: &FailureCause) -> String {
-  match (cause.class_name(), cause.message()) {
-    | (Some(class), Some(message)) => format!("{class}: {message}"),
-    | (Some(class), None) => String::from(class),
-    | (None, _) => String::from(cause.logged_name()),
   }
 }
 

@@ -158,22 +158,15 @@ impl Actor for TracingLogger {
 /// `Caused by: ` with the same for each failure below it.
 fn cause(record: Slf4jRecord<'_>, event: &dyn LogEvent) -> Option<String> {
   let name = record.cause_name()?;
-  let mut text = throwable(name, record.cause_message());
-  for nested in iter::successors(event.nested_cause(), |nested| nested.cause()) {
-    text.push_str("\nCaused by: ");
-    text.push_str(&match nested.cause_type() {
-      | Some(class) => throwable(class, nested.message()),
-      | None => String::from(nested.logged_name()),
-    });
-  }
-  Some(text)
-}
-
-fn throwable(name: &str, message: Option<&str>) -> String {
-  match message {
+  let mut text = match record.cause_message() {
     | Some(message) => format!("{name}: {message}"),
     | None => String::from(name),
+  };
+  for nested in iter::successors(event.nested_cause(), |nested| nested.cause()) {
+    text.push_str("\nCaused by: ");
+    text.push_str(&nested.logged_text());
   }
+  Some(text)
 }
 
 /// Sends one `tracing` event of `level` for `target` with the event's own

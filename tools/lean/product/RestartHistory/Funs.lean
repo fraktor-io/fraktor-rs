@@ -11237,6 +11237,146 @@ def dns.request_ids.reserved_ids.ReservedIds.Insts.CoreDefaultDefault :
     dns.request_ids.reserved_ids.ReservedIds.Insts.CoreDefaultDefault.default
 }
 
+/-- [fraktor_actor_domain::dns::resolution::address_scope::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::address_scope::AddressScope}::clone]:
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 28:9-28:14
+    Visibility: public -/
+def dns.resolution.address_scope.AddressScope.Insts.CoreCloneClone.clone
+  (self : dns.resolution.address_scope.AddressScope) :
+  Result dns.resolution.address_scope.AddressScope
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::address_scope::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::address_scope::AddressScope}]
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 28:9-28:14 -/
+@[reducible]
+def dns.resolution.address_scope.AddressScope.Insts.CoreCloneClone :
+  core.clone.Clone dns.resolution.address_scope.AddressScope := {
+  clone := dns.resolution.address_scope.AddressScope.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::address_scope::{impl core::marker::Copy for fraktor_actor_domain::dns::resolution::address_scope::AddressScope}]
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 28:16-28:20 -/
+@[reducible]
+def dns.resolution.address_scope.AddressScope.Insts.CoreMarkerCopy :
+  core.marker.Copy dns.resolution.address_scope.AddressScope := {
+  cloneInst := dns.resolution.address_scope.AddressScope.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::dns::resolution::address_scope::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::address_scope::AddressScope}::fmt]:
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 28:22-28:27
+    Visibility: public -/
+def dns.resolution.address_scope.AddressScope.Insts.CoreFmtDebug.fmt
+  (self : dns.resolution.address_scope.AddressScope) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | dns.resolution.address_scope.AddressScope.LinkLocal =>
+    core.fmt.Formatter.write_str f (toStr "LinkLocal")
+  | dns.resolution.address_scope.AddressScope.SiteLocal =>
+    core.fmt.Formatter.write_str f (toStr "SiteLocal")
+  | dns.resolution.address_scope.AddressScope.Other =>
+    core.fmt.Formatter.write_str f (toStr "Other")
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::address_scope::{impl core::fmt::Debug for fraktor_actor_domain::dns::resolution::address_scope::AddressScope}]
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 28:22-28:27 -/
+@[reducible]
+def dns.resolution.address_scope.AddressScope.Insts.CoreFmtDebug :
+  core.fmt.Debug dns.resolution.address_scope.AddressScope := {
+  fmt := dns.resolution.address_scope.AddressScope.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::dns::resolution::address_scope::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::address_scope::AddressScope> for fraktor_actor_domain::dns::resolution::address_scope::AddressScope}::eq]:
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 28:29-28:38
+    Visibility: public -/
+def
+  dns.resolution.address_scope.AddressScope.Insts.CoreCmpPartialEqAddressScope.eq
+  (self : dns.resolution.address_scope.AddressScope)
+  (other : dns.resolution.address_scope.AddressScope) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::address_scope::{impl core::cmp::PartialEq<fraktor_actor_domain::dns::resolution::address_scope::AddressScope> for fraktor_actor_domain::dns::resolution::address_scope::AddressScope}]
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 28:29-28:38 -/
+@[reducible]
+impl_def
+  dns.resolution.address_scope.AddressScope.Insts.CoreCmpPartialEqAddressScope
+  : core.cmp.PartialEq dns.resolution.address_scope.AddressScope
+  dns.resolution.address_scope.AddressScope := {
+  eq :=
+    dns.resolution.address_scope.AddressScope.Insts.CoreCmpPartialEqAddressScope.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dns.resolution.address_scope.AddressScope.Insts.CoreCmpPartialEqAddressScope
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::address_scope::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::dns::resolution::address_scope::AddressScope}]
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 28:29-28:38 -/
+@[reducible]
+def
+  dns.resolution.address_scope.AddressScope.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq dns.resolution.address_scope.AddressScope
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::dns::resolution::address_scope::{impl core::cmp::Eq for fraktor_actor_domain::dns::resolution::address_scope::AddressScope}]
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 28:40-28:42 -/
+@[reducible]
+impl_def dns.resolution.address_scope.AddressScope.Insts.CoreCmpEq :
+  core.cmp.Eq dns.resolution.address_scope.AddressScope := {
+  partialEqInst :=
+    dns.resolution.address_scope.AddressScope.Insts.CoreCmpPartialEqAddressScope
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dns.resolution.address_scope.AddressScope.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::dns::resolution::address_scope::{fraktor_actor_domain::dns::resolution::address_scope::AddressScope}::of]:
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 41:2-47:3
+    Visibility: public -/
+def dns.resolution.address_scope.AddressScope.of
+  (address : Array Std.U8 16#usize) :
+  Result dns.resolution.address_scope.AddressScope
+  := do
+  let i ← Array.index_usize address 0#usize
+  let i1 ← Array.index_usize address 1#usize
+  match i with
+  | 254#uscalar =>
+    if 128#u8 <= i1
+    then
+      if i1 <= 191#u8
+      then ok dns.resolution.address_scope.AddressScope.LinkLocal
+      else
+        if 192#u8 <= i1
+        then ok dns.resolution.address_scope.AddressScope.SiteLocal
+        else ok dns.resolution.address_scope.AddressScope.Other
+    else
+      if 192#u8 <= i1
+      then ok dns.resolution.address_scope.AddressScope.SiteLocal
+      else ok dns.resolution.address_scope.AddressScope.Other
+  | _ => ok dns.resolution.address_scope.AddressScope.Other
+
+/-- [fraktor_actor_domain::dns::resolution::address_scope::{fraktor_actor_domain::dns::resolution::address_scope::AddressScope}::takes_scope_id_of]:
+    Source: 'crates/actor/domain/src/dns/resolution/address_scope.rs', lines 52:2-58:3
+    Visibility: public -/
+def dns.resolution.address_scope.AddressScope.takes_scope_id_of
+  (self : dns.resolution.address_scope.AddressScope)
+  (of_interface : dns.resolution.address_scope.AddressScope) :
+  Result Bool
+  := do
+  match self with
+  | dns.resolution.address_scope.AddressScope.LinkLocal =>
+    match of_interface with
+    | dns.resolution.address_scope.AddressScope.LinkLocal => ok true
+    | dns.resolution.address_scope.AddressScope.SiteLocal => ok false
+    | dns.resolution.address_scope.AddressScope.Other => ok false
+  | dns.resolution.address_scope.AddressScope.SiteLocal =>
+    match of_interface with
+    | dns.resolution.address_scope.AddressScope.LinkLocal => ok false
+    | dns.resolution.address_scope.AddressScope.SiteLocal => ok true
+    | dns.resolution.address_scope.AddressScope.Other => ok false
+  | dns.resolution.address_scope.AddressScope.Other => ok true
+
 /-- [fraktor_actor_domain::dns::resolution::answer_cache::{impl core::clone::Clone for fraktor_actor_domain::dns::resolution::answer_cache::AnswerCache}::clone]:
     Source: 'crates/actor/domain/src/dns/resolution/answer_cache.rs', lines 20:9-20:14
     Visibility: public -/
@@ -11683,8 +11823,12 @@ def dns.resolution.numeric_name.NumericName.Insts.CoreFmtDebug.fmt
         core.fmt.DebugU32)) __self_1
     core.fmt.Formatter.debug_struct_field2_finish f (toStr "V6") __self_01
       __self_11
-  | dns.resolution.numeric_name.NumericName.NamedZone =>
-    core.fmt.Formatter.write_str f (toStr "NamedZone")
+  | dns.resolution.numeric_name.NumericName.NamedZone __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared (Array.Insts.CoreFmtDebug 16#usize
+        core.fmt.DebugU8)) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "NamedZone")
+      __self_01
   | dns.resolution.numeric_name.NumericName.Malformed =>
     core.fmt.Formatter.write_str f (toStr "Malformed")
 
@@ -11716,7 +11860,7 @@ def
         core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 __self_0
           __arg1_0
       | dns.resolution.numeric_name.NumericName.V6 _ _ => ok true
-      | dns.resolution.numeric_name.NumericName.NamedZone => ok true
+      | dns.resolution.numeric_name.NumericName.NamedZone _ => ok true
       | dns.resolution.numeric_name.NumericName.Malformed => ok true
     | dns.resolution.numeric_name.NumericName.V6 __self_0 __self_1 =>
       match other with
@@ -11730,9 +11874,16 @@ def
           core.option.Option.Insts.CoreCmpPartialEqOption.eq
             core.cmp.PartialEqU32 __self_1 __arg1_1
         else ok false
-      | dns.resolution.numeric_name.NumericName.NamedZone => ok true
+      | dns.resolution.numeric_name.NumericName.NamedZone _ => ok true
       | dns.resolution.numeric_name.NumericName.Malformed => ok true
-    | dns.resolution.numeric_name.NumericName.NamedZone => ok true
+    | dns.resolution.numeric_name.NumericName.NamedZone __self_0 =>
+      match other with
+      | dns.resolution.numeric_name.NumericName.V4 _ => ok true
+      | dns.resolution.numeric_name.NumericName.V6 _ _ => ok true
+      | dns.resolution.numeric_name.NumericName.NamedZone __arg1_0 =>
+        core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 __self_0
+          __arg1_0
+      | dns.resolution.numeric_name.NumericName.Malformed => ok true
     | dns.resolution.numeric_name.NumericName.Malformed => ok true
   else ok false
 
@@ -12011,7 +12162,8 @@ def dns.resolution.numeric_name.NumericName.ipv6
         if whole
         then
           match mapped with
-          | none => ok (some dns.resolution.numeric_name.NumericName.NamedZone)
+          | none =>
+            ok (some (dns.resolution.numeric_name.NumericName.NamedZone ip))
           | some _ =>
             ok (some dns.resolution.numeric_name.NumericName.Malformed)
         else ok (some dns.resolution.numeric_name.NumericName.Malformed)
@@ -13577,6 +13729,20 @@ def event.cause_class.CauseClass.is_no_stack_trace
   | event.cause_class.CauseClass.DeathPact => ok true
   | event.cause_class.CauseClass.AskTimeout => ok true
 
+/-- [fraktor_actor_domain::event::cause_class::{fraktor_actor_domain::event::cause_class::CauseClass}::ALL]
+    Source: 'crates/actor/domain/src/event/cause_class.rs', lines 82:2-83:105
+    Visibility: public -/
+@[global_simps, irreducible]
+def event.cause_class.CauseClass.ALL
+  : Array event.cause_class.CauseClass 5#usize :=
+  Array.make 5#usize [
+    event.cause_class.CauseClass.ActorInitialization,
+    event.cause_class.CauseClass.PostRestart,
+    event.cause_class.CauseClass.ActorKilled,
+    event.cause_class.CauseClass.DeathPact,
+    event.cause_class.CauseClass.AskTimeout
+    ]
+
 /-- [fraktor_actor_domain::event::cause_payload::{impl core::clone::Clone for fraktor_actor_domain::event::cause_payload::CausePayload}::clone]:
     Source: 'crates/actor/domain/src/event/cause_payload.rs', lines 23:9-23:14
     Visibility: public -/
@@ -14068,6 +14234,378 @@ def event.logger_init_verdict.LoggerInitVerdict.should_warn
   | event.logger_init_verdict.LoggerInitVerdict.FailUnexpected => ok false
   | event.logger_init_verdict.LoggerInitVerdict.FailAsk => ok false
 
+/-- [fraktor_actor_domain::event::logger_name_source::{impl core::clone::Clone for fraktor_actor_domain::event::logger_name_source::LoggerNameSource}::clone]:
+    Source: 'crates/actor/domain/src/event/logger_name_source.rs', lines 24:9-24:14
+    Visibility: public -/
+def event.logger_name_source.LoggerNameSource.Insts.CoreCloneClone.clone
+  (self : event.logger_name_source.LoggerNameSource) :
+  Result event.logger_name_source.LoggerNameSource
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::event::logger_name_source::{impl core::clone::Clone for fraktor_actor_domain::event::logger_name_source::LoggerNameSource}]
+    Source: 'crates/actor/domain/src/event/logger_name_source.rs', lines 24:9-24:14 -/
+@[reducible]
+def event.logger_name_source.LoggerNameSource.Insts.CoreCloneClone :
+  core.clone.Clone event.logger_name_source.LoggerNameSource := {
+  clone := event.logger_name_source.LoggerNameSource.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::event::logger_name_source::{impl core::marker::Copy for fraktor_actor_domain::event::logger_name_source::LoggerNameSource}]
+    Source: 'crates/actor/domain/src/event/logger_name_source.rs', lines 24:16-24:20 -/
+@[reducible]
+def event.logger_name_source.LoggerNameSource.Insts.CoreMarkerCopy :
+  core.marker.Copy event.logger_name_source.LoggerNameSource := {
+  cloneInst := event.logger_name_source.LoggerNameSource.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::event::logger_name_source::{impl core::fmt::Debug for fraktor_actor_domain::event::logger_name_source::LoggerNameSource}::fmt]:
+    Source: 'crates/actor/domain/src/event/logger_name_source.rs', lines 24:22-24:27
+    Visibility: public -/
+def event.logger_name_source.LoggerNameSource.Insts.CoreFmtDebug.fmt
+  (self : event.logger_name_source.LoggerNameSource) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | event.logger_name_source.LoggerNameSource.Explicit =>
+    core.fmt.Formatter.write_str f (toStr "Explicit")
+  | event.logger_name_source.LoggerNameSource.LogClass =>
+    core.fmt.Formatter.write_str f (toStr "LogClass")
+  | event.logger_name_source.LoggerNameSource.LogSource =>
+    core.fmt.Formatter.write_str f (toStr "LogSource")
+
+/-- Trait implementation: [fraktor_actor_domain::event::logger_name_source::{impl core::fmt::Debug for fraktor_actor_domain::event::logger_name_source::LoggerNameSource}]
+    Source: 'crates/actor/domain/src/event/logger_name_source.rs', lines 24:22-24:27 -/
+@[reducible]
+def event.logger_name_source.LoggerNameSource.Insts.CoreFmtDebug :
+  core.fmt.Debug event.logger_name_source.LoggerNameSource := {
+  fmt := event.logger_name_source.LoggerNameSource.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::event::logger_name_source::{impl core::cmp::PartialEq<fraktor_actor_domain::event::logger_name_source::LoggerNameSource> for fraktor_actor_domain::event::logger_name_source::LoggerNameSource}::eq]:
+    Source: 'crates/actor/domain/src/event/logger_name_source.rs', lines 24:29-24:38
+    Visibility: public -/
+def
+  event.logger_name_source.LoggerNameSource.Insts.CoreCmpPartialEqLoggerNameSource.eq
+  (self : event.logger_name_source.LoggerNameSource)
+  (other : event.logger_name_source.LoggerNameSource) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::event::logger_name_source::{impl core::cmp::PartialEq<fraktor_actor_domain::event::logger_name_source::LoggerNameSource> for fraktor_actor_domain::event::logger_name_source::LoggerNameSource}]
+    Source: 'crates/actor/domain/src/event/logger_name_source.rs', lines 24:29-24:38 -/
+@[reducible]
+impl_def
+  event.logger_name_source.LoggerNameSource.Insts.CoreCmpPartialEqLoggerNameSource
+  : core.cmp.PartialEq event.logger_name_source.LoggerNameSource
+  event.logger_name_source.LoggerNameSource := {
+  eq :=
+    event.logger_name_source.LoggerNameSource.Insts.CoreCmpPartialEqLoggerNameSource.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    event.logger_name_source.LoggerNameSource.Insts.CoreCmpPartialEqLoggerNameSource
+}
+
+/-- Trait implementation: [fraktor_actor_domain::event::logger_name_source::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::event::logger_name_source::LoggerNameSource}]
+    Source: 'crates/actor/domain/src/event/logger_name_source.rs', lines 24:29-24:38 -/
+@[reducible]
+def
+  event.logger_name_source.LoggerNameSource.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq event.logger_name_source.LoggerNameSource
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::event::logger_name_source::{impl core::cmp::Eq for fraktor_actor_domain::event::logger_name_source::LoggerNameSource}]
+    Source: 'crates/actor/domain/src/event/logger_name_source.rs', lines 24:40-24:42 -/
+@[reducible]
+impl_def event.logger_name_source.LoggerNameSource.Insts.CoreCmpEq :
+  core.cmp.Eq event.logger_name_source.LoggerNameSource := {
+  partialEqInst :=
+    event.logger_name_source.LoggerNameSource.Insts.CoreCmpPartialEqLoggerNameSource
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    event.logger_name_source.LoggerNameSource.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::event::logger_name_source::{fraktor_actor_domain::event::logger_name_source::LoggerNameSource}::of]:
+    Source: 'crates/actor/domain/src/event/logger_name_source.rs', lines 42:2-48:3
+    Visibility: public -/
+def event.logger_name_source.LoggerNameSource.of
+  (has_name : Bool) (has_class : Bool) :
+  Result event.logger_name_source.LoggerNameSource
+  := do
+  if has_name
+  then ok event.logger_name_source.LoggerNameSource.Explicit
+  else
+    if has_class
+    then ok event.logger_name_source.LoggerNameSource.LogClass
+    else ok event.logger_name_source.LoggerNameSource.LogSource
+
+/-- [fraktor_actor_domain::event::mdc_keys::{impl core::clone::Clone for fraktor_actor_domain::event::mdc_keys::MdcKeys}::clone]:
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 25:9-25:14
+    Visibility: public -/
+def event.mdc_keys.MdcKeys.Insts.CoreCloneClone.clone
+  (self : event.mdc_keys.MdcKeys) : Result event.mdc_keys.MdcKeys := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::event::mdc_keys::{impl core::clone::Clone for fraktor_actor_domain::event::mdc_keys::MdcKeys}]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 25:9-25:14 -/
+@[reducible]
+def event.mdc_keys.MdcKeys.Insts.CoreCloneClone : core.clone.Clone
+  event.mdc_keys.MdcKeys := {
+  clone := event.mdc_keys.MdcKeys.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::event::mdc_keys::{impl core::marker::Copy for fraktor_actor_domain::event::mdc_keys::MdcKeys}]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 25:16-25:20 -/
+@[reducible]
+def event.mdc_keys.MdcKeys.Insts.CoreMarkerCopy : core.marker.Copy
+  event.mdc_keys.MdcKeys := {
+  cloneInst := event.mdc_keys.MdcKeys.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::event::mdc_keys::{impl core::fmt::Debug for fraktor_actor_domain::event::mdc_keys::MdcKeys}::fmt]:
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 25:22-25:27
+    Visibility: public -/
+def event.mdc_keys.MdcKeys.Insts.CoreFmtDebug.fmt
+  (self : event.mdc_keys.MdcKeys) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  core.fmt.Formatter.write_str f (toStr "MdcKeys")
+
+/-- Trait implementation: [fraktor_actor_domain::event::mdc_keys::{impl core::fmt::Debug for fraktor_actor_domain::event::mdc_keys::MdcKeys}]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 25:22-25:27 -/
+@[reducible]
+def event.mdc_keys.MdcKeys.Insts.CoreFmtDebug : core.fmt.Debug
+  event.mdc_keys.MdcKeys := {
+  fmt := event.mdc_keys.MdcKeys.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::event::mdc_keys::{impl core::cmp::PartialEq<fraktor_actor_domain::event::mdc_keys::MdcKeys> for fraktor_actor_domain::event::mdc_keys::MdcKeys}::eq]:
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 25:29-25:38
+    Visibility: public -/
+def event.mdc_keys.MdcKeys.Insts.CoreCmpPartialEqMdcKeys.eq
+  (self : event.mdc_keys.MdcKeys) (other : event.mdc_keys.MdcKeys) :
+  Result Bool
+  := do
+  ok true
+
+/-- Trait implementation: [fraktor_actor_domain::event::mdc_keys::{impl core::cmp::PartialEq<fraktor_actor_domain::event::mdc_keys::MdcKeys> for fraktor_actor_domain::event::mdc_keys::MdcKeys}]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 25:29-25:38 -/
+@[reducible]
+impl_def event.mdc_keys.MdcKeys.Insts.CoreCmpPartialEqMdcKeys :
+  core.cmp.PartialEq event.mdc_keys.MdcKeys event.mdc_keys.MdcKeys := {
+  eq := event.mdc_keys.MdcKeys.Insts.CoreCmpPartialEqMdcKeys.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    event.mdc_keys.MdcKeys.Insts.CoreCmpPartialEqMdcKeys
+}
+
+/-- Trait implementation: [fraktor_actor_domain::event::mdc_keys::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::event::mdc_keys::MdcKeys}]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 25:29-25:38 -/
+@[reducible]
+def event.mdc_keys.MdcKeys.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq event.mdc_keys.MdcKeys := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::event::mdc_keys::{impl core::cmp::Eq for fraktor_actor_domain::event::mdc_keys::MdcKeys}]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 25:40-25:42 -/
+@[reducible]
+impl_def event.mdc_keys.MdcKeys.Insts.CoreCmpEq : core.cmp.Eq
+  event.mdc_keys.MdcKeys := {
+  partialEqInst := event.mdc_keys.MdcKeys.Insts.CoreCmpPartialEqMdcKeys
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    event.mdc_keys.MdcKeys.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::event::mdc_keys::{fraktor_actor_domain::event::mdc_keys::MdcKeys}::SOURCE]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 30:2-30:49
+    Visibility: public -/
+@[global_simps, irreducible]
+def event.mdc_keys.MdcKeys.SOURCE : Str := toStr "pekkoSource"
+
+/-- [fraktor_actor_domain::event::mdc_keys::{fraktor_actor_domain::event::mdc_keys::MdcKeys}::THREAD]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 32:2-32:50
+    Visibility: public -/
+@[global_simps, irreducible]
+def event.mdc_keys.MdcKeys.THREAD : Str := toStr "sourceThread"
+
+/-- [fraktor_actor_domain::event::mdc_keys::{fraktor_actor_domain::event::mdc_keys::MdcKeys}::TIMESTAMP]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 34:2-34:55
+    Visibility: public -/
+@[global_simps, irreducible]
+def event.mdc_keys.MdcKeys.TIMESTAMP : Str := toStr "pekkoTimestamp"
+
+/-- [fraktor_actor_domain::event::mdc_keys::{fraktor_actor_domain::event::mdc_keys::MdcKeys}::ACTOR_SYSTEM]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 36:2-36:61
+    Visibility: public -/
+@[global_simps, irreducible]
+def event.mdc_keys.MdcKeys.ACTOR_SYSTEM : Str := toStr "sourceActorSystem"
+
+/-- [fraktor_actor_domain::event::mdc_keys::{fraktor_actor_domain::event::mdc_keys::MdcKeys}::ADDRESS]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 38:2-38:51
+    Visibility: public -/
+@[global_simps, irreducible]
+def event.mdc_keys.MdcKeys.ADDRESS : Str := toStr "pekkoAddress"
+
+/-- [fraktor_actor_domain::event::mdc_keys::{fraktor_actor_domain::event::mdc_keys::MdcKeys}::UID]
+    Source: 'crates/actor/domain/src/event/mdc_keys.rs', lines 40:2-40:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def event.mdc_keys.MdcKeys.UID : Str := toStr "pekkoUid"
+
+/-- [fraktor_actor_domain::event::message_source::{impl core::clone::Clone for fraktor_actor_domain::event::message_source::MessageSource}::clone]:
+    Source: 'crates/actor/domain/src/event/message_source.rs', lines 26:9-26:14
+    Visibility: public -/
+def event.message_source.MessageSource.Insts.CoreCloneClone.clone
+  (self : event.message_source.MessageSource) :
+  Result event.message_source.MessageSource
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::event::message_source::{impl core::clone::Clone for fraktor_actor_domain::event::message_source::MessageSource}]
+    Source: 'crates/actor/domain/src/event/message_source.rs', lines 26:9-26:14 -/
+@[reducible]
+def event.message_source.MessageSource.Insts.CoreCloneClone : core.clone.Clone
+  event.message_source.MessageSource := {
+  clone := event.message_source.MessageSource.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::event::message_source::{impl core::marker::Copy for fraktor_actor_domain::event::message_source::MessageSource}]
+    Source: 'crates/actor/domain/src/event/message_source.rs', lines 26:16-26:20 -/
+@[reducible]
+def event.message_source.MessageSource.Insts.CoreMarkerCopy : core.marker.Copy
+  event.message_source.MessageSource := {
+  cloneInst := event.message_source.MessageSource.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::event::message_source::{impl core::fmt::Debug for fraktor_actor_domain::event::message_source::MessageSource}::fmt]:
+    Source: 'crates/actor/domain/src/event/message_source.rs', lines 26:22-26:27
+    Visibility: public -/
+def event.message_source.MessageSource.Insts.CoreFmtDebug.fmt
+  (self : event.message_source.MessageSource) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | event.message_source.MessageSource.Event =>
+    core.fmt.Formatter.write_str f (toStr "Event")
+  | event.message_source.MessageSource.Throwable =>
+    core.fmt.Formatter.write_str f (toStr "Throwable")
+  | event.message_source.MessageSource.NullArgument =>
+    core.fmt.Formatter.write_str f (toStr "NullArgument")
+  | event.message_source.MessageSource.Missing =>
+    core.fmt.Formatter.write_str f (toStr "Missing")
+
+/-- Trait implementation: [fraktor_actor_domain::event::message_source::{impl core::fmt::Debug for fraktor_actor_domain::event::message_source::MessageSource}]
+    Source: 'crates/actor/domain/src/event/message_source.rs', lines 26:22-26:27 -/
+@[reducible]
+def event.message_source.MessageSource.Insts.CoreFmtDebug : core.fmt.Debug
+  event.message_source.MessageSource := {
+  fmt := event.message_source.MessageSource.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_domain::event::message_source::{impl core::cmp::PartialEq<fraktor_actor_domain::event::message_source::MessageSource> for fraktor_actor_domain::event::message_source::MessageSource}::eq]:
+    Source: 'crates/actor/domain/src/event/message_source.rs', lines 26:29-26:38
+    Visibility: public -/
+def event.message_source.MessageSource.Insts.CoreCmpPartialEqMessageSource.eq
+  (self : event.message_source.MessageSource)
+  (other : event.message_source.MessageSource) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::event::message_source::{impl core::cmp::PartialEq<fraktor_actor_domain::event::message_source::MessageSource> for fraktor_actor_domain::event::message_source::MessageSource}]
+    Source: 'crates/actor/domain/src/event/message_source.rs', lines 26:29-26:38 -/
+@[reducible]
+impl_def event.message_source.MessageSource.Insts.CoreCmpPartialEqMessageSource
+  : core.cmp.PartialEq event.message_source.MessageSource
+  event.message_source.MessageSource := {
+  eq :=
+    event.message_source.MessageSource.Insts.CoreCmpPartialEqMessageSource.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    event.message_source.MessageSource.Insts.CoreCmpPartialEqMessageSource
+}
+
+/-- Trait implementation: [fraktor_actor_domain::event::message_source::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::event::message_source::MessageSource}]
+    Source: 'crates/actor/domain/src/event/message_source.rs', lines 26:29-26:38 -/
+@[reducible]
+def event.message_source.MessageSource.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq event.message_source.MessageSource := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::event::message_source::{impl core::cmp::Eq for fraktor_actor_domain::event::message_source::MessageSource}]
+    Source: 'crates/actor/domain/src/event/message_source.rs', lines 26:40-26:42 -/
+@[reducible]
+impl_def event.message_source.MessageSource.Insts.CoreCmpEq : core.cmp.Eq
+  event.message_source.MessageSource := {
+  partialEqInst :=
+    event.message_source.MessageSource.Insts.CoreCmpPartialEqMessageSource
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    event.message_source.MessageSource.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::event::throwable_decision::{fraktor_actor_domain::event::throwable_decision::ThrowableDecision}::has_throwable]:
+    Source: 'crates/actor/domain/src/event/throwable_decision.rs', lines 37:2-43:3
+    Visibility: public -/
+def event.throwable_decision.ThrowableDecision.has_throwable
+  (kind : event.log_event_kind.LogEventKind)
+  (cause : event.logged_cause.LoggedCause) :
+  Result Bool
+  := do
+  match kind with
+  | event.log_event_kind.LogEventKind.Error =>
+    match cause with
+    | event.logged_cause.LoggedCause.Absent => ok false
+    | event.logged_cause.LoggedCause.NoCause => ok false
+    | event.logged_cause.LoggedCause.Real => ok true
+  | event.log_event_kind.LogEventKind.Warning =>
+    match cause with
+    | event.logged_cause.LoggedCause.Absent => ok false
+    | event.logged_cause.LoggedCause.NoCause => ok true
+    | event.logged_cause.LoggedCause.Real => ok true
+  | event.log_event_kind.LogEventKind.Info => ok false
+  | event.log_event_kind.LogEventKind.Debug => ok false
+
+/-- [fraktor_actor_domain::event::message_source::{fraktor_actor_domain::event::message_source::MessageSource}::of]:
+    Source: 'crates/actor/domain/src/event/message_source.rs', lines 46:2-60:3
+    Visibility: public -/
+def event.message_source.MessageSource.of
+  (kind : event.log_event_kind.LogEventKind)
+  (cause : event.logged_cause.LoggedCause) (has_message : Bool)
+  (has_cause_message : Bool) :
+  Result event.message_source.MessageSource
+  := do
+  if has_message
+  then ok event.message_source.MessageSource.Event
+  else
+    match kind with
+    | event.log_event_kind.LogEventKind.Error =>
+      if has_cause_message
+      then
+        let b ←
+          event.throwable_decision.ThrowableDecision.has_throwable
+            event.log_event_kind.LogEventKind.Error cause
+        if b
+        then ok event.message_source.MessageSource.Throwable
+        else ok event.message_source.MessageSource.Missing
+      else ok event.message_source.MessageSource.Missing
+    | event.log_event_kind.LogEventKind.Warning =>
+      if has_cause_message
+      then
+        let b ←
+          event.throwable_decision.ThrowableDecision.has_throwable
+            event.log_event_kind.LogEventKind.Warning cause
+        if b
+        then ok event.message_source.MessageSource.Throwable
+        else ok event.message_source.MessageSource.Missing
+      else ok event.message_source.MessageSource.Missing
+    | event.log_event_kind.LogEventKind.Info =>
+      ok event.message_source.MessageSource.NullArgument
+    | event.log_event_kind.LogEventKind.Debug =>
+      ok event.message_source.MessageSource.NullArgument
+
 /-- [fraktor_actor_domain::event::notification_sequence::{impl core::clone::Clone for fraktor_actor_domain::event::notification_sequence::NotificationSequence}::clone]:
     Source: 'crates/actor/domain/src/event/notification_sequence.rs', lines 27:9-27:14
     Visibility: public -/
@@ -14403,28 +14941,6 @@ impl_def event.throwable_decision.ThrowableDecision.Insts.CoreCmpEq :
   assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
     event.throwable_decision.ThrowableDecision.Insts.CoreCmpEq
 }
-
-/-- [fraktor_actor_domain::event::throwable_decision::{fraktor_actor_domain::event::throwable_decision::ThrowableDecision}::has_throwable]:
-    Source: 'crates/actor/domain/src/event/throwable_decision.rs', lines 37:2-43:3
-    Visibility: public -/
-def event.throwable_decision.ThrowableDecision.has_throwable
-  (kind : event.log_event_kind.LogEventKind)
-  (cause : event.logged_cause.LoggedCause) :
-  Result Bool
-  := do
-  match kind with
-  | event.log_event_kind.LogEventKind.Error =>
-    match cause with
-    | event.logged_cause.LoggedCause.Absent => ok false
-    | event.logged_cause.LoggedCause.NoCause => ok false
-    | event.logged_cause.LoggedCause.Real => ok true
-  | event.log_event_kind.LogEventKind.Warning =>
-    match cause with
-    | event.logged_cause.LoggedCause.Absent => ok false
-    | event.logged_cause.LoggedCause.NoCause => ok true
-    | event.logged_cause.LoggedCause.Real => ok true
-  | event.log_event_kind.LogEventKind.Info => ok false
-  | event.log_event_kind.LogEventKind.Debug => ok false
 
 /-- [fraktor_actor_domain::event::utc_time_of_day::{impl core::clone::Clone for fraktor_actor_domain::event::utc_time_of_day::UtcTimeOfDay}::clone]:
     Source: 'crates/actor/domain/src/event/utc_time_of_day.rs', lines 33:9-33:14
@@ -28103,6 +28619,111 @@ def serialization.decompression.gzip_trailer.GzipTrailer.read
         if i4 != i5
         then ok serialization.decompression.gzip_trailer.GzipTrailer.Mismatch
         else ok serialization.decompression.gzip_trailer.GzipTrailer.Valid
+
+/-- [fraktor_actor_domain::serialization::marker_verdict::{impl core::clone::Clone for fraktor_actor_domain::serialization::marker_verdict::MarkerVerdict}::clone]:
+    Source: 'crates/actor/domain/src/serialization/marker_verdict.rs', lines 14:9-14:14
+    Visibility: public -/
+def serialization.marker_verdict.MarkerVerdict.Insts.CoreCloneClone.clone
+  (self : serialization.marker_verdict.MarkerVerdict) :
+  Result serialization.marker_verdict.MarkerVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::marker_verdict::{impl core::clone::Clone for fraktor_actor_domain::serialization::marker_verdict::MarkerVerdict}]
+    Source: 'crates/actor/domain/src/serialization/marker_verdict.rs', lines 14:9-14:14 -/
+@[reducible]
+def serialization.marker_verdict.MarkerVerdict.Insts.CoreCloneClone :
+  core.clone.Clone serialization.marker_verdict.MarkerVerdict := {
+  clone :=
+    serialization.marker_verdict.MarkerVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::marker_verdict::{impl core::marker::Copy for fraktor_actor_domain::serialization::marker_verdict::MarkerVerdict}]
+    Source: 'crates/actor/domain/src/serialization/marker_verdict.rs', lines 14:16-14:20 -/
+@[reducible]
+def serialization.marker_verdict.MarkerVerdict.Insts.CoreMarkerCopy :
+  core.marker.Copy serialization.marker_verdict.MarkerVerdict := {
+  cloneInst := serialization.marker_verdict.MarkerVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_domain::serialization::marker_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::marker_verdict::MarkerVerdict> for fraktor_actor_domain::serialization::marker_verdict::MarkerVerdict}::eq]:
+    Source: 'crates/actor/domain/src/serialization/marker_verdict.rs', lines 14:22-14:31
+    Visibility: public -/
+def
+  serialization.marker_verdict.MarkerVerdict.Insts.CoreCmpPartialEqMarkerVerdict.eq
+  (self : serialization.marker_verdict.MarkerVerdict)
+  (other : serialization.marker_verdict.MarkerVerdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::marker_verdict::{impl core::cmp::PartialEq<fraktor_actor_domain::serialization::marker_verdict::MarkerVerdict> for fraktor_actor_domain::serialization::marker_verdict::MarkerVerdict}]
+    Source: 'crates/actor/domain/src/serialization/marker_verdict.rs', lines 14:22-14:31 -/
+@[reducible]
+impl_def
+  serialization.marker_verdict.MarkerVerdict.Insts.CoreCmpPartialEqMarkerVerdict
+  : core.cmp.PartialEq serialization.marker_verdict.MarkerVerdict
+  serialization.marker_verdict.MarkerVerdict := {
+  eq :=
+    serialization.marker_verdict.MarkerVerdict.Insts.CoreCmpPartialEqMarkerVerdict.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    serialization.marker_verdict.MarkerVerdict.Insts.CoreCmpPartialEqMarkerVerdict
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::marker_verdict::{impl core::marker::StructuralPartialEq for fraktor_actor_domain::serialization::marker_verdict::MarkerVerdict}]
+    Source: 'crates/actor/domain/src/serialization/marker_verdict.rs', lines 14:22-14:31 -/
+@[reducible]
+def
+  serialization.marker_verdict.MarkerVerdict.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq serialization.marker_verdict.MarkerVerdict
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_domain::serialization::marker_verdict::{impl core::cmp::Eq for fraktor_actor_domain::serialization::marker_verdict::MarkerVerdict}]
+    Source: 'crates/actor/domain/src/serialization/marker_verdict.rs', lines 14:33-14:35 -/
+@[reducible]
+impl_def serialization.marker_verdict.MarkerVerdict.Insts.CoreCmpEq :
+  core.cmp.Eq serialization.marker_verdict.MarkerVerdict := {
+  partialEqInst :=
+    serialization.marker_verdict.MarkerVerdict.Insts.CoreCmpPartialEqMarkerVerdict
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    serialization.marker_verdict.MarkerVerdict.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_domain::serialization::marker_verdict::{fraktor_actor_domain::serialization::marker_verdict::MarkerVerdict}::decide]:
+    Source: 'crates/actor/domain/src/serialization/marker_verdict.rs', lines 37:2-54:3
+    Visibility: public -/
+def serialization.marker_verdict.MarkerVerdict.decide
+  (is_marker_name : Bool) (same_type : Option Bool)
+  (marker_is_abstract : Option Bool) (marker_inherits : Bool) :
+  Result serialization.marker_verdict.MarkerVerdict
+  := do
+  if is_marker_name
+  then ok serialization.marker_verdict.MarkerVerdict.MarkerName
+  else
+    let b ←
+      match same_type with
+      | none => ok false
+      | some b1 => if b1
+                   then ok false
+                   else ok true
+    if b
+    then ok serialization.marker_verdict.MarkerVerdict.TakenName
+    else
+      let b1 ←
+        match marker_is_abstract with
+        | none => ok false
+        | some b2 => if b2
+                     then ok false
+                     else ok true
+      if b1
+      then ok serialization.marker_verdict.MarkerVerdict.ConcreteMarker
+      else
+        if marker_inherits
+        then ok serialization.marker_verdict.MarkerVerdict.Cycle
+        else ok serialization.marker_verdict.MarkerVerdict.Register
 
 /-- [fraktor_actor_domain::serialization::serializer_id_verdict::{impl core::clone::Clone for fraktor_actor_domain::serialization::serializer_id_verdict::SerializerIdVerdict}::clone]:
     Source: 'crates/actor/domain/src/serialization/serializer_id_verdict.rs', lines 20:9-20:14

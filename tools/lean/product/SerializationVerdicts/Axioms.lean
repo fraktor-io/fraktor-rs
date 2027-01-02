@@ -1,4 +1,5 @@
 import SerializationVerdicts.DecompressionProofs
+import SerializationVerdicts.MarkerProofs
 import SerializationVerdicts.Proofs
 
 #print axioms SerializationVerdicts.Proofs.id_verdict_refines
@@ -25,3 +26,7 @@ import SerializationVerdicts.Proofs
 #print axioms SerializationVerdicts.DecompressionProofs.trailer_valid_iff
 #print axioms SerializationVerdicts.DecompressionProofs.complete_header_fits
 #print axioms SerializationVerdicts.Proofs.verification_refines
+#print axioms SerializationVerdicts.MarkerProofs.names_allow_iff
+#print axioms SerializationVerdicts.MarkerProofs.closes_cycle_iff
+#print axioms SerializationVerdicts.MarkerProofs.first_conflict_is_reported
+#print axioms SerializationVerdicts.MarkerProofs.registers_iff_allowed

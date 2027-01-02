@@ -233,6 +233,35 @@ fn a_panic_with_an_exception_of_the_kernel_has_the_class_of_its_value() {
   }
 }
 
+/// `Throwable.toString` starts with the class. The wrappers of `Actor.scala:198-199` and
+/// `Actor.scala:247-251` record no type name, and the value of a failure tells its class as well.
+#[test]
+fn the_logged_text_starts_with_the_class_also_where_no_type_is_recorded() {
+  let path = || ActorPath::from_string("pekko://test/user/child").expect("the test path is valid");
+  let text = |message: &str| Some(String::from(message));
+  let killed = || Some(ErrorCause::from_payload(Box::new(ActorKilledError::new("killed"))));
+  let raised = |message, value| CauseLink::thrown(FailureKind::MessageHandling, message, value);
+  let post_restart = |cause| CauseLink::wrapping(FailureKind::PostRestart, String::from("failed"), path(), cause);
+  for (link, expected) in [
+    (
+      CauseLink::initialization(String::from("not started"), Some(path()), None),
+      "ActorInitializationException: not started",
+    ),
+    (post_restart(thrown(1)), "PostRestartException: failed"),
+    (raised(text("killed"), killed()), "ActorKilledException: killed"),
+    (raised(None, killed()), "ActorKilledException"),
+    (raised(text("only a text"), None), "only a text"),
+    (raised(None, None), "Throwable"),
+    (CauseLink::thrown_with_type(FailureKind::MessageHandling, None, Some("app::Boom"), None), "app::Boom"),
+    (
+      CauseLink::thrown_with_type(FailureKind::MessageHandling, text("bang"), Some("app::Boom"), None),
+      "app::Boom: bang",
+    ),
+  ] {
+    assert_eq!(FailureCause::from_chain(vec![link]).logged_text(), expected);
+  }
+}
+
 #[test]
 fn a_recorded_type_tells_the_exception_by_its_whole_path() {
   for (type_name, leaves_out) in [
