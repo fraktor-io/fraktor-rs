@@ -390,12 +390,12 @@ The historical manifest stays unchanged. For new Rust files, the changed-origin 
 A file that got the default Pekko notice by mistake may change to this kind (owner decision, #3532).
 The changed-origin gate allows that only when the ledger has matching evidence for the new bytes, the
 manifest of the base commit has no row for the file or one with the verdict `自分で書いた` and the license
-`Apache-2.0`, and the notice in the base commit is one of these:
-
-- exactly the default notice of §3.1;
-- a notice of other years that names no copyright holder but Lightbend, on a file without any Pekko
-  evidence (owner decision, #4168). The classifier of §3.3 judges the body in the base commit and the
-  new one, each with the module root and `ledger/nodes.yaml` of the same tree. A part of a module whose root has a port marker or a `Mirrors` line counts as derived.
+`Apache-2.0`, the notice in the base commit names no copyright holder but Lightbend, and the file has no
+Pekko evidence at all. This holds for the default notice of §3.1 and for one of other years (#4168). The
+classifier of §3.3 judges the body in the base commit and the new one, each with the module root and
+`ledger/nodes.yaml` of the same tree. A part of a module whose root has a port marker or a `Mirrors` line
+counts as derived. A guess, such as the word `upstream` or an equal name, keeps the notice too. Neither
+matching evidence in `original-apache.tsv` nor a self-authored manifest row replaces this check.
 
 Every other notice stays, because `--source` copied it from a named upstream file. A file with a Pekko
 row keeps its notice, also when the evidence of the row is weak. If such a row is wrong, take the case
