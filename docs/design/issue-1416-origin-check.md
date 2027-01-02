@@ -32,7 +32,7 @@ Option (b) reproduces the merge-queue failure whenever full coverage is enforced
 
 ## Adopted Design (c)
 
-- `tools/license-headers/check_changed_origins.py`: inspects added, modified, and moved `.rs` files under `crates/` between `base` (`--base`, falling back to `MBT_BASE_SHA`, then merge-base with `origin/main`) and the working tree.
+- `tools/license-headers/check_changed_origins.py`: inspects added, modified, and moved `.rs` files under `crates/` between `base` (`--base`, falling back to `MBT_BASE_SHA`, then merge-base with `origin/main`) and the working tree. It also inspects untouched files with a Lightbend notice when their row in `ledger/nodes.yaml` or the manifest, or their module root, changes (#4168).
   - Existing files (modified or moved): upstream notice lines present in the `base` header must remain in the same order. Adding notices is allowed; deleting or modifying them fails with `notice-lost`.
   - New files: if the classifier identifies a file as Pekko-derived and requires a third-party notice, that notice must appear in the header; otherwise it fails with `notice-missing`. Classification rules match the classifier script (option B unchanged).
   - Since #4168, a Lightbend notice that `base` did not have needs explicit Pekko evidence (`unproven-notice`), and two wrong Lightbend notices may be corrected. [The license policy](./issue-206-license-policy.md) has the conditions.

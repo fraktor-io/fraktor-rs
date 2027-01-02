@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace check_domain
 
 /-- [check_domain::license_origin::Holder]
-    Source: 'check-domain/src/license_origin.rs', lines 8:0-15:1
+    Source: 'check-domain/src/license_origin.rs', lines 9:0-16:1
     Visibility: public -/
 @[discriminant isize]
 inductive license_origin.Holder where
@@ -31,14 +31,14 @@ inductive license_origin.Holder where
 | Other : license_origin.Holder
 
 /-- [check_domain::license_origin::NoticeLine]
-    Source: 'check-domain/src/license_origin.rs', lines 18:0-22:1
+    Source: 'check-domain/src/license_origin.rs', lines 19:0-23:1
     Visibility: public -/
 structure license_origin.NoticeLine where
   holder : license_origin.Holder
   stays : Bool
 
 /-- [check_domain::license_origin::Evidence]
-    Source: 'check-domain/src/license_origin.rs', lines 26:0-37:1
+    Source: 'check-domain/src/license_origin.rs', lines 27:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive license_origin.Evidence where
@@ -50,36 +50,51 @@ inductive license_origin.Evidence where
 | PortMarker : license_origin.Evidence
 
 /-- [check_domain::license_origin::Origin]
-    Source: 'check-domain/src/license_origin.rs', lines 41:0-45:1
+    Source: 'check-domain/src/license_origin.rs', lines 42:0-46:1
     Visibility: public -/
 structure license_origin.Origin where
   own : license_origin.Evidence
   root : license_origin.Evidence
 
 /-- [check_domain::license_origin::Versions]
-    Source: 'check-domain/src/license_origin.rs', lines 49:0-52:1
+    Source: 'check-domain/src/license_origin.rs', lines 50:0-53:1
     Visibility: public -/
 structure license_origin.Versions where
   base : Option license_origin.Origin
   now : license_origin.Origin
 
 /-- [check_domain::license_origin::ManifestRow]
-    Source: 'check-domain/src/license_origin.rs', lines 56:0-61:1
+    Source: 'check-domain/src/license_origin.rs', lines 57:0-62:1
     Visibility: public -/
 structure license_origin.ManifestRow where
   self_authored : Bool
   apache : Bool
 
 /-- [check_domain::license_origin::Sources]
-    Source: 'check-domain/src/license_origin.rs', lines 65:0-72:1
+    Source: 'check-domain/src/license_origin.rs', lines 66:0-73:1
     Visibility: public -/
 structure license_origin.Sources where
   lightbend : Bool
   named : Bool
   rendered : Bool
 
+/-- [check_domain::license_origin::Provenance]
+    Source: 'check-domain/src/license_origin.rs', lines 77:0-82:1
+    Visibility: public -/
+structure license_origin.Provenance where
+  origin : license_origin.Origin
+  row : Option license_origin.ManifestRow
+  lightbend : Bool
+
+/-- [check_domain::license_origin::Kept]
+    Source: 'check-domain/src/license_origin.rs', lines 86:0-89:1
+    Visibility: public -/
+structure license_origin.Kept where
+  base : license_origin.Provenance
+  now : license_origin.Provenance
+
 /-- [check_domain::license_origin::GainVerdict]
-    Source: 'check-domain/src/license_origin.rs', lines 75:0-81:1
+    Source: 'check-domain/src/license_origin.rs', lines 92:0-98:1
     Visibility: public -/
 @[discriminant isize]
 inductive license_origin.GainVerdict where
@@ -88,7 +103,7 @@ inductive license_origin.GainVerdict where
 | ReadOrigin : license_origin.GainVerdict
 
 /-- [check_domain::license_origin::OriginalVerdict]
-    Source: 'check-domain/src/license_origin.rs', lines 84:0-91:1
+    Source: 'check-domain/src/license_origin.rs', lines 101:0-108:1
     Visibility: public -/
 @[discriminant isize]
 inductive license_origin.OriginalVerdict where
@@ -99,7 +114,7 @@ inductive license_origin.OriginalVerdict where
 | ReadOrigin : license_origin.OriginalVerdict
 
 /-- [check_domain::license_origin::SwapVerdict]
-    Source: 'check-domain/src/license_origin.rs', lines 94:0-105:1
+    Source: 'check-domain/src/license_origin.rs', lines 111:0-122:1
     Visibility: public -/
 @[discriminant isize]
 inductive license_origin.SwapVerdict where
@@ -112,8 +127,18 @@ inductive license_origin.SwapVerdict where
 | NoNamedSource : license_origin.SwapVerdict
 | OtherSource : license_origin.SwapVerdict
 
+/-- [check_domain::license_origin::KeepVerdict]
+    Source: 'check-domain/src/license_origin.rs', lines 125:0-133:1
+    Visibility: public -/
+@[discriminant isize]
+inductive license_origin.KeepVerdict where
+| Accepted : license_origin.KeepVerdict
+| EvidenceLost : license_origin.KeepVerdict
+| SourceLost : license_origin.KeepVerdict
+| ReadProvenance : license_origin.KeepVerdict
+
 /-- [check_domain::license_origin::Summary]
-    Source: 'check-domain/src/license_origin.rs', lines 108:0-112:1 -/
+    Source: 'check-domain/src/license_origin.rs', lines 136:0-140:1 -/
 structure license_origin.Summary where
   lightbend : Bool
   other : Bool

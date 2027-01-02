@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace check_domain
 
 /-- [check_domain::license_origin::names_lightbend]:
-    Source: 'check-domain/src/license_origin.rs', lines 114:0-116:1 -/
+    Source: 'check-domain/src/license_origin.rs', lines 142:0-144:1 -/
 def license_origin.names_lightbend
   (holder : license_origin.Holder) : Result Bool := do
   match holder with
@@ -32,7 +32,7 @@ def license_origin.names_lightbend
   | license_origin.Holder.Other => ok false
 
 /-- [check_domain::license_origin::names_other]:
-    Source: 'check-domain/src/license_origin.rs', lines 118:0-120:1 -/
+    Source: 'check-domain/src/license_origin.rs', lines 146:0-148:1 -/
 def license_origin.names_other
   (holder : license_origin.Holder) : Result Bool := do
   match holder with
@@ -42,7 +42,7 @@ def license_origin.names_other
   | license_origin.Holder.Other => ok true
 
 /-- [check_domain::license_origin::is_other_loss]:
-    Source: 'check-domain/src/license_origin.rs', lines 123:0-125:1 -/
+    Source: 'check-domain/src/license_origin.rs', lines 151:0-153:1 -/
 def license_origin.is_other_loss
   (line : license_origin.NoticeLine) : Result Bool := do
   if line.stays
@@ -57,7 +57,7 @@ def license_origin.is_other_loss
     ok (¬ b)
 
 /-- [check_domain::license_origin::summary]: loop 0:
-    Source: 'check-domain/src/license_origin.rs', lines 132:2-138:3 -/
+    Source: 'check-domain/src/license_origin.rs', lines 160:2-166:3 -/
 @[rust_loop]
 def license_origin.summary_loop
   (lines : Slice license_origin.NoticeLine) (lightbend : Bool) (other : Bool)
@@ -78,7 +78,7 @@ def license_origin.summary_loop
 partial_fixpoint
 
 /-- [check_domain::license_origin::summary]:
-    Source: 'check-domain/src/license_origin.rs', lines 127:0-140:1 -/
+    Source: 'check-domain/src/license_origin.rs', lines 155:0-168:1 -/
 def license_origin.summary
   (lines : Slice license_origin.NoticeLine) :
   Result license_origin.Summary
@@ -88,7 +88,7 @@ def license_origin.summary
   ok { lightbend, other, other_lost }
 
 /-- [check_domain::license_origin::is_tied]:
-    Source: 'check-domain/src/license_origin.rs', lines 144:0-146:1 -/
+    Source: 'check-domain/src/license_origin.rs', lines 172:0-174:1 -/
 def license_origin.is_tied (origin : license_origin.Origin) : Result Bool := do
   let b ←
     match origin.own with
@@ -110,7 +110,7 @@ def license_origin.is_tied (origin : license_origin.Origin) : Result Bool := do
   else ok true
 
 /-- [check_domain::license_origin::is_proven]:
-    Source: 'check-domain/src/license_origin.rs', lines 149:0-152:1 -/
+    Source: 'check-domain/src/license_origin.rs', lines 177:0-180:1 -/
 def license_origin.is_proven
   (origin : license_origin.Origin) : Result Bool := do
   let b ←
@@ -133,7 +133,7 @@ def license_origin.is_proven
     | license_origin.Evidence.PortMarker => ok true
 
 /-- [check_domain::license_origin::row_reserves]:
-    Source: 'check-domain/src/license_origin.rs', lines 155:0-157:1
+    Source: 'check-domain/src/license_origin.rs', lines 183:0-185:1
     Visibility: public -/
 def license_origin.row_reserves
   (row : license_origin.ManifestRow) : Result Bool := do
@@ -142,8 +142,94 @@ def license_origin.row_reserves
             else ok false
   ok (¬ b)
 
+/-- [check_domain::license_origin::is_reserved]:
+    Source: 'check-domain/src/license_origin.rs', lines 187:0-192:1 -/
+def license_origin.is_reserved
+  (row : Option license_origin.ManifestRow) : Result Bool := do
+  match row with
+  | none => ok false
+  | some row1 => license_origin.row_reserves row1
+
+/-- [check_domain::license_origin::is_held]:
+    Source: 'check-domain/src/license_origin.rs', lines 195:0-197:1 -/
+def license_origin.is_held
+  (version : license_origin.Provenance) : Result Bool := do
+  let b ← license_origin.is_tied version.origin
+  if b
+  then ok true
+  else license_origin.is_reserved version.row
+
+/-- [check_domain::license_origin::keep_verdict]:
+    Source: 'check-domain/src/license_origin.rs', lines 202:0-218:1
+    Visibility: public -/
+def license_origin.keep_verdict
+  (before : Slice license_origin.NoticeLine)
+  (now : Slice license_origin.NoticeLine)
+  (versions : Option license_origin.Kept) :
+  Result license_origin.KeepVerdict
+  := do
+  let s ← license_origin.summary before
+  if s.lightbend
+  then
+    let s1 ← license_origin.summary now
+    if s1.lightbend
+    then
+      match versions with
+      | none => ok license_origin.KeepVerdict.ReadProvenance
+      | some k =>
+        let b ← license_origin.is_proven k.base.origin
+        if b
+        then
+          let b1 ← license_origin.is_proven k.now.origin
+          if b1
+          then
+            let b2 ← license_origin.is_held k.base
+            if b2
+            then
+              let b3 ← license_origin.is_held k.now
+              if b3
+              then
+                if k.base.lightbend
+                then
+                  if k.now.lightbend
+                  then ok license_origin.KeepVerdict.Accepted
+                  else ok license_origin.KeepVerdict.SourceLost
+                else ok license_origin.KeepVerdict.Accepted
+              else ok license_origin.KeepVerdict.EvidenceLost
+            else
+              if k.base.lightbend
+              then
+                if k.now.lightbend
+                then ok license_origin.KeepVerdict.Accepted
+                else ok license_origin.KeepVerdict.SourceLost
+              else ok license_origin.KeepVerdict.Accepted
+          else ok license_origin.KeepVerdict.EvidenceLost
+        else
+          let b1 ← license_origin.is_held k.base
+          if b1
+          then
+            let b2 ← license_origin.is_held k.now
+            if b2
+            then
+              if k.base.lightbend
+              then
+                if k.now.lightbend
+                then ok license_origin.KeepVerdict.Accepted
+                else ok license_origin.KeepVerdict.SourceLost
+              else ok license_origin.KeepVerdict.Accepted
+            else ok license_origin.KeepVerdict.EvidenceLost
+          else
+            if k.base.lightbend
+            then
+              if k.now.lightbend
+              then ok license_origin.KeepVerdict.Accepted
+              else ok license_origin.KeepVerdict.SourceLost
+            else ok license_origin.KeepVerdict.Accepted
+    else ok license_origin.KeepVerdict.Accepted
+  else ok license_origin.KeepVerdict.Accepted
+
 /-- [check_domain::license_origin::gain_verdict]:
-    Source: 'check-domain/src/license_origin.rs', lines 161:0-175:1
+    Source: 'check-domain/src/license_origin.rs', lines 222:0-236:1
     Visibility: public -/
 def license_origin.gain_verdict
   (now : Slice license_origin.NoticeLine)
@@ -168,7 +254,7 @@ def license_origin.gain_verdict
   else ok license_origin.GainVerdict.Accepted
 
 /-- [check_domain::license_origin::original_verdict]:
-    Source: 'check-domain/src/license_origin.rs', lines 180:0-210:1
+    Source: 'check-domain/src/license_origin.rs', lines 241:0-267:1
     Visibility: public -/
 def license_origin.original_verdict
   (row : Option license_origin.ManifestRow)
@@ -176,11 +262,8 @@ def license_origin.original_verdict
   (versions : Option license_origin.Versions) :
   Result license_origin.OriginalVerdict
   := do
-  let reserved ←
-    match row with
-    | none => ok false
-    | some row1 => license_origin.row_reserves row1
-  if reserved
+  let b ← license_origin.is_reserved row
+  if b
   then ok license_origin.OriginalVerdict.ReservedRow
   else
     let notice ← license_origin.summary before
@@ -199,14 +282,14 @@ def license_origin.original_verdict
           if was_tied
           then ok license_origin.OriginalVerdict.TiedToPekko
           else
-            let b ← license_origin.is_tied versions1.now
-            if b
+            let b1 ← license_origin.is_tied versions1.now
+            if b1
             then ok license_origin.OriginalVerdict.TiedToPekko
             else ok license_origin.OriginalVerdict.Accepted
     else ok license_origin.OriginalVerdict.OtherHolder
 
 /-- [check_domain::license_origin::swap_verdict]:
-    Source: 'check-domain/src/license_origin.rs', lines 213:0-238:1
+    Source: 'check-domain/src/license_origin.rs', lines 270:0-295:1
     Visibility: public -/
 def license_origin.swap_verdict
   (before : Slice license_origin.NoticeLine)

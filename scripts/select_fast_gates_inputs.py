@@ -200,6 +200,8 @@ GATE_INPUTS = {
         "crates/*.rs",
         "tools/license-headers/*",
         "docs/design/issue-206-*",
+        # A row of the ledger is evidence that a file has to keep with its Lightbend notice (#4168).
+        "ledger/nodes.yaml",
         "scripts/baseline_renames.py",
         # The verdicts of xtask that the two checks ask for (#4168).
         "tools/xtask/check-domain/src/license_origin.rs",

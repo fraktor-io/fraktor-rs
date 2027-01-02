@@ -198,7 +198,7 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 ## ライセンス表示の出どころ
 
-- `xtask license-origin < question.json`: Rust のファイルが原典の表示を新しく付けてよいか、失ってよいか、残すべきかを、`tools/license-headers` のために判定します（#4168）。標準入力から、質問 1 つとその事実を JSON オブジェクトで読み、判定を JSON の文字列で出力します。質問は `row`、`gain`、`original`、`swap` の 4 つです。まだ読んでいない事実は `null` にできます。その事実で判定が決まるときは `read-origin` か `read-sources` を返します。事実の形式が正しくなければ終了コード 1 で終わります。規則は `check-domain::license_origin` にあり、`tools/lean/tooling/LicenseOrigin.lean` で証明しています。条件は[ライセンスの方針](../../docs/design/issue-206-license-policy.ja.md)にあります。
+- `xtask license-origin < question.json`: Rust のファイルが原典の表示を新しく付けてよいか、失ってよいか、残すべきか、残すなら Pekko の根拠も足りているかを、`tools/license-headers` のために判定します（#4168）。標準入力から、質問 1 つとその事実を JSON オブジェクトで読み、判定を JSON の文字列で出力します。質問は `row`、`gain`、`keep`、`original`、`swap` の 5 つです。まだ読んでいない事実は `null` にできます。その事実で判定が決まるときは `read-origin`、`read-provenance`、`read-sources` のどれかを返します。事実の形式が正しくなければ終了コード 1 で終わります。規則は `check-domain::license_origin` にあり、`tools/lean/tooling/LicenseOrigin.lean` で証明しています。条件は[ライセンスの方針](../../docs/design/issue-206-license-policy.ja.md)にあります。
 
 ## 製品コードの衛生
 

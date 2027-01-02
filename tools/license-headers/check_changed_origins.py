@@ -12,10 +12,15 @@ PR が同じ一覧を書き換えて毎回食い違う（#1416）。そこで、
   自作で Apache-2.0 の行のときだけ認める。
   また、本文が指す原典のどれにも Lightbend の表示が無ければ、その原典の ASF だけの表示へ直してよい（#4168）。
   base の版は、base での path とモジュールの根、base の台帳（ledger/nodes.yaml）と一覧で判定する。同じ変更で
-  台帳や一覧の行を消しても、替えても、base の根拠は残る。原典を名指ししないファイルは、根の原典も見る。
+  台帳や一覧の行を消しても、替えても、base の根拠は残る。原典を名指ししないファイルは、
+  同じ名前の原典すべてと、根の原典も見る。
 - Lightbend の表示を新しく付けたファイル：本文が Pekko を名指しするか、台帳に行があるか、移植元が確かな
   モジュールの根があること（unproven-notice、#4168）。「upstream」などの語や、原典と同じ名前だけでは足りない。
   base から Lightbend の表示があったファイルは見ない。
+- Lightbend の表示を残すファイル：base にあった Pekko の根拠を弱めない（provenance-lost、#4168）。根拠を先の PR で
+  消し、表示を次の PR で消す、という 2 段の変更を止める。名指し・台帳の行・移植マーカーのある根を、推測だけにも、無しにも
+  しない。推測や一覧の行も、それだけが根拠なら消さない。Lightbend の表示を持つ原典につながっていたなら、そのつながりも残す。
+  .rs を変えずに、台帳・一覧の行やモジュールの根だけを変えたときも見る。
 - 自作のファイル：base にあったプロジェクトのヘッダー（IDEO PLUS LLC / The Fraktor Project Authors）を
   消したり、原典の表示へ替えたりしない（original-header-lost、#3532）。
 - 新しいファイル：分類スクリプトが Pekko 由来と判定し、第三者の表示を求めるなら、ヘッダーに
@@ -38,14 +43,14 @@ PR が同じ一覧を書き換えて毎回食い違う（#1416）。そこで、
 base は、--base、pull_request の CI ではテストのマージコミット（HEAD）の第1親、環境変数 MBT_BASE_SHA
 （merge group の base）、origin/main との merge-base の順で決める。pull_request の event の base.sha は第1親より
 古いことがあり、その間に main へ入った変更を、この PR の変更と取り違えるため。原典は PEKKO_REPO か <repo>/pekko
-（新しいファイルか、Lightbend の表示を足した・消したファイルがあるときだけ読む）。
+（新しいファイルか、Lightbend の表示のあるファイルに関わる変更があるときだけ読む）。
 """
 
 import argparse
 import os
 import subprocess
 import sys
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -55,8 +60,8 @@ from header_check import _check_c6  # noqa: E402
 from header_core import EXTERNAL_EXPRESSIONS, SPDX_APACHE, HeaderError, header_notice_lines, parse_header  # noqa: E402
 from origin_decisions import DECISIONS_DEFAULT, load_decisions  # noqa: E402
 from original_apache import has_project_header, original_apache, read_evidence  # noqa: E402
-from provenance import Provenance  # noqa: E402
-from source_tree import MANIFEST, Tree, Version, manifest_rows  # noqa: E402
+from provenance import Provenance, module_root  # noqa: E402
+from source_tree import LEDGER, MANIFEST, Tree, Version, manifest_rows  # noqa: E402
 
 ZERO_SHA = "0" * 40
 ESCALATE = (
@@ -64,7 +69,8 @@ ESCALATE = (
     "一覧に足した行を消す（main の版に戻す）。\n"
     "unproven-notice は、自作なら docs/design/original-apache.tsv に証跡を足して `--kind original-apache` のヘッダーに替え、"
     "移植なら本文に原典のパスを書く（例：`//! Ported from Pekko `<原典のパス>`.`）。\n"
-    "表示を替える正当な理由（原典の付け替えなど）があるときは、例外を足さず、レビュー担当経由でオーナーに上げて決めてもらう。"
+    "provenance-lost は、本文に原典のパスを書くか、消した台帳・一覧の行やモジュールの根の移植マーカーを戻す。\n"
+    "表示を替える・根拠を消す正当な理由（原典の付け替えなど）があるときは、例外を足さず、レビュー担当経由でオーナーに上げて決めてもらう。"
 )
 
 
@@ -161,6 +167,12 @@ def base_text(repo, base, rel):
     return shown.stdout if shown.returncode == 0 else None
 
 
+@lru_cache(maxsize=None)
+def tree_of(repo, base):
+    """base のコミットの Tree。"""
+    return Tree(partial(base_text, repo, base))
+
+
 def base_versions(repo, base, changes):
     """変えたファイルごとに (今のパス, 今の本文, [(base のパス, base の本文)]) を返す。"""
     new_to_old_dir = crate_move_map(repo, base)
@@ -176,7 +188,7 @@ def base_versions(repo, base, changes):
 
 def lost_notice_errors(repo, base, changes, provenance):
     evidence = read_evidence(repo, load_decisions(repo / DECISIONS_DEFAULT))
-    base_tree = Tree(partial(base_text, repo, base))
+    base_tree = tree_of(repo, base)
     errors = []
     for new, current, versions in base_versions(repo, base, changes):
         after = notice_lines(current)
@@ -198,6 +210,48 @@ def lost_notice_errors(repo, base, changes, provenance):
                     continue
                 reason = f"（{refusal}）"
             errors.append(f"notice-lost {new}{moved}: base のヘッダーにあった原典の表示を消したか替えた{reason}")
+    return errors
+
+
+def changed_records(before, now):
+    """台帳か一覧の行が base と今で違うファイルのパス。"""
+    pairs = [(before.manifest, now.manifest)]
+    if before.read(LEDGER) != now.read(LEDGER):
+        pairs.append((before.ledger, now.ledger))
+    return {rel for old, new in pairs for rel in old.keys() | new.keys() if old.get(rel) != new.get(rel)}
+
+
+def untouched_files(repo, base, changes, working_tree):
+    """.rs は変えていないが、台帳・一覧の行か、モジュールの根の根拠が変わりうるファイルを、変更の形で返す。"""
+    diff = git(repo, "diff", "--name-only", "--no-renames", "-z", base, "--", "crates").stdout.split("\0")
+    affected = {*diff, *changed_records(tree_of(repo, base), working_tree)}
+    parts = {
+        str(path.relative_to(repo))
+        for rel in affected
+        if rel.endswith(".rs")
+        for path in (repo / rel).with_suffix("").glob("*.rs")
+    }
+    found = affected | {part for part in parts if module_root(part)}
+    found -= {new for _status, _old, new in changes}
+    return [
+        ("M", rel, rel)
+        for rel in sorted(found)
+        if rel.startswith("crates/") and rel.endswith(".rs") and (repo / rel).is_file()
+    ]
+
+
+def lost_provenance_errors(repo, base, changes, provenance):
+    """Lightbend の表示を残すファイルから、Pekko の根拠だけを消していないか（#4168）。"""
+    errors = []
+    judged = [*changes, *untouched_files(repo, base, changes, provenance.working_tree)]
+    for new, current, versions in base_versions(repo, base, judged):
+        after = notice_lines(current)
+        for pred, shown in versions:
+            old = Version(pred, shown, tree_of(repo, base))
+            refusal = provenance.keep_refusal(old, provenance.working(new, current), notice_lines(shown), after)
+            if refusal is not None:
+                moved = "" if pred == new else f"（base では {pred}）"
+                errors.append(f"provenance-lost {new}{moved}: 表示を残して Pekko の根拠を消した（{refusal}）")
     return errors
 
 
@@ -272,6 +326,7 @@ def main(argv=None):
     with Provenance(repo, args.pekko.resolve()) as provenance:
         errors = (
             lost_notice_errors(repo, base, changes, provenance)
+            + lost_provenance_errors(repo, base, changes, provenance)
             + unproven_notice_errors(repo, base, changes, provenance)
             + third_party_errors(repo, new_files, provenance)
             + added_row_errors(repo, base)

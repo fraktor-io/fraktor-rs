@@ -391,6 +391,44 @@ class ProvenanceGate(unittest.TestCase):
         git(self.repo, "mv", old, new)
         self.assert_fails("notice-lost", f"{new}（base では {old}）")
 
+    def test_no_other_words_hide_the_upstream_file_that_a_name_leads_to(self):
+        generic, marker = cli.ProvenanceCliTest.GENERIC, "//! Ported from Pekko.\n"
+        few = ("", generic[0], marker)
+        for rel, body, words in (
+            ("crates/a/src/actor_cell.rs", self.OWN, (*generic, marker, "//! As Pekko does.\n")),
+            ("crates/a/src/actor_cell_test.rs", self.OWN, few),
+            (self.REL, "pub struct ActorCell;\n", few),
+            (self.REL, "pub struct ACTORCell;\n", few),
+            (self.REL, "// Like `ActorCell.invoke`.\n" + self.OWN, (*few, self.GUESSED)),
+            ("crates/a/src/id_generator.rs", "pub struct ActorCell;\n", few),
+        ):
+            for word in words:
+                with self.subTest(rel=rel, body=body, word=word):
+                    self.commit_base(**{rel: apply_header(word + body, "pekko")})
+                    self.write(rel, self.headed(self.FROM_ASF + body, cli.ID_SCALA))
+                    self.assert_lightbend_source_found(rel)
+
+    def test_no_other_words_hide_the_name_of_the_module_root(self):
+        part = "crates/a/src/actor_cell/part.rs"
+        root = apply_header("//! Ported from Pekko.\n" + self.OWN, "pekko")
+        self.commit_base(**{"crates/a/src/actor_cell.rs": root, part: apply_header(self.OWN, "pekko")})
+        self.write(part, self.headed(self.FROM_ASF, cli.ID_SCALA))
+        self.assert_lightbend_source_found(part)
+
+    def test_a_base_that_names_its_asf_only_upstream_file_is_not_judged_by_an_equal_name(self):
+        rel = "crates/a/src/actor_cell.rs"
+        self.commit_base(**{rel: apply_header(self.FROM_ASF, "pekko")})
+        self.write(rel, self.headed(self.FROM_ASF, cli.ID_SCALA))
+        self.assert_passes()
+
+    def test_no_other_words_hide_the_third_party_notice_that_a_name_leads_to(self):
+        rel = "crates/a/src/dns_settings.rs"
+        self.commit_base()
+        for word in ("//! As Pekko does.\n", "//! Ported from Pekko.\n", "//! Keeps the upstream behavior of Pekko.\n"):
+            with self.subTest(word):
+                self.write(rel, apply_header(word + self.OWN, "pekko"))
+                self.assert_fails("notice-missing", rel)
+
     def test_a_renamed_file_of_an_asf_only_upstream_file_drops_lightbend(self):
         old, new = "crates/a/src/id_generator.rs", "crates/a/src/renamed.rs"
         body = "".join(f"pub fn id_{i}(v: u32) -> u32 {{ v.wrapping_add({i}) }}\n" for i in range(40))
@@ -625,6 +663,109 @@ class ProvenanceGate(unittest.TestCase):
         self.map_to(None)
         self.manifest()
         self.write(self.REL, self.headed(self.FROM_ASF, cli.ID_SCALA))
+        self.assert_passes()
+
+    def ported(self, body):
+        return apply_header(body, "pekko")
+
+    def test_a_change_may_not_strip_the_evidence_of_a_file_that_keeps_its_lightbend_notice(self):
+        cell, generic = "crates/a/src/actor_cell.rs", cli.ProvenanceCliTest.GENERIC[0]
+        mention, silent = "// As Pekko does.\n" + self.OWN, "pub fn cell() {}\n"
+        for name, rel, before, after in (
+            ("citation", self.REL, self.FROM_LIGHTBEND, silent),
+            ("citation, equal name", cell, self.FROM_LIGHTBEND, silent),
+            ("citation, generic words", self.REL, self.FROM_LIGHTBEND, generic),
+            ("mention", self.REL, mention, self.OWN),
+            ("generic words", self.REL, generic, self.OWN),
+            ("equal type name", self.REL, "pub struct ActorCell;\n", "pub struct LocalCell;\n"),
+            ("other upstream file", self.REL, self.FROM_LIGHTBEND, self.FROM_ASF),
+            ("other upstream file, equal name", cell, self.OWN, self.FROM_ASF),
+        ):
+            with self.subTest(name):
+                self.commit_base(**{rel: self.ported(before)})
+                self.write(rel, self.ported(after))
+                self.assert_fails("provenance-lost", rel)
+                git(self.repo, "rm", "-qf", rel)
+
+    def test_a_change_of_the_ledger_may_not_strip_the_evidence_of_an_untouched_file(self):
+        for source in (None, cli.ID_SCALA):
+            with self.subTest(source=source):
+                self.map_to(cli.CELL_SCALA)
+                self.commit_base(**{self.REL: self.ported(self.OWN)})
+                self.map_to(source)
+                self.assert_fails("provenance-lost")
+
+    def test_a_change_of_the_manifest_may_not_strip_the_evidence_of_an_untouched_file(self):
+        recorded = self.row("Pekko 由来", "移植マーカー", cli.CELL_SCALA)
+        for body, rows in (
+            (self.OWN, []),
+            (self.OWN, [self.row("自分で書いた", "なし")]),
+            (self.FROM_ASF, []),
+            (self.FROM_ASF, [self.row("Pekko 由来", "移植マーカー", cli.ID_SCALA)]),
+        ):
+            with self.subTest(body=body, rows=rows):
+                self.manifest(recorded)
+                self.commit_base(**{self.REL: self.ported(body)})
+                self.manifest(*rows)
+                self.assert_fails("provenance-lost")
+
+    def test_a_change_of_the_module_root_may_not_strip_the_evidence_of_its_untouched_parts(self):
+        part, unit = "crates/a/src/thing/part.rs", "crates/a/src/thing/part_test.rs"
+        for name, root in (("marker", "// As Pekko does.\n"), ("source", self.FROM_ASF), ("file", None)):
+            with self.subTest(name):
+                parts = {rel: self.ported(self.OWN) for rel in (part, unit)}
+                self.commit_base(**{self.REL: self.ported(self.FROM_LIGHTBEND), **parts})
+                if root is None:
+                    git(self.repo, "rm", "-qf", self.REL)
+                else:
+                    self.write(self.REL, self.ported(root))
+                self.assert_fails("provenance-lost", part)
+                self.assertNotIn(unit, self.gate()[1])
+
+    def test_a_change_of_the_ledger_row_of_the_module_root_may_not_strip_its_parts(self):
+        part = "crates/a/src/thing/part.rs"
+        self.map_to(cli.CELL_SCALA)
+        root = self.ported("//! Ported from Pekko.\n" + self.OWN)
+        self.commit_base(**{self.REL: root, part: self.ported(self.OWN)})
+        self.map_to(None)
+        self.assert_fails("provenance-lost", part)
+
+    def test_a_move_may_not_strip_the_evidence_of_the_old_name(self):
+        old, new = "crates/a/src/actor_cell.rs", "crates/a/src/renamed.rs"
+        self.commit_base(**{old: self.ported(self.OWN)})
+        git(self.repo, "mv", old, new)
+        self.assert_fails("provenance-lost", f"{new}（base では {old}）")
+
+    def test_provenance_that_only_changes_its_form_stays(self):
+        reworded = f"//! Ported from Pekko `{cli.CELL_SCALA}`, without mailboxes.\npub fn cell2() {{}}\n"
+        fqcn = "//! Mirrors `org.apache.pekko.actor.ActorCell`.\npub fn cell() {}\n"
+        for after in (reworded, fqcn, self.FROM_LIGHTBEND + "pub fn more() {}\n"):
+            with self.subTest(after):
+                self.commit_base(**{self.REL: self.ported(self.FROM_LIGHTBEND)})
+                self.write(self.REL, self.ported(after))
+                self.assert_passes()
+        self.write(self.REL, self.ported("pub fn cell() {}\n"))
+        self.map_to(cli.CELL_SCALA)
+        self.assert_passes()
+        self.commit_base()
+        self.write(self.REL, self.ported(self.FROM_LIGHTBEND))
+        self.map_to(None)
+        self.assert_passes()
+
+    def test_a_file_without_a_lightbend_notice_may_lose_its_citation(self):
+        for before in (self.headed(self.FROM_ASF, cli.ID_SCALA), self.PROJECT + self.FROM_LIGHTBEND):
+            self.commit_base(**{self.REL: before})
+            header = before[: before.index("//! ")]
+            self.write(self.REL, header + self.OWN)
+            self.assert_passes()
+
+    def test_the_records_of_a_deleted_file_may_go(self):
+        self.map_to(cli.CELL_SCALA)
+        self.manifest(self.row("Pekko 由来", "移植マーカー", cli.CELL_SCALA))
+        self.commit_base(**{self.REL: self.ported(self.FROM_LIGHTBEND)})
+        git(self.repo, "rm", "-qf", self.REL)
+        self.map_to(None)
+        self.manifest()
         self.assert_passes()
 
 

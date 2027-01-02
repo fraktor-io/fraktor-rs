@@ -198,7 +198,7 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 
 ## License Origins
 
-- `xtask license-origin < question.json`: decides for `tools/license-headers` whether a Rust file may gain, lose, or keep an upstream notice (#4168). It reads one question with its facts as a JSON object from standard input and prints the verdict as a JSON string. The questions are `row`, `gain`, `original`, and `swap`. The caller may leave facts that it has not read yet as `null`; the verdict then is `read-origin` or `read-sources` if they decide. It exits 1 on malformed facts. The rules are `check-domain::license_origin`, proven in `tools/lean/tooling/LicenseOrigin.lean`. The conditions are in [the license policy](../../docs/design/issue-206-license-policy.md).
+- `xtask license-origin < question.json`: decides for `tools/license-headers` whether a Rust file may gain, lose, or keep an upstream notice, and whether one that keeps it still has enough provenance (#4168). It reads one question with its facts as a JSON object from standard input and prints the verdict as a JSON string. The questions are `row`, `gain`, `keep`, `original`, and `swap`. The caller may leave facts that it has not read yet as `null`; the verdict then is `read-origin`, `read-provenance`, or `read-sources` if they decide. It exits 1 on malformed facts. The rules are `check-domain::license_origin`, proven in `tools/lean/tooling/LicenseOrigin.lean`. The conditions are in [the license policy](../../docs/design/issue-206-license-policy.md).
 
 ## Production Code Hygiene
 
