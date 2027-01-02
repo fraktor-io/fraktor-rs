@@ -426,8 +426,10 @@ impl<M: Send + Debug + 'static> TestProbe<M> {
     &self,
     max: Duration,
     hint: &str,
-    mut fisher: impl FnMut(&M) -> Option<FishingOutcome>,
+    fisher: impl FnMut(&M) -> Option<FishingOutcome>,
   ) -> Vec<M> {
+    let mut fisher = DropOneByOne(Some(fisher));
+    let fisher = fisher.as_mut().expect("nobody else takes the function");
     let fisher = DropOneByOne(Some(move |message: &M, seen: &[M]| {
       fisher(message).unwrap_or_else(|| {
         panic!("Unexpected message {message:?} while fishing for messages, seen messages {seen:?}, hint: {hint}")

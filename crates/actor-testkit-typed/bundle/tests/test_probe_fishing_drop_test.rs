@@ -130,3 +130,27 @@ fn an_unmatched_message_is_named_when_the_drop_of_the_fisher_panics() {
     assert_eq!(failure, "Unexpected message Held(1) while fishing for messages, seen messages [], hint: the hint");
   });
 }
+
+/// The other ends of `fishForMessagePF`: no message is left, the fisher refuses one, or it panics itself
+/// (`TestProbeImpl.scala:300-332`).
+#[test]
+fn a_partial_fisher_whose_drop_panics_hides_no_failure() {
+  in_a_child_process("a_partial_fisher_whose_drop_panics_hides_no_failure", || {
+    let fish = |answer: fn(&Held, &Held) -> Option<FishingOutcome>| {
+      let (_kit, probe) = probe_with_two_values();
+      let owned = Held(3);
+      failure_of(|| drop(probe.fish_for_message_pf(Duration::ZERO, "the hint", move |held| answer(held, &owned))))
+    };
+    let failures = [
+      fish(|_, _| Some(FishingOutcome::Continue)),
+      fish(|held, owned| Some(FishingOutcome::Fail(format!("{held:?} before {owned:?}")))),
+      fish(|held, owned| panic!("{held:?} breaks the fisher of {owned:?}")),
+    ];
+    let expected = [
+      "timeout (0ns) during fishForMessage, seen messages [Held(1), Held(2)], hint: the hint",
+      "Held(1) before Held(3), hint: the hint",
+      "Held(1) breaks the fisher of Held(3)",
+    ];
+    assert_eq!(failures, expected);
+  });
+}
