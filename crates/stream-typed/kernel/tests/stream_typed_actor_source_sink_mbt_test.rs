@@ -316,6 +316,18 @@ struct SinkObs {
   stage: Option<ClassicActorRef>,
 }
 
+/// Makes the init function of an acknowledging sink. One that fails hands nothing to the target, so it notes the
+/// stage that it was called with.
+fn init_message(fails: bool, obs: Arc<Mutex<SinkObs>>) -> impl Fn(ActorRef<String>) -> SnkMsg + Send + Sync {
+  move |acks| {
+    if fails {
+      obs.lock().expect("observations").stage = Some(acks.to_classic().expect("the stage is a classic actor"));
+      panic!("no init message");
+    }
+    SnkMsg::Init(acks)
+  }
+}
+
 /// The target of a sink: a classic actor, which sees the sender of each message.
 struct SinkTarget {
   auto_ack: Arc<AtomicBool>,
@@ -409,13 +421,13 @@ impl Harness {
       before: None,
     };
     if endpoint == Endpoint::Direct {
-      h.mount_sink(false);
+      h.mount_sink(false, false);
       h.phase = Phase::Running;
     }
     h
   }
 
-  fn mount_sink(&mut self, bp: bool) {
+  fn mount_sink(&mut self, bp: bool, init_fails: bool) {
     let probe = self.kit.create_test_probe::<SnkMsg>();
     let p_ref = probe.actor_ref().clone();
     let auto_ack = Arc::new(AtomicBool::new(false));
@@ -441,7 +453,7 @@ impl Harness {
       let sink = ActorSink::actor_ref_with_backpressure(
         target.clone(),
         SnkMsg::Elem,
-        SnkMsg::Init,
+        init_message(init_fails, obs.clone()),
         Some("ACK".into()),
         SnkMsg::Complete,
         failed,
@@ -539,10 +551,14 @@ impl Harness {
       | "Create" => self.src_create(),
       | "Refuse" => self.build_without_classic(),
       | "InitSink" => {
-        self.mount_sink(true);
+        self.mount_sink(true, false);
         let SnkMsg::Init(ack) = self.next_snk() else { panic!("Init") };
         self.snk.as_mut().expect("sink").ack_ref = Some(ack);
         self.phase = Phase::Waiting;
+      },
+      | "InitFails" => {
+        self.mount_sink(true, true);
+        self.receive_terminal();
       },
       | "Idle" => {},
       | _ if self.src.is_some() => self.source_step(action),
@@ -822,6 +838,7 @@ fn replays_all_positive_traces(mode: ReplayMode) {
     ("actorSinkBackpressureProtocolTest", 7),
     ("actorSinkTargetTerminationTest", 3),
     ("actorSinkFailTest", 3),
+    ("actorSinkInitFailureTest", 2),
     ("actorSinkDirectTargetTerminationTest", 2),
     ("actorSinkAbruptTest", 3),
     ("actorSinkRefusesTargetWithoutClassicTest", 2),
@@ -847,6 +864,11 @@ fn rejects_each_mutant(mode: ReplayMode) {
     ("bugSinkAddsIntermediaryTest", "step 1 InitSink.intermediaries: expected 1, got 0"),
     ("bugSinkMissingAbruptTest", "step 1 Shutdown.terminalCount: expected 0, got 1"),
     ("bugSinkHidesStageTest", r#"step 1 InitSink.sender: expected {"tag":"Nobody"}, got {"tag":"StageActor"}"#),
+    (
+      "bugSinkLosesStageAfterFailedInitTest",
+      r#"step 1 InitFails.sender: expected {"tag":"Nobody"}, got {"tag":"StageActor"}"#,
+    ),
+    ("bugSourceAckNamesStageTest", r#"step 3 Emit.sender: expected {"tag":"StageActor"}, got {"tag":"Nobody"}"#),
     (
       "bugSinkAcceptsTargetWithoutClassicTest",
       r#"step 1 Refuse.phase: expected {"tag":"Running"}, got {"tag":"Rejected"}"#,
@@ -908,6 +930,7 @@ fn stream_typed_actor_source_sink_follows_the_cached_traces_on_its_own_threads()
     ("actorSinkTargetTerminationTest", 3),
     ("actorSinkNoBackpressureAcceptsDirectlyTest", 4),
     ("actorSinkFailTest", 3),
+    ("actorSinkInitFailureTest", 2),
     ("actorSinkDirectTargetTerminationTest", 2),
     ("actorSourceAckTest", 5),
     ("actorSourceBackpressureSendBeforeAckFailsTest", 4),
@@ -924,6 +947,11 @@ fn stream_typed_actor_source_sink_rejects_the_cached_mutants_on_its_own_threads(
     ("bugSourceAddsIntermediaryTest", "step 1 Create.intermediaries: expected 1, got 0"),
     ("bugSinkAddsIntermediaryTest", "step 1 InitSink.intermediaries: expected 1, got 0"),
     ("bugSinkHidesStageTest", r#"step 1 InitSink.sender: expected {"tag":"Nobody"}, got {"tag":"StageActor"}"#),
+    (
+      "bugSinkLosesStageAfterFailedInitTest",
+      r#"step 1 InitFails.sender: expected {"tag":"Nobody"}, got {"tag":"StageActor"}"#,
+    ),
+    ("bugSourceAckNamesStageTest", r#"step 3 Emit.sender: expected {"tag":"StageActor"}, got {"tag":"Nobody"}"#),
     ("bugReentrantDoubleSendTest", "step 3 Reentrant.delivered: expected 2, got 1"),
     (
       "bugSinkIgnoreTargetTerminationTest",

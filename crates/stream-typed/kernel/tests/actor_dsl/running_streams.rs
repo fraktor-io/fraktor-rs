@@ -65,7 +65,9 @@ use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::Result as QuintResult;
 use serde::Deserialize;
 
-use crate::{dilated, DropTok, Endpoint, Phase, Progress, Sender, SinkObs, SinkTarget, Snapshot, SnkMsg, SrcMsg};
+use crate::{
+  dilated, init_message, DropTok, Endpoint, Phase, Progress, Sender, SinkObs, SinkTarget, Snapshot, SnkMsg, SrcMsg,
+};
 
 /// What a listener hears, each message with its sender.
 pub(crate) type Heard<M> = Receiver<(M, Option<ClassicActorRef>)>;
@@ -218,7 +220,7 @@ impl RunningHarness {
       before: BTreeSet::new(),
     };
     if endpoint == Endpoint::Direct {
-      harness.start_sink();
+      harness.start_sink(false);
       harness.phase = Phase::Running;
     }
     harness
@@ -241,7 +243,7 @@ impl RunningHarness {
     names
   }
 
-  fn start_sink(&mut self) {
+  fn start_sink(&mut self, init_fails: bool) {
     let (seen_by_target, seen) = listener::<SnkMsg>(self.system.classic_system(), "seen");
     let auto_ack = Arc::new(AtomicBool::new(false));
     let obs = Arc::new(Mutex::new(SinkObs::default()));
@@ -274,7 +276,7 @@ impl RunningHarness {
       let sink = ActorSink::actor_ref_with_backpressure(
         target.clone(),
         SnkMsg::Elem,
-        SnkMsg::Init,
+        init_message(init_fails, obs.clone()),
         Some("ACK".to_owned()),
         SnkMsg::Complete,
         failed,
@@ -307,9 +309,13 @@ impl RunningHarness {
     match action {
       | "Create" => self.start_source(),
       | "InitSink" => {
-        self.start_sink();
+        self.start_sink(false);
         let SnkMsg::Init(_) = self.sink().next() else { panic!("the init message comes first") };
         self.phase = Phase::Waiting;
+      },
+      | "InitFails" => {
+        self.start_sink(true);
+        self.receive_terminal();
       },
       | _ if self.source.is_some() => self.source_step(action),
       | _ => self.sink_step(action),
@@ -389,6 +395,7 @@ impl RunningHarness {
     self.phase = match self.sink().next() {
       | SnkMsg::Complete => Phase::Completed,
       | SnkMsg::Failed => Phase::Failed,
+      | SnkMsg::Abrupt => Phase::Abrupt,
       | message => panic!("expected the end, received {message:?}"),
     };
   }

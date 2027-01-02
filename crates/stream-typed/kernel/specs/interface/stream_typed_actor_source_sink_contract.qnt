@@ -28,7 +28,7 @@ module stream_typed_actor_source_sink_contract {
 
   // fraktor-added: The input to replay, independent of the resulting observations.
   type Action = Start({ endpoint: Endpoint }) | Create | Refuse | Enqueue | BeforeAck | Emit | Drain | Immediate | FailSource
-    | Cancel | InitSink | Buffer | Defer | Ack | Send | Reentrant | Complete | Fail | TargetStops | Shutdown | Idle
+    | Cancel | InitSink | InitFails | Buffer | Defer | Ack | Send | Reentrant | Complete | Fail | TargetStops | Shutdown | Idle
 
   // fraktor-added: Observable protocol state.
   var state: State
@@ -155,6 +155,14 @@ module stream_typed_actor_source_sink_contract {
     state' = heard({ ...state, phase: Waiting, initialized: true }), lastAction' = InitSink,
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:107-111
+  // `onInitMessage` throws after `getStageActor` (`:70-75`), so the stage ends at once and `postStop` still sends from
+  // `self`, the stage actor (`:43`).
+  action sinkInitFails: bool = all {
+    state.endpoint == AckSink, state.phase == New,
+    state' = stopped(state, Abrupt), lastAction' = InitFails,
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/ActorRefBackpressureSinkStage.scala:86-93
   action sinkBufferElementWhileAwaitingAck: bool = all {
     state.phase == Waiting, state.pending == 0, state.offered < 2,
@@ -223,7 +231,7 @@ module stream_typed_actor_source_sink_contract {
     sourceCreateOrReject, sourceEnqueueBuffered, sourceEnqueueBackpressure, sourceSendBeforeAckFails,
     sourceEmitAndAck, sourceMatchCompleteDraining, sourceMatchCompleteImmediately, sourceMatchFailure,
     sourceCancelDrop, refuseTargetWithoutClassic, sinkSendElementNoBackpressure, sinkSendInit,
-    sinkBufferElementWhileAwaitingAck, sinkUpstreamCompleteDeferred, sinkReceiveAck, sinkSendElement, sinkReentrantAckSerialized,
+    sinkInitFails, sinkBufferElementWhileAwaitingAck, sinkUpstreamCompleteDeferred, sinkReceiveAck, sinkSendElement, sinkReentrantAckSerialized,
     sinkComplete, sinkFail, sinkTargetTerminates, sinkShutdown, idle,
   }
 
@@ -270,6 +278,17 @@ module stream_typed_actor_source_sink_contract {
   // fraktor-added: Inject an invalid observation for InitSink. The target cannot answer the sender.
   action bugSinkHidesStage: bool = all {
     state' = { ...state, phase: Waiting, initialized: true, sender: Nobody }, lastAction' = InitSink,
+  }
+
+  // fraktor-added: Inject an invalid observation for InitFails. The sink has lost its stage actor before the cleanup.
+  action bugSinkLosesStageAfterFailedInit: bool = all {
+    state' = { ...stopped(state, Abrupt), sender: Nobody }, lastAction' = InitFails,
+  }
+
+  // fraktor-added: Inject an invalid observation for Emit. The acknowledgement names the actor of the source.
+  action bugSourceAckNamesStage: bool = all {
+    state' = { ...state, pending: state.pending - 1, delivered: state.delivered + 1, sender: StageActor },
+    lastAction' = Emit,
   }
 
   // fraktor-added: Inject an invalid observation for Refuse.
@@ -324,8 +343,10 @@ module stream_typed_actor_source_sink_contract {
     state.delivered <= state.offered
 
   // fraktor-added: The target can answer the stage of an acknowledging sink, and no other endpoint names a sender.
+  // Only a failed init function ends such a sink abruptly, and the target then hears of the end alone.
   val stageIsSender: bool = and {
-    (state.sender == StageActor) == (state.endpoint == AckSink and state.initialized),
+    (state.sender == StageActor) ==
+      (state.endpoint == AckSink and (state.initialized or state.phase == Abrupt)),
     (state.endpoint == Direct and state.delivered > 0) implies state.sender == Nobody,
     (state.endpoint == AckSource and state.delivered > 0) implies state.sender == Nobody,
   }
@@ -441,6 +462,12 @@ module stream_typed_actor_source_sink_contract {
       .then(sinkTargetTerminates)
       .expect(invariant and state.phase == Cancelled and state.delivered == 0)
 
+  // fraktor-added: Witness for the AckSink endpoint.
+  run actorSinkInitFailureTest =
+    initWith(AckSink)
+      .then(sinkInitFails)
+      .expect(invariant and state.phase == Abrupt and state.delivered == 0 and state.sender == StageActor)
+
   // fraktor-added: Witness for the Direct endpoint.
   run actorSinkFailTest =
     initWith(Direct)
@@ -535,6 +562,20 @@ module stream_typed_actor_source_sink_contract {
   run bugSinkHidesStageTest =
     initWith(AckSink)
       .then(bugSinkHidesStage)
+      .expect(not(stageIsSender) and not(invariant))
+
+  // fraktor-added: Check the violated invariant independently of replay.
+  run bugSinkLosesStageAfterFailedInitTest =
+    initWith(AckSink)
+      .then(bugSinkLosesStageAfterFailedInit)
+      .expect(not(stageIsSender) and not(invariant))
+
+  // fraktor-added: Check the violated invariant independently of replay.
+  run bugSourceAckNamesStageTest =
+    initWith(AckSource)
+      .then(sourceCreateOrReject)
+      .then(sourceEnqueueBackpressure)
+      .then(bugSourceAckNamesStage)
       .expect(not(stageIsSender) and not(invariant))
 
   // fraktor-added: Check the violated invariant independently of replay.
