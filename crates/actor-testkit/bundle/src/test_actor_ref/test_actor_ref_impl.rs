@@ -197,7 +197,8 @@ impl TestActorRef {
   where
     S: StartSystem,
   {
-    match Self::start(&system, props, None, None) {
+    let system = UserValue::new(system);
+    match Self::start(&*system, UserValue::new(props), None, None) {
       | Ok(started) => started,
       | Err(error) => panic!("{error}"),
     }
@@ -218,7 +219,7 @@ impl TestActorRef {
   where
     S: StartSystem,
   {
-    Self::start(&system, props, None, Some(name))
+    Self::start(&system, UserValue::new(props), None, Some(name))
   }
 
   /// Starts the actor of `props` as a child of `supervisor`, under a
@@ -234,7 +235,8 @@ impl TestActorRef {
   where
     S: StartSystem,
   {
-    match Self::start(&system, props, Some(supervisor), None) {
+    let system = UserValue::new(system);
+    match Self::start(&*system, UserValue::new(props), Some(supervisor), None) {
       | Ok(started) => started,
       | Err(error) => panic!("{error}"),
     }
@@ -261,7 +263,7 @@ impl TestActorRef {
   where
     S: StartSystem,
   {
-    Self::start(&system, props, Some(supervisor), Some(name))
+    Self::start(&system, UserValue::new(props), Some(supervisor), Some(name))
   }
 
   /// Starts the actor of `props` from inside an actor, under the
@@ -284,9 +286,10 @@ impl TestActorRef {
     supervisor: Option<&ActorRef>,
     name: Option<&str>,
   ) -> Result<Self, ActorCreationError> {
+    let props = UserValue::new(props);
     let system = context.system();
     let dead_letters = context.dead_letters();
-    let props = Self::with_calling_thread(props);
+    let props = Self::with_calling_thread(props.into_inner());
     let handle = ActorHandle::new();
     let actor_ref = context.try_spawn_test_actor(supervisor, props, name, handle.clone())?;
     let supervisor = match supervisor {
@@ -299,7 +302,7 @@ impl TestActorRef {
 
   fn start<S>(
     system: &S,
-    props: Props,
+    props: UserValue<Props>,
     supervisor: Option<&ActorRef>,
     name: Option<&str>,
   ) -> Result<Self, ActorCreationError>
@@ -308,12 +311,12 @@ impl TestActorRef {
   {
     let weak = system.weak_system();
     let dead_letters = system.dead_letters_ref();
-    let props = Self::with_calling_thread(props);
     let supervisor_ref = match supervisor {
       | Some(supervisor) => Some(supervisor.clone()),
       | None => system.guardian_ref(),
     };
     let handle = ActorHandle::new();
+    let props = Self::with_calling_thread(props.into_inner());
     let actor_ref = weak.try_spawn_test_actor(supervisor, props, name, handle.clone())?;
     let supervisor = match supervisor_ref {
       | Some(supervisor) => supervisor,

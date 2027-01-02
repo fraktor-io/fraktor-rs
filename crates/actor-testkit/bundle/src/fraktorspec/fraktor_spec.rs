@@ -32,6 +32,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::UserValue;
 
 use crate::event_filter::{install_listener, EventFilter, EventFilterListenerScope, EventSinkRegistry};
 use crate::fraktorspec::fraktor_spec_hooks::FraktorSpecHooks;
@@ -322,6 +323,7 @@ impl FraktorSpec {
   /// Panics when the surrounding scope cannot satisfy `min`, when `body` ran for
   /// less than `min`, or when it exceeded the scope.
   pub fn within_range<T>(&mut self, min: Duration, max: Duration, body: impl FnOnce(&mut Self) -> T) -> T {
+    let body = UserValue::new(body);
     let scope = self.test_kit.scope();
     let previous = *scope.borrow();
     let started = Instant::now();
@@ -337,7 +339,7 @@ impl FraktorSpec {
     self.test_kit.reset_last_was_no_msg();
     let _reset = ScopeReset { scope, previous };
     // The value belongs to this call until it returns.
-    let mut value = DropOneByOne(Some(body(self)));
+    let mut value = DropOneByOne(Some(body.into_inner()(self)));
     let elapsed = started.elapsed();
     assert!(min <= elapsed, "block took {elapsed:?}, should at least have been {min:?}");
     if !self.test_kit.last_was_no_msg() {
@@ -391,13 +393,15 @@ impl FraktorSpec {
   /// Panics when the spec's system has no event sink, or when any
   /// finite filter's count after the body differs from its occurrences.
   pub fn filter_events<R>(&mut self, filters: &[EventFilter], body: impl FnOnce(&mut Self) -> R) -> R {
+    let body = UserValue::new(body);
     let registry = self.event_registry();
     let base_leeway = self.test_kit_settings().test_event_filter_leeway();
     let leeway = self.test_kit_settings().dilated(base_leeway);
     let system_uid = self.system().uid();
     let _listener = EventFilterListenerScope::enter(self.system_mut(), &registry);
     registry.with_armed_filters(filters, system_uid, |ids| {
-      let outcome = body(self);
+      // The outcome belongs to this call until it returns.
+      let mut outcome = DropOneByOne(Some(body.into_inner()(self)));
       self.system_mut().run_until_idle();
       if !registry.all_satisfied(filters, ids) {
         let now = Instant::now();
@@ -413,7 +417,7 @@ impl FraktorSpec {
         }
         self.system_mut().run_until_idle();
       }
-      outcome
+      outcome.take().expect("nobody else takes the outcome")
     })
   }
 

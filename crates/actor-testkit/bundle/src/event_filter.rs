@@ -29,6 +29,8 @@ use std::{slice, sync::Arc};
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
+use fraktor_actor_kernel::kernel::UserValue;
 
 use self::event_filter_impl::{CauseType, EventFilterText, FilterCause};
 
@@ -91,12 +93,14 @@ impl EventFilter {
   /// Panics when the system has no event sink, or when the number of matching
   /// events after the body differs from a finite filter's occurrences.
   pub fn intercept<R>(&self, system: &mut ActorSystem, body: impl FnOnce() -> R) -> R {
+    let body = UserValue::new(body);
     let registry = registry_of(system).expect("the actor system has no event sink to intercept");
     let _listener = EventFilterListenerScope::enter(system, &registry);
     registry.with_filters(slice::from_ref(self), system.uid(), || {
-      let outcome = body();
+      // The outcome belongs to this call until it returns.
+      let mut outcome = DropOneByOne(Some(body.into_inner()()));
       system.run_until_idle();
-      outcome
+      outcome.take().expect("nobody else takes the outcome")
     })
   }
 }

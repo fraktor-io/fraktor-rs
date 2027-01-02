@@ -37,6 +37,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
   DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::UserValue;
 
 use crate::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use crate::test_kit_extension::{TestKitSettings, TestTimeFactor};
@@ -312,11 +313,11 @@ fn start_times_out_within_default_timeout_when_pooled_factory_blocks() {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
       TestFsmRef::start_with_timeout(
         &mut system,
-        move |context| {
+        UserValue::new(move |context: &mut ActorContext<'_>| {
           let _ = entered_tx.send(());
           let _ = release_rx.lock().expect("release lock").recv();
           timer_fsm(context)
-        },
+        }),
         None,
         None,
         Some(DEFAULT_DISPATCHER_ID),
