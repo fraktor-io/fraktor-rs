@@ -4,8 +4,9 @@ import WorkflowsPolicy.Funs
 /-! Which job of `itf-cache-publish.yml` may hold which secret and which write permission (#4112).
 
 The workflow has a bucket with write keys, a public release, and public logs. So no job has both a write
-key and `contents: write`, the address is masked before another step gets a secret, an asset is never
-replaced, and only a cleanup after an upload deletes old ones. `contract` writes down what each job may
+key and `contents: write`, the job with the write keys runs its reviewed steps alone and takes the traces
+from a job without a secret (#4205), the address is masked before another step gets a secret, an asset is
+never replaced, and only a cleanup after an upload deletes old ones. `contract` writes down what each job may
 have as data, and the other definitions are propositions about lists of steps of any length. The
 theorems range over every job and every combination of facts, with no hypothesis about what a workflow
 looks like. They do not speak about the text of the YAML: how `xtask` reads it is tested with weakened
@@ -36,15 +37,19 @@ def noSecret : SecretUse := ⟨false, false, false, false, false, false⟩
 /-- The address and the keys that can only read. -/
 def readSecrets : SecretUse := ⟨true, true, true, false, false, false⟩
 
-/-- The address, the keys that can write, and the keys with which the job first fetches what its checkout
-lacks (#4205). -/
-def writeSecrets : SecretUse := ⟨true, true, true, true, true, false⟩
+/-- The address and the keys that can write. -/
+def writeSecrets : SecretUse := ⟨true, false, false, true, true, false⟩
+
+/-- What the job with the write keys runs, in this order. No step installs a package or runs Quint, and
+the archive of the other job is unpacked before a secret is there. -/
+def writeKeySteps : List StepText :=
+  [.CheckoutTools, .InstallRust, .BuildXtask, .DownloadSnapshot, .UnpackSnapshot, .MaskAddress, .PushSnapshot]
 
 /-- The reviewed contract of each job. -/
 def contract : PublishJob → Contract
   | .PublishS3 =>
-    ⟨frameOf .Light .ReadContents .Nothing .Reviewed .Absent, writeSecrets, [.Checkout, .FetchTraces],
-      [.PushSnapshot]⟩
+    ⟨frameOf .Light .ReadContents (.Only .Snapshot) .Reviewed .Absent, writeSecrets,
+      [.Checkout, .DownloadArtifact], [.UnpackSnapshot, .PushSnapshot]⟩
   | .Snapshot =>
     ⟨frameOf .Hosted .ReadContents .Nothing .Absent .Absent, noSecret,
       [.Checkout, .FetchFromMirror, .UploadArtifact],
@@ -76,6 +81,7 @@ def JobKeeps (job : PublishJob) (facts : JobFacts) : PublishJobFault → Prop
   | .Commands => facts.commands.val = (contract job).commands
   | .MaskOrder => MaskedFirst facts.steps.val
   | .UnsafeStep => ∀ step ∈ facts.steps.val, step.writes_github_env = false ∧ step.ignores_failure = false
+  | .Steps => job = .PublishS3 → facts.steps.val.map (·.text) = writeKeySteps
 
 /-- `step` at `at_` is the only one with this role. -/
 def Only (role : MirrorStep → Bool) (steps : List MirrorStep) (at_ : Nat) (step : MirrorStep) : Prop :=
@@ -103,6 +109,7 @@ def jobRank : PublishJobFault → Nat
   | .Commands => 3
   | .MaskOrder => 4
   | .UnsafeStep => 5
+  | .Steps => 6
 
 /-- The order in which the broken rules of `publish-mirror` are reported. -/
 def mirrorRank : MirrorFault → Nat
@@ -234,13 +241,53 @@ private theorem commands_decides (job : PublishJob) (commands : Slice CacheComma
   case RoundTripS3 =>
     rcases items : commands.val with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, rest⟩⟩⟩⟩
     case cons.cons.cons.nil =>
-      cases a <;> cases b <;> cases c <;>
-        simp [Decides, reviewed_commands, contract, usize_is, Slice.index_usize, items]
+      cases a <;> try (simp [Decides, reviewed_commands, contract, usize_is, Slice.index_usize, items]; done)
+      cases b <;> try (simp [Decides, reviewed_commands, contract, usize_is, Slice.index_usize, items]; done)
+      cases c <;> simp [Decides, reviewed_commands, contract, usize_is, Slice.index_usize, items]
+    all_goals simp [Decides, reviewed_commands, contract, items]
+  case PublishS3 =>
+    rcases items : commands.val with _ | ⟨a, _ | ⟨b, _ | ⟨c, rest⟩⟩⟩
+    case cons.cons.nil =>
+      cases a <;> try (simp [Decides, reviewed_commands, contract, usize_is, Slice.index_usize, items]; done)
+      cases b <;> simp [Decides, reviewed_commands, contract, usize_is, Slice.index_usize, items]
     all_goals simp [Decides, reviewed_commands, contract, items]
   all_goals
     rcases items : commands.val with _ | ⟨a, _ | ⟨b, rest⟩⟩ <;> try cases a
     all_goals
       simp [Decides, reviewed_commands, contract, usize_is, Slice.index_usize, core.slice.Slice.is_empty, items]
+
+private theorem seven {α : Type} (items : List α) (length : items.length = 7) :
+    ∃ a b c d e f g, items = [a, b, c, d, e, f, g] := by
+  rcases items with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | ⟨e, _ | ⟨f, _ | ⟨g, _ | ⟨h, rest⟩⟩⟩⟩⟩⟩⟩⟩
+  case cons.cons.cons.cons.cons.cons.cons.nil => exact ⟨a, b, c, d, e, f, g, rfl⟩
+  all_goals simp at length
+
+private theorem steps_decides (job : PublishJob) (steps : Slice PublishStep) :
+    Decides (reviewed_steps job steps) (job = .PublishS3 → steps.val.map (·.text) = writeKeySteps) := by
+  cases job
+  case PublishS3 =>
+    by_cases length : steps.val.length = 7
+    · obtain ⟨a, b, c, d, e, f, g, items⟩ := seven steps.val length
+      have many : Slice.len steps = 7#usize := by rw [usize_is]; simpa using length
+      have at0 : Slice.index_usize steps 0#usize = ok a := by simp [Slice.index_usize, items]
+      have at1 : Slice.index_usize steps 1#usize = ok b := by simp [Slice.index_usize, items]
+      have at2 : Slice.index_usize steps 2#usize = ok c := by simp [Slice.index_usize, items]
+      have at3 : Slice.index_usize steps 3#usize = ok d := by simp [Slice.index_usize, items]
+      have at4 : Slice.index_usize steps 4#usize = ok e := by simp [Slice.index_usize, items]
+      have at5 : Slice.index_usize steps 5#usize = ok f := by simp [Slice.index_usize, items]
+      have at6 : Slice.index_usize steps 6#usize = ok g := by simp [Slice.index_usize, items]
+      have meaning : (PublishJob.PublishS3 = .PublishS3 → steps.val.map (·.text) = writeKeySteps) ↔
+          a.text = .CheckoutTools ∧ b.text = .InstallRust ∧ c.text = .BuildXtask ∧
+            d.text = .DownloadSnapshot ∧ e.text = .UnpackSnapshot ∧ f.text = .MaskAddress ∧
+            g.text = .PushSnapshot := by simp [items, writeKeySteps]
+      rw [meaning]
+      simp only [reviewed_steps, many, at0, at1, at2, at3, at4, at5, at6, bind_ok, ↓reduceIte]
+      refine decides_and ?_ (decides_and ?_ (decides_and ?_ (decides_and ?_ (decides_and ?_ (decides_and ?_ ?_)))))
+      all_goals split <;> simp_all [Decides]
+    · refine ⟨false, by simp [reviewed_steps, length], by simp, fun same => ?_⟩
+      have := congrArg List.length (same rfl)
+      exact absurd (by simpa [writeKeySteps] using this) length
+  all_goals exact ⟨true, rfl, by simp⟩
 
 /-! ### Scans over the steps -/
 
@@ -597,10 +644,11 @@ theorem job_spec (job : PublishJob) (facts : JobFacts) :
   obtain ⟨masks, masksEq, masksOk⟩ := masks_decides facts.steps
   obtain ⟨risky, riskyEq, riskyOk⟩ := decides_of_spec (unsafe_scan facts.steps 0#usize)
   have riskyEq' : has_unsafe_step facts.steps = ok risky := riskyEq
-  simp only [publish_job_fault, frameEq, secretsEq, actionsEq, commandsEq, masksEq, riskyEq', bind_ok]
+  obtain ⟨texts, textsEq, textsOk⟩ := steps_decides job facts.steps
+  simp only [publish_job_fault, frameEq, secretsEq, actionsEq, commandsEq, masksEq, riskyEq', textsEq, bind_ok]
   have rules : ∀ rule, JobKeeps job facts rule ↔ (match rule with
       | .Frame => frame | .Secrets => secrets | .Actions => actions | .Commands => commands
-      | .MaskOrder => masks | .UnsafeStep => !risky) = true := by
+      | .MaskOrder => masks | .UnsafeStep => !risky | .Steps => texts) = true := by
     intro rule
     cases rule
     · exact frameOk.symm
@@ -609,6 +657,7 @@ theorem job_spec (job : PublishJob) (facts : JobFacts) :
     · exact commandsOk.symm
     · exact masksOk.symm
     · cases risky <;> simpa [JobKeeps] using riskyOk
+    · exact textsOk.symm
   cases frame
   · exact ⟨some .Frame, by simp, by simp [rules], fun e low => absurd low (Nat.not_lt_zero _)⟩
   cases secrets
@@ -624,9 +673,13 @@ theorem job_spec (job : PublishJob) (facts : JobFacts) :
   · exact ⟨some .MaskOrder, by simp, by simp [rules], fun e low => by
       cases e <;> first | exact absurd low (by decide) | exact (rules _).mpr rfl⟩
   cases risky
-  · exact ⟨none, by simp, fun rule => by rw [rules]; cases rule <;> rfl⟩
+  swap
   · exact ⟨some .UnsafeStep, by simp, by simp [rules], fun e low => by
       cases e <;> first | exact absurd low (by decide) | exact (rules _).mpr rfl⟩
+  cases texts
+  · exact ⟨some .Steps, by simp, by simp [rules], fun e low => by
+      cases e <;> first | exact absurd low (by decide) | exact (rules _).mpr rfl⟩
+  · exact ⟨none, by simp, fun rule => by rw [rules]; cases rule <;> rfl⟩
 
 /-- The answer about a job is the one that `Answer` describes, and no other one. -/
 theorem job_iff (job : PublishJob) (facts : JobFacts) (answer : Option PublishJobFault) :
@@ -639,17 +692,33 @@ theorem job_accepted_iff (job : PublishJob) (facts : JobFacts) :
   job_iff job facts none
 
 /-- A job that reads a write key of the bucket, whichever of the two, can only read the repository, runs
-only on `main`, and takes the keys from the environment that admits only `main`. -/
+only on `main`, and takes the keys from the environment that admits only `main`. It waits for the job
+`snapshot`, which reads no secret, and each of its steps is a reviewed one: none calls `itf-cache-fetch`,
+and none runs npm, Quint, or anything else (#4205). -/
 theorem write_key_apart_from_release (job : PublishJob) (facts : JobFacts)
     (accepted : publish_job_fault job facts = ok none)
     (key : facts.secrets.write_key_id = true ∨ facts.secrets.write_secret_key = true) :
-    facts.frame.token = .ReadContents ∧ facts.frame.guarded = true ∧ facts.frame.environment = .Reviewed := by
+    facts.frame.token = .ReadContents ∧ facts.frame.guarded = true ∧ facts.frame.environment = .Reviewed ∧
+      facts.frame.needs = .Only .Snapshot ∧
+      (∀ before, publish_job_fault .Snapshot before = ok none → before.secrets = noSecret) ∧
+      PublishAction.FetchFromMirror ∉ facts.actions.val ∧ facts.steps.val.map (·.text) = writeKeySteps ∧
+      ∀ step ∈ facts.steps.val, step.text ≠ .Other := by
   have keeps := (job_accepted_iff job facts).mp accepted
   have frame : facts.frame = _ := keeps .Frame
   have secrets : facts.secrets = _ := keeps .Secrets
+  have actions : facts.actions.val = _ := keeps .Actions
+  have steps : job = .PublishS3 → facts.steps.val.map (·.text) = writeKeySteps := keeps .Steps
   rw [secrets] at key
-  rw [frame]
-  cases job <;> simp_all [contract, frameOf, noSecret, readSecrets, writeSecrets]
+  have writer : job = .PublishS3 := by
+    cases job <;> simp_all [contract, noSecret, readSecrets, writeSecrets]
+  have texts := steps writer
+  subst writer
+  rw [frame, actions]
+  refine ⟨rfl, rfl, rfl, rfl, fun before admitted => (job_accepted_iff .Snapshot before).mp admitted .Secrets,
+    by simp [contract], texts, fun step member other => ?_⟩
+  have listed : step.text ∈ facts.steps.val.map (·.text) := List.mem_map_of_mem member
+  rw [texts, other] at listed
+  simp [writeKeySteps] at listed
 
 /-- A job with `contents: write` reads no secret at all, checks nothing out, and runs no `xtask`. -/
 theorem release_job_holds_nothing (job : PublishJob) (facts : JobFacts)
@@ -773,33 +842,48 @@ theorem other_count_rejected (steps : Slice MirrorStep) (step : MirrorStep) (mem
   rw [← Option.some.inj here] at other
   exact other count keeps value
 
-/-- Every job can keep its contract with a step that masks the address and one that uses a secret, so no
-rule excludes another one. -/
+/-- Every job can keep its contract with a step that masks the address and a later one that uses a secret,
+so no rule excludes another one. -/
 theorem every_job_can_be_accepted (job : PublishJob) :
-    ∃ facts, publish_job_fault job facts = ok none ∧ facts.steps.val.length = 2 ∧
-      ∀ step ∈ facts.steps.val, step.holds_secret = true := by
+    ∃ facts mask use, publish_job_fault job facts = ok none ∧ facts.steps.val[5]? = some mask ∧
+      facts.steps.val[6]? = some use ∧ mask.holds_secret = true ∧ mask.masks_address = true ∧
+      use.holds_secret = true ∧ use.runs_xtask = true := by
   have short : (contract job).actions.length ≤ 3 ∧ (contract job).commands.length ≤ 3 := by
     cases job <;> simp [contract]
-  let mask : PublishStep := ⟨true, true, false, false, false⟩
-  let use : PublishStep := ⟨true, false, true, false, false⟩
+  let plain (text : StepText) : PublishStep := ⟨false, false, false, false, false, text⟩
+  let mask : PublishStep := ⟨true, true, false, false, false, .MaskAddress⟩
+  let use : PublishStep := ⟨true, false, true, false, false, .PushSnapshot⟩
+  let steps := [plain .CheckoutTools, plain .InstallRust, plain .BuildXtask, plain .DownloadSnapshot,
+    plain .UnpackSnapshot, mask, use]
   refine ⟨⟨(contract job).frame, (contract job).secrets, Slice.from (contract job).actions (by scalar_tac),
-    Slice.from (contract job).commands (by scalar_tac), Slice.from [mask, use] (by scalar_tac)⟩, ?_,
-    by simp, by simp [mask, use]⟩
+    Slice.from (contract job).commands (by scalar_tac), Slice.from steps (by scalar_tac)⟩, mask, use, ?_,
+    by simp [steps], by simp [steps], rfl, rfl, rfl, rfl⟩
   rw [job_accepted_iff]
-  have order : MaskedFirst [mask, use] := by
-    have nothing : ¬ SecretBefore [mask, use] 0 := fun ⟨_, _, low, _⟩ => absurd low (Nat.not_lt_zero _)
-    have something : SecretBefore [mask, use] 1 := ⟨0, mask, Nat.zero_lt_one, rfl, rfl⟩
-    intro at_ step here _
-    rcases at_ with _ | _ | more
-    · have same : mask = step := by simpa using here
+  have order : MaskedFirst steps := by
+    have nothing : ¬ SecretBefore steps 5 := by
+      rintro ⟨before, step, low, here, holds⟩
+      rcases before with _ | _ | _ | _ | _ | more
+      iterate 5
+        · simp [steps, plain] at here
+          subst here
+          cases holds
+      · exact absurd low (Nat.not_lt.mpr (Nat.le_add_left 5 more))
+    have something : SecretBefore steps 6 := ⟨5, mask, by decide, rfl, rfl⟩
+    intro at_ step here holds
+    rcases at_ with _ | _ | _ | _ | _ | _ | _ | more
+    iterate 5
+      · simp [steps, plain] at here
+        subst here
+        cases holds
+    · have same : mask = step := by simpa [steps] using here
       exact ⟨fun _ => same ▸ rfl, fun before => absurd before nothing⟩
-    · have same : use = step := by simpa using here
+    · have same : use = step := by simpa [steps] using here
       exact ⟨fun first => absurd something first, fun _ => same ▸ rfl⟩
-    · simp at here
+    · simp [steps] at here
   intro rule
   cases rule
   case MaskOrder => simpa [JobKeeps] using order
-  all_goals simp [JobKeeps, mask, use]
+  all_goals simp [JobKeeps, steps, plain, mask, use, writeKeySteps]
 
 /-- `publish-mirror` can keep its rules with a step that creates the release, one that uploads and one
 that cleans up. -/

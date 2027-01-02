@@ -26,6 +26,7 @@ use sigv4::Credentials;
 pub(super) const USAGE: &str = "  xtask itf-cache fetch [--root <dir>] [--offline] [--endpoint <url>] [--bucket \
                                 <name>] [--mirror-url <url>] [--shard <K>/<N>] [--seed-base <git-ref>] \
                                 [--generate-missing [--quint-bin <path>] | --defer-missing <output-file>]\n  xtask \
+                                itf-cache fetch --offline --from-snapshot <file-or-directory> [--root <dir>] [--shard <K>/<N>]\n  xtask \
                                 itf-cache push [--root <dir>] [--endpoint <url>] [--bucket <name>] [--snapshot] [--snapshot-out <path>]\n  xtask \
                                 itf-cache round-trip --mode <s3-snapshot|s3-blobs|mirror|negative-control> [--root \
                                 <dir>] [--endpoint <url>] [--bucket <name>] [--mirror-url <url>] [--shard <K>/<N>]";
@@ -99,6 +100,7 @@ pub(super) fn execute_fetch(args: &[String]) -> Result<(), String> {
   let mut location = Location::default();
   let (mut root, mut offline, mut mirror_url, mut shard) = (PathBuf::from("."), false, None, None);
   let (mut seed, mut generates, mut quint_bin, mut defer_to) = (Seed::Detected, false, None, None::<PathBuf>);
+  let mut from_snapshot = None;
   let mut iter = args.iter();
   while let Some(arg) = iter.next() {
     let mut value = || iter.next().cloned().ok_or_else(|| format!("missing value for `{arg}`\nusage:\n{USAGE}"));
@@ -113,6 +115,7 @@ pub(super) fn execute_fetch(args: &[String]) -> Result<(), String> {
       | "--generate-missing" => generates = true,
       | "--quint-bin" => quint_bin = Some(value()?),
       | "--defer-missing" => defer_to = Some(PathBuf::from(value()?)),
+      | "--from-snapshot" => from_snapshot = Some(PathBuf::from(value()?)),
       | other => return Err(unknown_argument(other)),
     }
   }
@@ -122,9 +125,15 @@ pub(super) fn execute_fetch(args: &[String]) -> Result<(), String> {
   if quint_bin.is_some() && !generates {
     return Err(format!("`--quint-bin` needs `--generate-missing`\nusage:\n{USAGE}"));
   }
+  if from_snapshot.is_some() && (!offline || generates || defer_to.is_some()) {
+    return Err(format!(
+      "`--from-snapshot` needs `--offline`, and neither `--generate-missing` nor `--defer-missing`\nusage:\n{USAGE}"
+    ));
+  }
   let (bucket, mirror_url) = (location.bucket(&READ_ONLY), mirror_url_or_default(mirror_url));
   let generation = generates.then_some(Generation { quint_bin });
-  let options = FetchOptions { root, offline, bucket, objects: Objects::Any, mirror_url, shard, seed, generation };
+  let objects = Objects::Any;
+  let options = FetchOptions { root, offline, from_snapshot, bucket, objects, mirror_url, shard, seed, generation };
   run_fetch(&options, defer_to.as_deref())
 }
 

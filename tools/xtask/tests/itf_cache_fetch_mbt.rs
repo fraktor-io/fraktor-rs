@@ -10,8 +10,8 @@
 //! checkout that the command left.
 //!
 //! The tests behind the replay cover what the model leaves out: the output for the next step of a
-//! workflow, the base snapshot of the bucket, and a round trip without traces in the checkout
-//! (#4205).
+//! workflow, the base snapshot of the bucket, a round trip without traces in the checkout, and the
+//! archive that the job with the write keys takes from another job (#4205).
 
 use std::{
   cell::RefCell,
@@ -46,9 +46,11 @@ const LOCK: &str = "docs/verification/itf-cache-size-cap.lock";
 /// The version of Quint that the base commit pins, so that its snapshot has another name.
 const BASE_QUINT: &str = "0.34.0";
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 14] = [
+const RUNS: [(&str, usize); 16] = [
   ("alreadyLocalTest", 2),
   ("offlineTest", 3),
+  ("alteredTest", 3),
+  ("alteredBesideTest", 2),
   ("fullBucketTest", 5),
   ("partialBucketTest", 5),
   ("sickBucketTest", 4),
@@ -97,6 +99,11 @@ impl Trace {
       trace["states"][0]["x"] = json!("other");
     }
     trace.to_string()
+  }
+
+  /// The trace with another last byte. Its size stays, so `size-cap` judges it like the right one.
+  fn altered(self) -> String {
+    format!("{} ", self.json().trim_end())
   }
 
   fn hash(self) -> String {
@@ -188,6 +195,7 @@ enum Outcome {
   Complete,
   Missing,
   Rejected,
+  Refused,
 }
 
 /// What `size-cap` says of the rows.
@@ -203,6 +211,7 @@ enum Gate {
 struct World {
   #[serde(deserialize_with = "traces")]
   before:    Traces,
+  altered:   bool,
   offline:   bool,
   bucket:    BucketKind,
   mirror:    MirrorKind,
@@ -210,6 +219,13 @@ struct World {
   quint:     QuintKind,
   #[serde(rename = "strayRow")]
   stray_row: bool,
+}
+
+impl World {
+  /// The trace that the checkout has with other bytes than its manifest says.
+  fn altered_trace(&self) -> Option<Trace> {
+    Trace::ALL.into_iter().find(|trace| self.altered && !self.before.contains(trace))
+  }
 }
 
 /// What the user and the servers see. The model state also holds the world.
@@ -237,6 +253,7 @@ enum Fault {
   OtherBytesAccepted,
   StaleRowAccepted,
   OfflineIgnored,
+  AlteredReplaced,
 }
 
 type Log = Rc<RefCell<Vec<(String, View)>>>;
@@ -449,6 +466,12 @@ fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
   for trace in &world.before {
     fs::write(root.join(trace_path(trace.name())), trace.json()).expect("write trace");
   }
+  // A command that takes an altered trace for a missing one does what it does without the file.
+  let altered = world.altered_trace().filter(|_| fault != Some(Fault::AlteredReplaced));
+  let altered_file = altered.map(|trace| (root.join(trace_path(trace.name())), trace.altered()));
+  if let Some((path, bytes)) = &altered_file {
+    fs::write(path, bytes).expect("write the altered trace");
+  }
   let has_stray_row = world.stray_row && fault != Some(Fault::StaleRowAccepted);
   write_lock(&root, if has_stray_row { &["stray"] } else { &[] });
   let manifest = fs::read(root.join(MANIFEST)).expect("read the manifest");
@@ -486,8 +509,9 @@ fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
     command.arg("--generate-missing").arg("--quint-bin").arg(write_quint(&tools, &address, is_faithful));
   }
   let output = command
-    .env_remove("ITF_CACHE_S3_BUCKET")
-    .env_remove("ITF_CACHE_S3_REGION")
+    // Their defaults. The stand-in for Quint reports every variable of the bucket that it can read.
+    .env("ITF_CACHE_S3_BUCKET", "fraktor-itf-cache")
+    .env("ITF_CACHE_S3_REGION", "us-east-1")
     .env_remove("GITHUB_EVENT_NAME")
     .env("NO_PROXY", "127.0.0.1")
     // A request to any other host arrives at the local server too, where no step of the model fits it.
@@ -502,11 +526,17 @@ fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
     Outcome::Complete
   } else if text.contains("[HASH_MISMATCH] quint for `demo/") {
     Outcome::Rejected
+  } else if let Some(trace) = altered.filter(|_| text.contains("[HASH_MISMATCH] `")) {
+    assert!(text.contains(&trace_path(trace.name())) && text.contains(&trace.hash()), "{text}");
+    Outcome::Refused
   } else {
     assert!(text.contains("trace(s) are missing: "), "{text}");
     Outcome::Missing
   };
   assert_eq!(fs::read(root.join(MANIFEST)).expect("read the manifest"), manifest, "a fetch changes no manifest");
+  if let Some((path, bytes)) = &altered_file {
+    assert!(fs::read_to_string(path).is_ok_and(|now| now == *bytes), "the altered trace stays as it was: {text}");
+  }
 
   let rounds = rounds(&arrivals.lock().expect("arrivals"));
   // What a source stored is local when the next one is asked, or at the end.
@@ -528,8 +558,11 @@ fn fetch(world: &World, fault: Option<Fault>) -> VecDeque<View> {
     seed_available: has_mirror && has_base,
     may_generate: world.quint != QuintKind::NotAllowed,
   };
-  let end = if outcome == Outcome::Complete { SourceVerdict::NoOp } else { SourceVerdict::FailMissing };
-  assert_eq!(verdicts(facts, &views), [asked_sources(&views), vec![end]].concat(), "{text}");
+  // A refused checkout never gets to the choice of a source.
+  if outcome != Outcome::Refused {
+    let end = if outcome == Outcome::Complete { SourceVerdict::NoOp } else { SourceVerdict::FailMissing };
+    assert_eq!(verdicts(facts, &views), [asked_sources(&views), vec![end]].concat(), "{text}");
+  }
   view.seen.outcome = if fault == Some(Fault::MissingAccepted) { Outcome::Complete } else { outcome };
   views.push_back(view.clone());
   view.seen.gate = judge_rows(&root);
@@ -666,6 +699,12 @@ fn ask_a_source_offline_diverges() {
   let (step, action, wanted, got) = divergence("offlineTest", Fault::OfflineIgnored);
   assert_eq!((step, action.as_str()), (1, "Finish"));
   assert_eq!((wanted.asked.as_slice(), got.asked.as_slice()), (&[][..], &[Request::Probe][..]));
+
+  // Neither may a source be asked in the place of an altered trace.
+  let (step, action, wanted, got) = divergence("alteredTest", Fault::AlteredReplaced);
+  assert_eq!((step, action.as_str()), (1, "Finish"));
+  assert_eq!((wanted.outcome, wanted.asked.as_slice()), (Outcome::Refused, &[][..]));
+  assert_eq!((got.outcome, got.asked.as_slice()), (Outcome::Running, &[Request::Probe][..]));
 }
 
 /// Runs `xtask itf-cache <args>` in `root` against the server at `address`, without an event of CI.
@@ -819,6 +858,142 @@ fn a_round_trip_needs_no_trace_in_the_checkout() {
   let mismatch =
     format!("[ROUND_TRIP_MISMATCH] `{}`: the fetched bytes differ from the checkout", trace_path("second"));
   assert!(!passed && text.contains(&mismatch), "{text}");
+}
+
+/// A trace of the checkout that differs from its manifest must not get lost behind the right one of
+/// a source. Every way to fetch refuses it, and only a file that is not there is fetched.
+#[test]
+fn an_altered_trace_is_refused_although_every_source_has_the_right_one() {
+  let dir = tempfile::tempdir().expect("create temp dir");
+  let root = dir.path();
+  write_manifest(root, &Trace::ALL.map(|trace| (trace.name(), trace.json())));
+  let all = snapshot(&Traces::from(Trace::ALL));
+  let mut objects = BTreeMap::from([(mirror_path("0.35.0"), all)]);
+  for trace in Trace::ALL {
+    let body = zstd::encode_all(trace.json().as_bytes(), 1).expect("compress");
+    objects.insert(format!("/fraktor-itf-cache/v1/blobs/{}.itf.json.zst", trace.hash()), body);
+  }
+  let log = Arc::new(Mutex::new(Vec::new()));
+  let seen = Arc::clone(&log);
+  let address = serve(move |request: &Received| {
+    seen.lock().expect("log").push(request.path.clone());
+    let found = if request.path == HEALTH { Some(Vec::new()) } else { objects.get(&request.path).cloned() };
+    found.map_or((404, Vec::new()), |body| (200, body))
+  });
+  let [first, second] = Trace::ALL.map(|trace| root.join(trace_path(trace.name())));
+  let output = root.join("output");
+  let defer = ["fetch", "--defer-missing", output.to_str().expect("UTF-8 path")];
+
+  let altered = Trace::First.altered();
+  fs::write(&first, &altered).expect("write the altered trace");
+  let found = sha256(altered.as_bytes());
+  let unpack = ["fetch", "--offline", "--from-snapshot", "nowhere"];
+  for args in [&["fetch"][..], &["fetch", "--offline"], &["fetch", "--generate-missing"], &defer, &unpack] {
+    let (passed, text) = itf_cache(root, &address, args);
+    let fault = format!("[HASH_MISMATCH] `{}`", trace_path("first"));
+    for part in [&fault, &found, &Trace::First.hash(), "1 local trace(s) differ from their manifests"] {
+      assert!(!passed && text.contains(part), "{args:?} must name {part}: {text}");
+    }
+    assert!(fs::read_to_string(&first).is_ok_and(|now| now == altered), "{args:?} leaves the file as it was");
+    assert!(!second.exists() && !output.exists(), "{args:?} writes nothing");
+  }
+  fs::write(&second, "{}").expect("write the altered trace");
+  let (passed, text) = itf_cache(root, &address, &["fetch"]);
+  assert!(!passed && text.matches("[HASH_MISMATCH]").count() == 2, "every altered trace is named: {text}");
+  fs::remove_file(&second).expect("remove trace");
+
+  fs::remove_file(&first).expect("remove trace");
+  std::os::unix::fs::symlink(root.join("nowhere"), &first).expect("link the trace");
+  let (passed, text) = itf_cache(root, &address, &["fetch"]);
+  assert!(!passed && text.contains(&format!("read `{}`: ", trace_path("first"))), "{text}");
+  assert!(first.is_symlink(), "a link without its target stays as it was");
+  assert_eq!(*log.lock().expect("log"), Vec::<String>::new(), "no source is asked");
+
+  fs::remove_file(&first).expect("remove the link");
+  let (passed, text) = itf_cache(root, &address, &["fetch"]);
+  assert!(passed && text.contains("ok (2 fetched, 0 already local)"), "{text}");
+  assert_eq!(local_traces(root), Traces::from(Trace::ALL));
+}
+
+/// The job with the write keys takes the archive of another job, which ran npm and Quint. Only the
+/// bytes that the manifests of its own checkout name get in, and no source is asked.
+#[test]
+fn a_given_snapshot_brings_only_what_the_manifests_name() {
+  let dir = tempfile::tempdir().expect("create temp dir");
+  let (root, old, out) = (dir.path().join("checkout"), dir.path().join("old"), dir.path().join("snapshot"));
+  for dir in [&root, &old, &out] {
+    fs::create_dir(dir).expect("create directory");
+  }
+  for root in [&root, &old] {
+    write_manifest(root, &Trace::ALL.map(|trace| (trace.name(), trace.json())));
+  }
+  for trace in Trace::ALL {
+    fs::write(old.join(trace_path(trace.name())), trace.json()).expect("write trace");
+  }
+  let log = Arc::new(Mutex::new(Vec::new()));
+  let seen = Arc::clone(&log);
+  let address = serve(move |request: &Received| {
+    seen.lock().expect("log").push(request.path.clone());
+    (404, Vec::new())
+  });
+  let at = out.to_str().expect("UTF-8 path");
+  let (passed, text) = itf_cache(&old, &address, &["push", "--snapshot-out", at]);
+  assert!(passed, "{text}");
+  let archive = fs::read_dir(&out).expect("read directory").next().expect("one file").expect("read entry").path();
+  let valid = fs::read(&archive).expect("read snapshot");
+
+  let unpack = |path: &Path| {
+    for trace in Trace::ALL {
+      drop(fs::remove_file(root.join(trace_path(trace.name()))));
+    }
+    itf_cache(&root, &address, &["fetch", "--offline", "--from-snapshot", path.to_str().expect("UTF-8 path")])
+  };
+  for path in [&out, &archive] {
+    let (passed, text) = unpack(path);
+    assert!(passed && text.contains("ok (2 fetched, 0 already local)"), "{text}");
+    assert_eq!(local_traces(&root), Traces::from(Trace::ALL));
+  }
+
+  // An archive that lacks a trace, and one with other bytes under the hash of the manifest.
+  fs::write(&archive, snapshot(&Traces::from([Trace::First]))).expect("write snapshot");
+  let (passed, text) = unpack(&out);
+  let missing = format!("[MISSING_TRACE] `{}`", trace_path("second"));
+  assert!(!passed && text.contains(&missing) && text.contains("1 of 2 trace(s) are missing"), "{text}");
+  let mut tampered = tar::Builder::new(Vec::new());
+  let mut header = tar::Header::new_gnu();
+  header.set_size(2);
+  tampered.append_data(&mut header, format!("{}.itf.json", Trace::First.hash()), &b"{}"[..]).expect("append member");
+  let tampered = tampered.into_inner().expect("finish archive");
+  fs::write(&archive, zstd::encode_all(tampered.as_slice(), 1).expect("compress")).expect("write snapshot");
+  let (passed, text) = unpack(&out);
+  assert!(!passed && text.contains("[HASH_MISMATCH]"), "{text}");
+  assert!(!root.join(trace_path("first")).exists(), "the other bytes are not written");
+  fs::write(&archive, "no archive").expect("write snapshot");
+  let (passed, text) = unpack(&out);
+  assert!(!passed && text.contains("[DAMAGED_OBJECT]"), "{text}");
+
+  // Other files than the snapshot of these manifests. Their names do not get into the public log.
+  fs::write(&archive, &valid).expect("write snapshot");
+  let refused = |reason: &str| {
+    let (passed, text) = unpack(&out);
+    assert!(!passed && text.contains("[UNEXPECTED_SNAPSHOT]") && text.contains(reason), "{text}");
+    assert!(!text.contains("stranger") && local_traces(&root).is_empty(), "{text}");
+  };
+  let stranger = out.join("stranger");
+  fs::write(&stranger, &valid).expect("write file");
+  refused("found 2 entries");
+  fs::remove_file(&archive).expect("remove snapshot");
+  refused("found another name");
+  fs::rename(&stranger, dir.path().join("elsewhere")).expect("move file");
+  refused("found 0 entries");
+  std::os::unix::fs::symlink(dir.path().join("elsewhere"), &archive).expect("link the snapshot");
+  refused("found no regular file");
+
+  for more in [&["--offline", "--generate-missing"][..], &["--offline", "--defer-missing", "x"], &[]] {
+    let (passed, text) = itf_cache(&root, &address, &[&["fetch", "--from-snapshot", at], more].concat());
+    assert!(!passed && text.contains("`--from-snapshot` needs `--offline`"), "{text}");
+  }
+  assert_eq!(*log.lock().expect("log"), Vec::<String>::new(), "no source is asked");
 }
 
 /// Without its traces a checkout still keeps the form of the lockfile and the size of every trace

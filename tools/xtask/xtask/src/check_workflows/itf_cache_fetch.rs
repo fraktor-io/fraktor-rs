@@ -186,7 +186,7 @@ pub(super) fn mirror_call() -> Map<String, Value> {
 }
 
 /// The call with the address and the read-only keys.
-pub(super) fn bucket_call() -> Map<String, Value> {
+fn bucket_call() -> Map<String, Value> {
   let with = INPUTS.iter().map(|(input, secret)| ((*input).to_owned(), json!(format!("${{{{ secrets.{secret} }}}}"))));
   Map::from_iter([("uses".to_owned(), json!(ACTION)), ("with".to_owned(), Value::Object(with.collect()))])
 }

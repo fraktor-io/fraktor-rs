@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Which job of `itf-cache-publish.yml` may hold which secret and which write permission, and what
 //! each of them runs (#4112). No job has both a write key of the bucket and `contents: write`, and
-//! the job with that permission runs no code of the repository. `check-workflows` reads the YAML
-//! into these facts. Proved in `tools/lean/tooling/WorkflowsPolicy/ItfCachePublish.lean`.
+//! the job with that permission runs no code of the repository. The job with the write keys runs
+//! its reviewed steps alone, so neither npm nor Quint comes near them (#4205). `check-workflows`
+//! reads the YAML into these facts. Proved in
+//! `tools/lean/tooling/WorkflowsPolicy/ItfCachePublish.lean`.
 
 /// The newest snapshots that the cleanup of the mirror leaves.
 pub const KEPT_SNAPSHOTS: u32 = 300;
@@ -136,8 +138,6 @@ impl SecretUse {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PublishAction {
   Checkout,
-  /// `itf-cache-fetch` with the address and the read-only keys (#4205).
-  FetchTraces,
   /// `itf-cache-fetch` without a secret, so that it asks the public mirror alone (#4205).
   FetchFromMirror,
   UploadArtifact,
@@ -145,8 +145,8 @@ pub enum PublishAction {
   Other,
 }
 
-/// Classifies the `uses` of a step without its version. A call of `itf-cache-fetch` also depends on
-/// its inputs, so the reader of the YAML compares it as a whole.
+/// Classifies the `uses` of a step without its version. A call of `itf-cache-fetch` counts only
+/// without an input, so the reader of the YAML compares it as a whole.
 pub fn classify_action(name: &str) -> PublishAction {
   match name {
     | "actions/checkout" => PublishAction::Checkout,
@@ -159,6 +159,8 @@ pub fn classify_action(name: &str) -> PublishAction {
 /// One call of `xtask itf-cache`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CacheCommand {
+  /// Takes the traces from the archive of the job `snapshot`, without a request to any source.
+  UnpackSnapshot,
   PushSnapshot,
   WriteSnapshot,
   NegativeControl,
@@ -171,6 +173,7 @@ pub enum CacheCommand {
 /// Classifies what follows `xtask itf-cache` in a line.
 pub fn classify_command(arguments: &str) -> CacheCommand {
   match arguments {
+    | "fetch --offline --from-snapshot \"$SNAPSHOT\"" => CacheCommand::UnpackSnapshot,
     | "push --snapshot" => CacheCommand::PushSnapshot,
     | "push --snapshot-out \"$SNAPSHOT\"" => CacheCommand::WriteSnapshot,
     | "round-trip --mode negative-control --shard 1/1000" => CacheCommand::NegativeControl,
@@ -181,18 +184,34 @@ pub fn classify_command(arguments: &str) -> CacheCommand {
   }
 }
 
+/// A step as a whole, without its name. Each one but `Other` is a step that the job with the write
+/// keys needs, and its text is the reviewed one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StepText {
+  /// The sparse checkout of the manifests and of `xtask`.
+  CheckoutTools,
+  InstallRust,
+  BuildXtask,
+  /// The archive that the job `snapshot` handed over.
+  DownloadSnapshot,
+  UnpackSnapshot,
+  MaskAddress,
+  PushSnapshot,
+  Other,
+}
+
 /// What one step does with secrets and failures.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PublishStep {
   pub holds_secret:      bool,
   /// It reads the address alone and masks its URL, its authority and its host.
   pub masks_address:     bool,
-  /// Its command starts with `xtask itf-cache`, which was built before, or it is the reviewed call
-  /// of `itf-cache-fetch`, which gives its secrets to `xtask` alone.
+  /// Its command starts with `xtask itf-cache`, which was built before.
   pub runs_xtask:        bool,
   /// It can hand a value to every later step.
   pub writes_github_env: bool,
   pub ignores_failure:   bool,
+  pub text:              StepText,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -216,6 +235,8 @@ pub enum PublishJobFault {
   /// A step gets a secret before the address is masked, or runs something else with it.
   MaskOrder,
   UnsafeStep,
+  /// The job with the write keys has another step than the reviewed ones, or another order.
+  Steps,
 }
 
 /// What one step of `publish-mirror` does with the release.
@@ -283,8 +304,10 @@ fn reviewed_token(job: PublishJob, token: TokenAccess) -> bool {
 
 fn reviewed_needs(job: PublishJob, needs: JobNeeds) -> bool {
   match job {
-    | PublishJob::PublishS3 | PublishJob::Snapshot => matches!(needs, JobNeeds::Nothing),
-    | PublishJob::PublishMirror => matches!(needs, JobNeeds::Only(PublishJob::Snapshot)),
+    | PublishJob::Snapshot => matches!(needs, JobNeeds::Nothing),
+    | PublishJob::PublishS3 | PublishJob::PublishMirror => {
+      matches!(needs, JobNeeds::Only(PublishJob::Snapshot))
+    },
     | PublishJob::RoundTripS3 => matches!(needs, JobNeeds::Only(PublishJob::PublishS3)),
     | PublishJob::RoundTripMirror => matches!(needs, JobNeeds::Only(PublishJob::PublishMirror)),
   }
@@ -315,8 +338,8 @@ fn reviewed_secrets(job: PublishJob, secrets: SecretUse) -> bool {
   let writes = matches!(job, PublishJob::PublishS3);
   let reads = matches!(job, PublishJob::RoundTripS3);
   secrets.endpoint == (writes || reads)
-    && secrets.read_key_id == (writes || reads)
-    && secrets.read_secret_key == (writes || reads)
+    && secrets.read_key_id == reads
+    && secrets.read_secret_key == reads
     && secrets.write_key_id == writes
     && secrets.write_secret_key == writes
     && !secrets.other
@@ -330,7 +353,7 @@ fn reviewed_actions(job: PublishJob, actions: &[PublishAction]) -> bool {
     | PublishJob::PublishS3 => {
       actions.len() == 2
         && matches!(actions[0], PublishAction::Checkout)
-        && matches!(actions[1], PublishAction::FetchTraces)
+        && matches!(actions[1], PublishAction::DownloadArtifact)
     },
     | PublishJob::Snapshot => {
       actions.len() == 3
@@ -344,7 +367,11 @@ fn reviewed_actions(job: PublishJob, actions: &[PublishAction]) -> bool {
 
 fn reviewed_commands(job: PublishJob, commands: &[CacheCommand]) -> bool {
   match job {
-    | PublishJob::PublishS3 => commands.len() == 1 && matches!(commands[0], CacheCommand::PushSnapshot),
+    | PublishJob::PublishS3 => {
+      commands.len() == 2
+        && matches!(commands[0], CacheCommand::UnpackSnapshot)
+        && matches!(commands[1], CacheCommand::PushSnapshot)
+    },
     | PublishJob::Snapshot => commands.len() == 1 && matches!(commands[0], CacheCommand::WriteSnapshot),
     | PublishJob::PublishMirror => commands.is_empty(),
     | PublishJob::RoundTripS3 => {
@@ -386,6 +413,24 @@ fn has_unsafe_step(steps: &[PublishStep]) -> bool {
   false
 }
 
+/// The job with the write keys has exactly its reviewed steps. An npm package or Quint could change
+/// the `xtask` that a later step runs with the keys, so a step without a secret counts as well.
+fn reviewed_steps(job: PublishJob, steps: &[PublishStep]) -> bool {
+  match job {
+    | PublishJob::PublishS3 => {
+      steps.len() == 7
+        && matches!(steps[0].text, StepText::CheckoutTools)
+        && matches!(steps[1].text, StepText::InstallRust)
+        && matches!(steps[2].text, StepText::BuildXtask)
+        && matches!(steps[3].text, StepText::DownloadSnapshot)
+        && matches!(steps[4].text, StepText::UnpackSnapshot)
+        && matches!(steps[5].text, StepText::MaskAddress)
+        && matches!(steps[6].text, StepText::PushSnapshot)
+    },
+    | PublishJob::Snapshot | PublishJob::PublishMirror | PublishJob::RoundTripS3 | PublishJob::RoundTripMirror => true,
+  }
+}
+
 /// The first rule that the job breaks, in the order of [`PublishJobFault`].
 pub fn publish_job_fault(job: PublishJob, facts: JobFacts<'_>) -> Option<PublishJobFault> {
   if !reviewed_frame(job, facts.frame) {
@@ -400,6 +445,8 @@ pub fn publish_job_fault(job: PublishJob, facts: JobFacts<'_>) -> Option<Publish
     Some(PublishJobFault::MaskOrder)
   } else if has_unsafe_step(facts.steps) {
     Some(PublishJobFault::UnsafeStep)
+  } else if !reviewed_steps(job, facts.steps) {
+    Some(PublishJobFault::Steps)
   } else {
     None
   }

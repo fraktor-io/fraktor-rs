@@ -381,7 +381,7 @@ inductive itf_cache_fetch.FetchWiringFault where
 | PassedSecrets : itf_cache_fetch.FetchWiringFault
 
 /-- [workflows_domain::itf_cache_publish::PublishJob]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 12:0-18:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 14:0-20:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_publish.PublishJob where
@@ -392,7 +392,7 @@ inductive itf_cache_publish.PublishJob where
 | RoundTripMirror : itf_cache_publish.PublishJob
 
 /-- [workflows_domain::itf_cache_publish::PublishWorkflow]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 39:0-49:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 41:0-51:1
     Visibility: public -/
 structure itf_cache_publish.PublishWorkflow where
   reviewed_triggers : Bool
@@ -402,7 +402,7 @@ structure itf_cache_publish.PublishWorkflow where
   unknown_job : Bool
 
 /-- [workflows_domain::itf_cache_publish::PublishWorkflowFault]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 52:0-55:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 54:0-57:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_publish.PublishWorkflowFault where
@@ -410,7 +410,7 @@ inductive itf_cache_publish.PublishWorkflowFault where
 | Jobs : itf_cache_publish.PublishWorkflowFault
 
 /-- [workflows_domain::itf_cache_publish::JobRunner]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 58:0-64:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 60:0-66:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_publish.JobRunner where
@@ -419,7 +419,7 @@ inductive itf_cache_publish.JobRunner where
 | Other : itf_cache_publish.JobRunner
 
 /-- [workflows_domain::itf_cache_publish::TokenAccess]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 68:0-72:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 70:0-74:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_publish.TokenAccess where
@@ -428,7 +428,7 @@ inductive itf_cache_publish.TokenAccess where
 | Other : itf_cache_publish.TokenAccess
 
 /-- [workflows_domain::itf_cache_publish::OwnKey]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 76:0-80:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 78:0-82:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_publish.OwnKey where
@@ -437,7 +437,7 @@ inductive itf_cache_publish.OwnKey where
 | Other : itf_cache_publish.OwnKey
 
 /-- [workflows_domain::itf_cache_publish::JobNeeds]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 83:0-87:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 85:0-89:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_publish.JobNeeds where
@@ -446,7 +446,7 @@ inductive itf_cache_publish.JobNeeds where
 | Other : itf_cache_publish.JobNeeds
 
 /-- [workflows_domain::itf_cache_publish::JobFrame]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 91:0-105:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 93:0-107:1
     Visibility: public -/
 structure itf_cache_publish.JobFrame where
   guarded : Bool
@@ -459,7 +459,7 @@ structure itf_cache_publish.JobFrame where
   unknown_key : Bool
 
 /-- [workflows_domain::itf_cache_publish::SecretUse]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 109:0-116:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 111:0-118:1
     Visibility: public -/
 structure itf_cache_publish.SecretUse where
   endpoint : Bool
@@ -470,22 +470,22 @@ structure itf_cache_publish.SecretUse where
   other : Bool
 
 /-- [workflows_domain::itf_cache_publish::PublishAction]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 137:0-146:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 139:0-146:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_publish.PublishAction where
 | Checkout : itf_cache_publish.PublishAction
-| FetchTraces : itf_cache_publish.PublishAction
 | FetchFromMirror : itf_cache_publish.PublishAction
 | UploadArtifact : itf_cache_publish.PublishAction
 | DownloadArtifact : itf_cache_publish.PublishAction
 | Other : itf_cache_publish.PublishAction
 
 /-- [workflows_domain::itf_cache_publish::CacheCommand]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 161:0-169:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 161:0-171:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_publish.CacheCommand where
+| UnpackSnapshot : itf_cache_publish.CacheCommand
 | PushSnapshot : itf_cache_publish.CacheCommand
 | WriteSnapshot : itf_cache_publish.CacheCommand
 | NegativeControl : itf_cache_publish.CacheCommand
@@ -494,8 +494,22 @@ inductive itf_cache_publish.CacheCommand where
 | FetchMirror : itf_cache_publish.CacheCommand
 | Other : itf_cache_publish.CacheCommand
 
+/-- [workflows_domain::itf_cache_publish::StepText]
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 190:0-201:1
+    Visibility: public -/
+@[discriminant isize]
+inductive itf_cache_publish.StepText where
+| CheckoutTools : itf_cache_publish.StepText
+| InstallRust : itf_cache_publish.StepText
+| BuildXtask : itf_cache_publish.StepText
+| DownloadSnapshot : itf_cache_publish.StepText
+| UnpackSnapshot : itf_cache_publish.StepText
+| MaskAddress : itf_cache_publish.StepText
+| PushSnapshot : itf_cache_publish.StepText
+| Other : itf_cache_publish.StepText
+
 /-- [workflows_domain::itf_cache_publish::PublishStep]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 186:0-196:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 205:0-215:1
     Visibility: public -/
 structure itf_cache_publish.PublishStep where
   holds_secret : Bool
@@ -503,9 +517,10 @@ structure itf_cache_publish.PublishStep where
   runs_xtask : Bool
   writes_github_env : Bool
   ignores_failure : Bool
+  text : itf_cache_publish.StepText
 
 /-- [workflows_domain::itf_cache_publish::JobFacts]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 199:0-207:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 218:0-226:1
     Visibility: public -/
 structure itf_cache_publish.JobFacts where
   frame : itf_cache_publish.JobFrame
@@ -515,7 +530,7 @@ structure itf_cache_publish.JobFacts where
   steps : Slice itf_cache_publish.PublishStep
 
 /-- [workflows_domain::itf_cache_publish::PublishJobFault]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 211:0-219:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 230:0-240:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_publish.PublishJobFault where
@@ -525,9 +540,10 @@ inductive itf_cache_publish.PublishJobFault where
 | Commands : itf_cache_publish.PublishJobFault
 | MaskOrder : itf_cache_publish.PublishJobFault
 | UnsafeStep : itf_cache_publish.PublishJobFault
+| Steps : itf_cache_publish.PublishJobFault
 
 /-- [workflows_domain::itf_cache_publish::MirrorStep]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 223:0-236:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 244:0-257:1
     Visibility: public -/
 structure itf_cache_publish.MirrorStep where
   replaces_asset : Bool
@@ -541,7 +557,7 @@ structure itf_cache_publish.MirrorStep where
   keeps : Option Std.U32
 
 /-- [workflows_domain::itf_cache_publish::MirrorFault]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 240:0-246:1
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 261:0-267:1
     Visibility: public -/
 @[discriminant isize]
 inductive itf_cache_publish.MirrorFault where
@@ -550,7 +566,7 @@ inductive itf_cache_publish.MirrorFault where
 | Generations : itf_cache_publish.MirrorFault
 
 /-- [workflows_domain::itf_cache_publish::MirrorRole]
-    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 249:0-253:1 -/
+    Source: 'workflows-domain/src/itf_cache_publish.rs', lines 270:0-274:1 -/
 @[discriminant isize]
 inductive itf_cache_publish.MirrorRole where
 | CreatesRelease : itf_cache_publish.MirrorRole

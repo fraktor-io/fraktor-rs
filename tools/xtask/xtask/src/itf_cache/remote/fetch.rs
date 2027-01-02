@@ -5,7 +5,7 @@ use std::{
   cell::OnceCell,
   collections::{BTreeMap, BTreeSet},
   env, fs,
-  io::Write,
+  io::{self, Write},
   path::{Path, PathBuf},
 };
 
@@ -18,9 +18,14 @@ use super::{
   curl::{send, Patience, Request, Transfer},
   in_parallel,
   s3::Bucket,
+  MIRROR_ASSET,
 };
 use crate::{
-  itf_cache::{domain::DEFAULT_MANIFEST_DIR_REL, generate::regenerate_trace, manifest_dir::load_manifests},
+  itf_cache::{
+    domain::{compute_sha256_hex, DEFAULT_MANIFEST_DIR_REL},
+    generate::regenerate_trace,
+    manifest_dir::load_manifests,
+  },
   mbt_replay_policy::git_diff::{git_cmd, resolve_base},
 };
 
@@ -70,18 +75,20 @@ pub(super) struct Generation {
 }
 
 pub(super) struct FetchOptions {
-  pub(super) root:       PathBuf,
-  pub(super) offline:    bool,
+  pub(super) root:          PathBuf,
+  pub(super) offline:       bool,
+  /// A snapshot that is there already, or the directory that holds it and nothing else (#4205).
+  pub(super) from_snapshot: Option<PathBuf>,
   /// Why there is no bucket, when there is none.
-  pub(super) bucket:     Result<Bucket, String>,
-  pub(super) objects:    Objects,
+  pub(super) bucket:        Result<Bucket, String>,
+  pub(super) objects:       Objects,
   /// `{quint_version}` and `{manifests_sha256}` stand for the names of the snapshot. Empty for no
   /// mirror.
-  pub(super) mirror_url: String,
-  pub(super) shard:      Option<Shard>,
-  pub(super) seed:       Seed,
+  pub(super) mirror_url:    String,
+  pub(super) shard:         Option<Shard>,
+  pub(super) seed:          Seed,
   /// Without it, a trace that no source has is an error.
-  pub(super) generation: Option<Generation>,
+  pub(super) generation:    Option<Generation>,
 }
 
 /// Why a fetch failed.
@@ -205,6 +212,33 @@ impl Base<'_> {
     };
     Ok(loaded.into_iter().filter(|base| base.snapshot_key() != self.own_key).collect())
   }
+}
+
+/// The archive at `path`, which must have the name that `push --snapshot-out` gives the snapshot of
+/// these manifests. The name of another file may come from anywhere, so it stays out of the
+/// message.
+fn given_snapshot(path: &Path, catalogue: &Catalogue) -> Result<PathBuf, String> {
+  let name = catalogue.fill(MIRROR_ASSET);
+  let refused =
+    |found: &str| format!("[UNEXPECTED_SNAPSHOT] {}: expected `{name}` alone, found {found}", path.display());
+  let failed = |err: io::Error| refused(&err.to_string());
+  let archive = if path.is_dir() {
+    let files = fs::read_dir(path).and_then(Iterator::collect::<io::Result<Vec<_>>>).map_err(failed)?;
+    match files.as_slice() {
+      | [file] => file.path(),
+      | _ => return Err(refused(&format!("{} entries", files.len()))),
+    }
+  } else {
+    path.to_owned()
+  };
+  if archive.file_name() != Some(name.as_ref()) {
+    return Err(refused("another name"));
+  }
+  // A link could lead to any file of the host.
+  if !fs::symlink_metadata(&archive).map_err(failed)?.is_file() {
+    return Err(refused("no regular file"));
+  }
+  Ok(archive)
 }
 
 fn download_target() -> Result<NamedTempFile, String> {
@@ -333,10 +367,50 @@ pub(super) fn run_fetch(options: &FetchOptions, defer_to: Option<&Path>) -> Resu
   }
 }
 
-/// The traces of `wanted` that the checkout lacks or has with another hash.
+/// What the checkout has of a trace.
+enum Local {
+  Absent,
+  Recorded,
+  /// The file has other bytes than the manifest says, with this SHA-256.
+  Altered(String),
+}
+
+fn look_at(root: &Path, trace: &Trace) -> Result<Local, String> {
+  let path = root.join(&trace.path);
+  match fs::read(&path).map(|bytes| compute_sha256_hex(&bytes)) {
+    | Ok(found) if found == trace.hash => Ok(Local::Recorded),
+    | Ok(found) => Ok(Local::Altered(found)),
+    // A link without its target cannot be read either, but it is there.
+    | Err(err) if err.kind() == io::ErrorKind::NotFound && fs::symlink_metadata(&path).is_err() => Ok(Local::Absent),
+    | Err(err) => Err(format!("read `{}`: {err}", trace.path)),
+  }
+}
+
+/// The traces of `wanted` that the checkout lacks. A file with other bytes than its manifest says
+/// is an error and stays as it is, because a fetched one in its place would hide that the two
+/// disagree (#4205).
 fn still_missing(root: &Path, wanted: Vec<Trace>) -> Result<Vec<Trace>, String> {
-  let local = in_parallel(&wanted, |trace| Ok(trace.read_local(root)?.is_some()))?;
-  Ok(wanted.into_iter().zip(local).filter(|(_, local)| !local).map(|(trace, _)| trace).collect())
+  let found = in_parallel(&wanted, |trace| look_at(root, trace))?;
+  let (mut missing, mut altered) = (Vec::new(), Vec::new());
+  for (trace, local) in wanted.into_iter().zip(found) {
+    match local {
+      | Local::Absent => missing.push(trace),
+      | Local::Recorded => {},
+      | Local::Altered(found) => altered.push(format!(
+        "\n[HASH_MISMATCH] `{}`: the local file has the SHA-256 {found}, but its manifest says {}",
+        trace.path, trace.hash
+      )),
+    }
+  }
+  if altered.is_empty() {
+    return Ok(missing);
+  }
+  Err(format!(
+    "{} local trace(s) differ from their manifests and were not changed. Renew the entry with `xtask itf-cache \
+     generate`, or delete the file to fetch the recorded one:{}",
+    altered.len(),
+    altered.concat()
+  ))
 }
 
 /// Brings every selected trace into `options.root`.
@@ -348,6 +422,10 @@ pub(super) fn fetch(options: &FetchOptions) -> Result<Fetched, FetchFailure> {
   let total = selected.len();
   let mut missing = still_missing(&options.root, selected.clone())?;
   let already_local = total - missing.len();
+  if let Some(path) = &options.from_snapshot {
+    let archive = given_snapshot(path, &catalogue)?;
+    missing = unpack_snapshot(&options.root, &archive, missing, &catalogue.fill(MIRROR_ASSET))?;
+  }
 
   let use_network = !options.offline && !missing.is_empty();
   let bucket = if use_network { healthy_bucket(options) } else { None };
