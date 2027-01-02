@@ -32187,6 +32187,9 @@ nodes:
     - test: zeros_subnormals_infinities_and_chars_compare_by_value
       kind: auxiliary
       reason: "#1898 の数値 ACK の補助試験。±0・非正規数・無限大・文字の範囲を広い型の値で比べる。"
+    - test: a_target_that_panics_at_the_completion_message_hears_of_the_abrupt_end
+      kind: auxiliary
+      reason: "#4224 regression test verifying ActorRefBackpressureSink sends the completion message before marking completion signalled so a panicking target receives the abrupt failure notification in post_stop (ActorRefBackpressureSinkStage.scala:81-85,107-111)."
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ActorRefBackpressureSourceSpec.scala
@@ -32289,6 +32292,12 @@ nodes:
     - test: deliver_an_element_on_demand_with_0_buffer_space_and_drop_head
       kind: auxiliary
       reason: "#1898 の補助試験。バッファ0の Source が需要のある下流へ届いた要素をそのまま送ることを確かめる（原典 ActorRefSource.scala:60-63,164-177）。"
+    - test: name_the_late_element_and_the_pending_ones_while_draining
+      kind: auxiliary
+      reason: "#4224 regression test verifying late-element and draining drop warnings include the dropped element and pending count as in ActorRefSource.scala:114-119,173-176."
+    - test: name_the_element_that_finds_neither_demand_nor_a_buffer
+      kind: auxiliary
+      reason: "#4224 regression test verifying zero-buffer and no-demand drop warnings include the dropped element as in ActorRefSource.scala:114-119."
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
