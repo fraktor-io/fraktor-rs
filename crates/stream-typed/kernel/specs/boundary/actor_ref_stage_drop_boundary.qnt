@@ -2,32 +2,39 @@
 // spec-kind: boundary
 // spec-version: 0.2.0
 //
-// Boundary between the builders of `ActorSource` and `ActorSink` and the values that they take from
-// the user (#4178).
+// Boundary between the builders of `ActorSource`, `ActorSink` and `ActorFlow` and the values that
+// they take from the user (#4178, #4224).
 //
-// A builder takes up to five values: matchers, functions, and messages. In Pekko the blueprint and
-// its stages refer to them, and the garbage collector takes them at some time, which fails nobody.
+// A builder takes up to six values: a target, matchers, functions, and messages. In Pekko the
+// blueprint and its stages refer to them, and the garbage collector takes them at some time, which
+// fails nobody.
 //
 // Here the last owner drops them, and the `Drop` of each may panic. Rust drops the fields of a struct
 // and the captures of a closure in one go. A second panic that meets the first one ends the process,
 // and so does one that meets the refusal of a builder or a panic of a function. So each value goes
 // apart, and the panic of its drop stays inside.
 //
+// Every builder with a target converts it to a classic reference. That refuses a target without a
+// classic actor, and it runs an implementation of the user, which may panic. At that time the builder
+// already owns all its values, so each of them has to be apart before the conversion starts.
+//
 // A step makes one blueprint and lets its values go on one way.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:753-772, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:619-620, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:643-657, stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSource.scala:59-107, stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:43-112
+// impl: stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:753-772, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:619-620, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:643-657, stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSource.scala:59-107, stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:43-112, stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorFlow.scala:35-55, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorRefAdapter.scala:60-68
 // spec: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala:39-176
 // Differences: a value of the user may panic as it is dropped, which the garbage collector never does.
 module actor_ref_stage_drop_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSource.scala:59-107
-  // `ActorSource.actorRef` and `actorRefWithBackpressure`, and the same two of `ActorSink`.
-  type Builder = PlainSource | AckSource | PlainSink | AckSink
+  // `ActorSource.actorRef` and `actorRefWithBackpressure`, the same two of `ActorSink`, and
+  // `ActorFlow.ask`, whose blueprint is the only part of it that this model has.
+  type Builder = PlainSource | AckSource | PlainSink | AckSink | AskFlow
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:66-79
-  // What a builder takes. `Handled` is the message, the acknowledgement or the failure that a stage
+  // What a builder takes. `TargetReference` is the actor that the user names. `Handled` is the message, the acknowledgement or the failure that a stage
   // handles while a function panics.
   type Capture =
+    | TargetReference
     | CompletionMatcher
     | FailureMatcher
     | AckMessage
@@ -36,13 +43,15 @@ module actor_ref_stage_drop_rules {
     | ExpectedAck
     | CompleteMessage
     | FailureFunction
+    | MakeMessage
     | Handled
 
-  // fraktor-added: how the last owner lets the values go.
-  type Way = Refused | Discarded | Unwound | Completed | FunctionFails
+  // fraktor-added: how the last owner lets the values go. `ConversionFails` is a panic in the
+  // conversion of the target.
+  type Way = Refused | ConversionFails | Discarded | Unwound | Completed | FunctionFails
 
   // fraktor-added: what the one who waits for the blueprint or for the stream hears.
-  type Told = Nothing | Refusal | OwnerPanic | FunctionPanic | DropPanic
+  type Told = Nothing | Refusal | ConversionPanic | OwnerPanic | FunctionPanic | DropPanic
 
   // fraktor-added: one blueprint after its values have gone. The drops of `armed` panic.
   type Contract = {
@@ -58,17 +67,20 @@ module actor_ref_stage_drop_rules {
   pure def captures(builder: Builder, way: Way): Set[Capture] = {
     val taken = match builder {
       | PlainSource => Set(CompletionMatcher, FailureMatcher)
-      | AckSource => Set(AckMessage, CompletionMatcher, FailureMatcher)
-      | PlainSink => Set(CompleteMessage, FailureFunction)
-      | AckSink => Set(MessageAdapter, InitFunction, ExpectedAck, CompleteMessage, FailureFunction)
+      | AckSource => Set(TargetReference, AckMessage, CompletionMatcher, FailureMatcher)
+      | PlainSink => Set(TargetReference, CompleteMessage, FailureFunction)
+      // The flow borrows its target, so the caller lets it go.
+      | AskFlow => Set(MakeMessage)
+      | AckSink => Set(TargetReference, MessageAdapter, InitFunction, ExpectedAck, CompleteMessage, FailureFunction)
     }
     if (way == FunctionFails) taken.union(Set(Handled)) else taken
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:753-761
-  // The refusal is the `require` of `actorRef`. An error of a function fails the stage.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorRefAdapter.scala:60-68
+  // The refusal is the one of `toClassic`, or the `require` of `Source.actorRef`. An error of a function fails the stage.
   pure def reason(way: Way): Told = match way {
     | Refused => Refusal
+    | ConversionFails => ConversionPanic
     | Discarded => Nothing
     | Unwound => OwnerPanic
     | Completed => Nothing
@@ -94,10 +106,21 @@ module actor_ref_stage_drop_boundary {
   import actor_ref_stage_drop_rules.*
 
   // fraktor-added: every builder.
-  pure val BUILDERS: Set[Builder] = Set(PlainSource, AckSource, PlainSink, AckSink)
+  pure val BUILDERS: Set[Builder] = Set(PlainSource, AckSource, PlainSink, AckSink, AskFlow)
 
-  // fraktor-added: the ways that every builder has. Only a plain source refuses its arguments.
-  pure val COMMON_WAYS: Set[Way] = Set(Discarded, Unwound, Completed, FunctionFails)
+  // fraktor-added: every builder on each of its ways.
+  pure val LANES: Set[Lane] =
+    BUILDERS.map(b => waysOf(b).map(w => { builder: b, way: w })).flatten()
+
+  // fraktor-added: every lane with each of its armings, so that a draw finds all of them alike.
+  pure val BLUEPRINTS: Set[Blueprint] =
+    LANES.map(l => armings(l.builder, l.way).map(a => { lane: l, armed: a })).flatten()
+
+  // fraktor-added: a builder and one of its ways.
+  type Lane = { builder: Builder, way: Way }
+
+  // fraktor-added: a blueprint to let go, and the values whose drops panic.
+  type Blueprint = { lane: Lane, armed: Set[Capture] }
 
   // fraktor-added: one blueprint and what has come of its values.
   type State = {
@@ -125,9 +148,13 @@ module actor_ref_stage_drop_boundary {
   // fraktor-added: the state shows every field of the contract as it is.
   pure def view(s: State): Contract = s
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:758-759
-  pure def waysOf(builder: Builder): Set[Way] =
-    if (builder == PlainSource) COMMON_WAYS.union(Set(Refused)) else COMMON_WAYS
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorRefAdapter.scala:60-68
+  // Only a plain source has no target to convert. It refuses an overflow strategy instead.
+  pure def waysOf(builder: Builder): Set[Way] = match builder {
+    | PlainSource => Set(Refused, Discarded, Unwound, Completed, FunctionFails)
+    | AskFlow => Set(Refused, ConversionFails, Discarded, Unwound)
+    | _ => Set(Refused, ConversionFails, Discarded, Unwound, Completed, FunctionFails)
+  }
 
   // fraktor-added: no drop panics, one of them does, or all do.
   pure def armings(builder: Builder, way: Way): Set[Set[Capture]] = {
@@ -145,6 +172,10 @@ module actor_ref_stage_drop_boundary {
     dropped: captures(builder, way),
   }
 
+  // fraktor-added: every drop on `lane` panics.
+  pure def allArmed(lane: Lane): State =
+    gone(lane.builder, lane.way, captures(lane.builder, lane.way))
+
   // fraktor-added: there is no blueprint yet.
   action init: bool = state' = initial
 
@@ -154,45 +185,39 @@ module actor_ref_stage_drop_boundary {
 
   // fraktor-added: next-state relation of the model. Any blueprint goes on any way.
   action step: bool = {
-    nondet builder = BUILDERS.oneOf()
-    nondet way = waysOf(builder).oneOf()
-    nondet armed = armings(builder, way).oneOf()
-    letGo(builder, way, armed)
+    nondet blueprint = BLUEPRINTS.oneOf()
+    letGo(blueprint.lane.builder, blueprint.lane.way, blueprint.armed)
   }
 
   // fraktor-added: negative control, all drops panic at once and end the process (#4178). Nobody
   // hears of anything, and no value is seen to go.
   action mutantPanicsMeet: bool = {
-    nondet builder = BUILDERS.oneOf()
-    nondet way = waysOf(builder).oneOf()
-    state' = { ...gone(builder, way, captures(builder, way)), told: Nothing, dropped: Set() }
+    nondet lane = LANES.oneOf()
+    state' = { ...allArmed(lane), told: Nothing, dropped: Set() }
   }
 
   // fraktor-added: negative control, the panic of a drop leaves the blueprint or the stage. It takes
   // the place of the refusal, of the panic of the owner, or of the one of the function.
   action mutantDropIsHeard: bool = {
-    nondet builder = BUILDERS.oneOf()
-    nondet way = waysOf(builder).oneOf()
-    state' = { ...gone(builder, way, captures(builder, way)), told: DropPanic }
+    nondet lane = LANES.oneOf()
+    state' = { ...allArmed(lane), told: DropPanic }
   }
 
   // fraktor-added: negative control, one value is leaked so that its drop cannot panic.
   action mutantValueStays: bool = {
-    nondet builder = BUILDERS.oneOf()
-    nondet way = waysOf(builder).oneOf()
-    nondet leaked = captures(builder, way).oneOf()
+    nondet lane = LANES.oneOf()
+    nondet leaked = captures(lane.builder, lane.way).oneOf()
     state' = {
-      ...gone(builder, way, Set(leaked)),
-      dropped: captures(builder, way).exclude(Set(leaked))
+      ...gone(lane.builder, lane.way, Set(leaked)),
+      dropped: captures(lane.builder, lane.way).exclude(Set(leaked))
     }
   }
 
   // fraktor-added: negative control, a catcher around the drops keeps the refusal or the panic of the
   // owner or of the function as well.
   action mutantReasonIsLost: bool = {
-    nondet builder = BUILDERS.oneOf()
-    nondet way = waysOf(builder).filter(w => reason(w) != Nothing).oneOf()
-    state' = { ...gone(builder, way, captures(builder, way)), told: Nothing }
+    nondet lane = LANES.filter(l => reason(l.way) != Nothing).oneOf()
+    state' = { ...allArmed(lane), told: Nothing }
   }
 
   // fraktor-added: all rules of the contract hold in every reachable state.
@@ -207,22 +232,38 @@ module actor_ref_stage_drop_boundary {
     .then(letGo(PlainSource, Refused, Set(CompletionMatcher, FailureMatcher)))
     .expect(state.told == Refusal and state.dropped.size() == 2 and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorRefAdapter.scala:60-68
+  // No classic actor is behind the target of an acknowledging sink.
+  run refusedTargetIsHeardTest = init
+    .then(letGo(AckSink, Refused, captures(AckSink, Refused)))
+    .expect(state.told == Refusal and state.dropped.size() == 6 and invariant)
+
+  // fraktor-added: the conversion of the target panics while the builder owns all its values (#4224).
+  run failedConversionIsHeardTest = init
+    .then(letGo(AckSink, ConversionFails, captures(AckSink, ConversionFails)))
+    .expect(state.told == ConversionPanic and state.dropped.size() == 6 and invariant)
+
+  // fraktor-added: the same for the function of a flow (#4224).
+  run failedConversionOfFlowIsHeardTest = init
+    .then(letGo(AskFlow, ConversionFails, Set(MakeMessage)))
+    .expect(state.told == ConversionPanic and state.dropped == Set(MakeMessage) and invariant)
+
   // fraktor-added: the values of an acknowledging source go with its blueprint.
   run discardedSourceIsQuietTest = init
-    .then(letGo(AckSource, Discarded, Set(AckMessage, CompletionMatcher, FailureMatcher)))
-    .expect(state.told == Nothing and state.dropped.size() == 3 and invariant)
+    .then(letGo(AckSource, Discarded, captures(AckSource, Discarded)))
+    .expect(state.told == Nothing and state.dropped.size() == 4 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/ActorSourceSinkSpec.scala:39-49
   // The stage of a plain sink is the last owner of the completion message and of the function.
   run completedSinkIsQuietTest = init
-    .then(letGo(PlainSink, Completed, Set(CompleteMessage, FailureFunction)))
-    .expect(state.told == Nothing and state.dropped.size() == 2 and invariant)
+    .then(letGo(PlainSink, Completed, captures(PlainSink, Completed)))
+    .expect(state.told == Nothing and state.dropped.size() == 3 and invariant)
 
   // fraktor-added: the comparison of an acknowledgement panics, and so does the drop of what is
-  // compared and of all five values of the sink.
+  // compared and of all six values of the sink.
   run failedComparisonIsHeardTest = init
     .then(letGo(AckSink, FunctionFails, captures(AckSink, FunctionFails)))
-    .expect(state.told == FunctionPanic and state.dropped.size() == 6 and invariant)
+    .expect(state.told == FunctionPanic and state.dropped.size() == 7 and invariant)
 
   // fraktor-added: the negative control breaks the invariant.
   run mutantPanicsMeetTest = init.then(mutantPanicsMeet).expect(not(invariant))

@@ -37,6 +37,7 @@ pub(crate) const FAIL: &str = "fail";
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 #[serde(tag = "tag")]
 pub(crate) enum Capture {
+  TargetReference,
   CompletionMatcher,
   FailureMatcher,
   AckMessage,
@@ -45,6 +46,7 @@ pub(crate) enum Capture {
   ExpectedAck,
   CompleteMessage,
   FailureFunction,
+  MakeMessage,
   Handled,
 }
 

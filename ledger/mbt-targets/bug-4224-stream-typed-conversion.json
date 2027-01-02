@@ -1,0 +1,18 @@
+{
+  "issue": 4224,
+  "behavior": "Every builder of ActorSource, ActorSink and ActorFlow that has a target holds each value of the user apart before it converts the target to a classic reference. A conversion that refuses the target or panics therefore never meets the panic of a drop, and the caller hears of the refusal or of the panic of the conversion. Pekko v2.0.0 converts in the same place (stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSink.scala:43-113, stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/ActorSource.scala:72-107, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorRefAdapter.scala:60-68) and leaves the values to the garbage collector",
+  "spec": "crates/stream-typed/kernel/specs/boundary/actor_ref_stage_drop_boundary.qnt",
+  "module": "actor_ref_stage_drop_boundary",
+  "run": "failedConversionIsHeardTest",
+  "replay": "stream-typed-actor-ref-drop",
+  "evidence": {
+    "operation": "Each typed builder gets a target written by the user whose classic_ref works, returns nothing or panics, and values whose Drop panics or not",
+    "observation": "What the caller or the stream hears, and the values that are dropped, each of them once, follow the model. The failure of a stage is read from the neighbour that hears of it or from the log of the interpreter, never from the entry into the function of the user, so a stage that swallows the failure is rejected",
+    "pending": {
+      "quint": "Locally, quint test passes all 11 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, actor_ref_stage_drop_matches_the_cached_walks reaches all 146 blueprints from the cache. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, actor_ref_stage_drop_rejects_the_cached_mutants and actor_ref_stage_drop_rejects_a_swallowed_failure_on_the_cached_walks name what differs. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at 64a327c7d4, three child processes of stream_typed_actor_ref_drop_mbt_test end with SIGABRT (the conversion fails for a plain sink and for a flow, and a flow unwinds) and seven more fail. The URL of a CI job is not available for that state."
+    }
+  }
+}

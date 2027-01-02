@@ -14,10 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Builds real sources and sinks of `ActorSource` and `ActorSink`, and lets them go in every way.
+//! Builds real blueprints of `ActorSource`, `ActorSink` and `ActorFlow`, and lets them go in every way.
 
 use std::{
   collections::BTreeSet,
+  mem,
   panic::{catch_unwind, AssertUnwindSafe},
   sync::{
     atomic::{AtomicBool, Ordering},
@@ -27,13 +28,21 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_kernel::kernel::{actor::ClassicActorSystemProvider, drop_one_by_one::DropOneByOne};
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    logging::{Error as ErrorLog, LogEvent},
+    ClassicActorSystemProvider,
+  },
+  drop_one_by_one::DropOneByOne,
+  event::EventClass,
+  timing::timeout::Timeout,
+};
 use fraktor_actor_typed_kernel::actor_ref::ActorRef;
 use fraktor_stream_kernel::kernel::{
   actor_interop::CompletionStrategy,
   dsl::{Sink, Source},
   error::StreamError,
-  graph_ops::GraphFragment,
+  graph_ops::{GraphFlow, GraphFragment},
   interpreter::GraphInterpreter,
   operators::OverflowStrategy,
   shape::OutletId,
@@ -41,16 +50,23 @@ use fraktor_stream_kernel::kernel::{
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::graph::{GraphSinkProbe, GraphSourceProbe, InterpreterTestEvent};
-use fraktor_stream_typed_kernel::{actor_sink::ActorSink, actor_source::ActorSource};
+use fraktor_stream_typed_kernel::{actor_flow::ActorFlow, actor_sink::ActorSink, actor_source::ActorSource};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 use serde::Deserialize;
 
-use super::brittle::{Bombs, BrittleError, Capture, Value, DONE, DROP_PANIC, FAIL, FUNCTION_PANIC};
+use super::{
+  brittle::{Bombs, BrittleError, Capture, Value, DONE, DROP_PANIC, FAIL, FUNCTION_PANIC},
+  stand_ins::{BrittleTarget, Conversion, SwallowingSink, CONVERSION_PANIC},
+};
 use crate::dsl_graph::connect;
 
 const OWNER_PANIC: &str = "the owner of the blueprint panics (expected)";
-const REFUSAL: &str = "Backpressure overflowStrategy not supported";
+const REFUSED_OVERFLOW: &str = "Backpressure overflowStrategy not supported";
+const REFUSED_TARGET: &str = "Only adapted classic ActorRefs permissible";
+const REFUSED_ASK: &str = "ActorFlow requires a classic actor address";
+/// How the interpreter logs the failure of a stage.
+const STAGE_ERROR: &str = "Error in stage [";
 const ACK: &str = "ack";
 const LIMIT: usize = 10_000;
 const OUT: OutletId = OutletId::new(0);
@@ -63,6 +79,7 @@ pub(crate) enum Builder {
   AckSource,
   PlainSink,
   AckSink,
+  AskFlow,
 }
 
 impl Builder {
@@ -70,9 +87,14 @@ impl Builder {
   pub(crate) const fn captures(self) -> &'static [Capture] {
     match self {
       | Self::PlainSource => &[Capture::CompletionMatcher, Capture::FailureMatcher],
-      | Self::AckSource => &[Capture::AckMessage, Capture::CompletionMatcher, Capture::FailureMatcher],
-      | Self::PlainSink => &[Capture::CompleteMessage, Capture::FailureFunction],
+      | Self::AckSource => {
+        &[Capture::TargetReference, Capture::AckMessage, Capture::CompletionMatcher, Capture::FailureMatcher]
+      },
+      | Self::PlainSink => &[Capture::TargetReference, Capture::CompleteMessage, Capture::FailureFunction],
+      // The flow borrows its target, so the caller lets it go.
+      | Self::AskFlow => &[Capture::MakeMessage],
       | Self::AckSink => &[
+        Capture::TargetReference,
         Capture::MessageAdapter,
         Capture::InitFunction,
         Capture::ExpectedAck,
@@ -89,6 +111,8 @@ impl Builder {
 pub(crate) enum Way {
   /// The builder refuses its arguments.
   Refused,
+  /// The conversion of the target to a classic reference panics.
+  ConversionFails,
   /// Nobody runs the blueprint.
   Discarded,
   /// A panic of the owner unwinds through the blueprint.
@@ -105,6 +129,7 @@ pub(crate) enum Way {
 pub(crate) enum Told {
   Nothing,
   Refusal,
+  ConversionPanic,
   OwnerPanic,
   FunctionPanic,
   DropPanic,
@@ -113,7 +138,10 @@ pub(crate) enum Told {
 impl Told {
   fn of(text: &str) -> Self {
     [
-      (REFUSAL, Self::Refusal),
+      (REFUSED_OVERFLOW, Self::Refusal),
+      (REFUSED_TARGET, Self::Refusal),
+      (REFUSED_ASK, Self::Refusal),
+      (CONVERSION_PANIC, Self::ConversionPanic),
       (OWNER_PANIC, Self::OwnerPanic),
       (FUNCTION_PANIC, Self::FunctionPanic),
       (DROP_PANIC, Self::DropPanic),
@@ -140,12 +168,19 @@ type Log = Arc<Mutex<DropOneByOne<Vec<InterpreterTestEvent>>>>;
 enum Blueprint {
   Source(Source<Value, ActorRef<Value>>),
   Sink(Sink<Value, NotUsed>),
+  Flow(GraphFlow<Value, Value, NotUsed>),
 }
+
+/// The errors of stages that the actor system of the streams logs.
+type StageErrors = Arc<Mutex<Vec<String>>>;
 
 /// The actor system of the streams.
 pub(crate) struct Bench {
   kit: ActorTestKit,
   supervisor: StreamSupervisor,
+  errors: StageErrors,
+  /// Whether the stage of a failing plain sink is the broken one of [`Self::swallowing`].
+  swallows: bool,
 }
 
 impl Drop for Bench {
@@ -158,33 +193,63 @@ impl Bench {
   pub(crate) fn new() -> Self {
     let kit = ActorTestKit::new("ActorRefDrop");
     let supervisor = StreamSupervisor::start(kit.system().classic_system()).expect("supervisor");
-    Self { kit, supervisor }
+    let errors = StageErrors::default();
+    let logged = Arc::clone(&errors);
+    let listener = supervisor.system().function_ref("stageErrors", move |_sender, message| {
+      if let Some(error) = message.downcast_ref::<ErrorLog>().and_then(LogEvent::message) {
+        if error.starts_with(STAGE_ERROR) {
+          logged.lock().expect("errors").push(error.to_string());
+        }
+      }
+    });
+    supervisor.event_stream().subscribe(Some(listener), EventClass::of::<ErrorLog>());
+    Self { kit, supervisor, errors, swallows: false }
+  }
+
+  /// A bench whose plain sink has a broken stage, which calls the failure function and swallows its panic.
+  pub(crate) fn swallowing() -> Self {
+    let mut bench = Self::new();
+    bench.swallows = true;
+    bench
   }
 
   /// Lets a blueprint of `builder` go on `way`. The drops of the values in `armed` panic.
   pub(crate) fn let_go(&self, builder: Builder, way: Way, armed: BTreeSet<Capture>) -> Shown {
     let target = self.kit.create_test_probe::<Value>();
-    Case { supervisor: &self.supervisor, target, raised: Arc::default(), bombs: Bombs::new(armed) }.let_go(builder, way)
+    let bombs = Bombs::new(armed);
+    Case {
+      bench: self,
+      target,
+      raised: Arc::default(),
+      bombs,
+      conversion: Conversion::of(way),
+      swallows: self.swallows && way == Way::FunctionFails,
+    }
+    .let_go(builder, way)
   }
 }
 
 /// One blueprint, and what its values and functions have done.
 struct Case<'a> {
-  supervisor: &'a StreamSupervisor,
+  bench: &'a Bench,
   target: TestProbe<Value>,
   /// Whether a function of the user has panicked.
   raised: Arc<AtomicBool>,
   bombs: Bombs,
+  conversion: Conversion,
+  /// Whether a broken stage swallows the panic of the failure function.
+  swallows: bool,
 }
 
 impl Case<'_> {
   fn let_go(&self, builder: Builder, way: Way) -> Shown {
     let outcome = catch_unwind(AssertUnwindSafe(|| match way {
-      | Way::Refused => {
+      | Way::Refused if builder == Builder::PlainSource => {
         drop(self.plain_source(OverflowStrategy::Backpressure));
         None
       },
-      | Way::Discarded => {
+      | Way::Refused | Way::ConversionFails if builder == Builder::AskFlow => self.ask_flow().err(),
+      | Way::Refused | Way::ConversionFails | Way::Discarded => {
         drop(self.build(builder));
         None
       },
@@ -208,6 +273,12 @@ impl Case<'_> {
       | Ok(Some(error)) => Told::of(&error.to_string()),
       | Err(payload) => Told::of(&StreamError::from_panic_payload(payload).to_string()),
     };
+    let calls_failure = way == Way::FunctionFails && builder == Builder::PlainSink;
+    assert_eq!(
+      self.raised.load(Ordering::SeqCst),
+      calls_failure,
+      "the failure function panics only when it is meant to"
+    );
     Shown { told, dropped: self.bombs.take_dropped() }
   }
 
@@ -215,11 +286,13 @@ impl Case<'_> {
     match builder {
       | Builder::PlainSource => Blueprint::Source(self.plain_source(OverflowStrategy::Fail)),
       | Builder::AckSource => Blueprint::Source(self.ack_source()),
+      | Builder::PlainSink if self.swallows => Blueprint::Sink(self.swallowing_sink()),
       | Builder::PlainSink => Blueprint::Sink(ActorSink::actor_ref(
-        self.target.actor_ref().clone(),
+        self.target_reference(),
         Value::with(DONE, self.bombs.of(Capture::CompleteMessage)),
         self.failure_function(),
       )),
+      | Builder::AskFlow => Blueprint::Flow(self.ask_flow().expect("a flow")),
       | Builder::AckSink => Blueprint::Sink(self.ack_sink()),
     }
   }
@@ -240,14 +313,13 @@ impl Case<'_> {
       completion.stay();
       (value.word == DONE).then_some(CompletionStrategy::Immediately)
     };
-    let target = self.target.actor_ref().clone();
-    ActorSource::actor_ref_with_backpressure(target, ack, completes, self.failure_matcher())
+    ActorSource::actor_ref_with_backpressure(self.target_reference(), ack, completes, self.failure_matcher())
   }
 
   fn ack_sink(&self) -> Sink<Value, NotUsed> {
     let (adapter, init) = (self.bombs.of(Capture::MessageAdapter), self.bombs.of(Capture::InitFunction));
     ActorSink::actor_ref_with_backpressure(
-      self.target.actor_ref().clone(),
+      self.target_reference(),
       move |_acks: ActorRef<Value>, element| {
         adapter.stay();
         element
@@ -260,6 +332,27 @@ impl Case<'_> {
       Value::with(DONE, self.bombs.of(Capture::CompleteMessage)),
       self.failure_function(),
     )
+  }
+
+  fn ask_flow(&self) -> Result<GraphFlow<Value, Value, NotUsed>, StreamError> {
+    let make = self.bombs.of(Capture::MakeMessage);
+    let target = BrittleTarget::wrap(self.target.actor_ref().clone(), self.conversion, None);
+    ActorFlow::ask(1, &target, Timeout::new(Duration::from_secs(1)), move |question, _replies: ActorRef<Value>| {
+      make.stay();
+      question
+    })
+  }
+
+  /// The target that the user names. Only the blueprint and its stage own it.
+  fn target_reference(&self) -> ActorRef<Value> {
+    let bomb = self.bombs.of(Capture::TargetReference);
+    BrittleTarget::wrap(self.target.actor_ref().clone(), self.conversion, Some(bomb))
+  }
+
+  fn swallowing_sink(&self) -> Sink<Value, NotUsed> {
+    let failure = self.failure_function();
+    let kept = [Capture::TargetReference, Capture::CompleteMessage].map(|capture| self.bombs.of(capture));
+    Sink::from_graph(GraphFragment::from_stage(SwallowingSink::new(failure, kept)))
   }
 
   fn failure_matcher(&self) -> impl Fn(&Value) -> Option<StreamError> + Send + Sync + 'static {
@@ -286,10 +379,15 @@ impl Case<'_> {
   /// Runs a stream until `message`, or the `failure` of the upstream, ends it. Returns what it ends with.
   fn run(&self, blueprint: Blueprint, message: Value, failure: Option<StreamError>) -> Option<StreamError> {
     let log = Log::default();
+    self.bench.errors.lock().expect("errors").clear();
     match blueprint {
+      | Blueprint::Flow(flow) => {
+        drop(flow);
+        panic!("the model lets go of a flow before it runs")
+      },
       | Blueprint::Source(source) => {
         let sink = Sink::from_graph(GraphFragment::from_stage(GraphSinkProbe::<Value>::new("down", Arc::clone(&log))));
-        let (graph, actor, _) = connect(self.supervisor, &source, &sink).expect("the graph materializes");
+        let (graph, actor, _) = connect(&self.bench.supervisor, &source, &sink).expect("the graph materializes");
         // The stage is the last owner from here on.
         drop(source);
         self.end(graph, |_| actor.tell(message), || ());
@@ -297,7 +395,7 @@ impl Case<'_> {
       | Blueprint::Sink(sink) => {
         let probe = GraphSourceProbe::<Value>::new("up", Arc::clone(&log));
         let source: Source<Value> = Source::from_graph(GraphFragment::from_stage(probe));
-        let (graph, ..) = connect(self.supervisor, &source, &sink).expect("the graph materializes");
+        let (graph, ..) = connect(&self.bench.supervisor, &source, &sink).expect("the graph materializes");
         drop(sink);
         let completes = failure.is_none() && message.word == DONE;
         let signal = |graph: &mut GraphInterpreter| {
@@ -313,13 +411,23 @@ impl Case<'_> {
         self.end(graph, signal, || while completes && self.target.receive_message().word != DONE {});
       },
     }
-    // A sink whose upstream has failed has nobody left to tell. Its stage ends with the panic alone.
-    let raised = self.raised.load(Ordering::SeqCst).then(|| StreamError::from_message(FUNCTION_PANIC));
-    let error = log.lock().expect("log").iter().find_map(|event| match event {
+    let told = log.lock().expect("log").iter().find_map(|event| match event {
       | InterpreterTestEvent::OnError(_, error) | InterpreterTestEvent::Cancel(_, Some(error)) => Some(error.clone()),
       | _ => None,
     });
-    error.or(raised)
+    self.reported(told)
+  }
+
+  /// What the failed stage has reported, if it has. `told` is what its neighbour hears.
+  ///
+  /// A message to a source and an acknowledgement come through an asynchronous callback, whose failure only the
+  /// neighbour hears of. The failure of the upstream is a port event of the sink: there the neighbour has gone
+  /// already, and the interpreter logs the failure (`GraphInterpreter.scala:454-471`). That a function of the user
+  /// has panicked is no report, because the stage may have swallowed the panic.
+  fn reported(&self, told: Option<StreamError>) -> Option<StreamError> {
+    let logged = mem::take(&mut *self.bench.errors.lock().expect("errors"));
+    assert!(logged.len() + usize::from(told.is_some()) <= 1, "one failure has one report: {told:?} {logged:?}");
+    told.or_else(|| logged.into_iter().next().map(StreamError::from_message))
   }
 
   /// Starts `graph`, lets `signal` end it, waits until `settled`, and drops it.
@@ -341,7 +449,7 @@ impl Case<'_> {
 
   fn pump(&self, graph: &mut GraphInterpreter) {
     while {
-      self.supervisor.system().run_until_idle();
+      self.bench.supervisor.system().run_until_idle();
       graph.run_async_inputs(usize::MAX, LIMIT) > 0 || graph.execute(LIMIT) > 0
     } {}
   }
