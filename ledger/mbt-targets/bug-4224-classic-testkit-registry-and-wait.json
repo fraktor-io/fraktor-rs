@@ -1,0 +1,18 @@
+{
+  "issue": 4224,
+  "behavior": "The registry of the event filters runs no code of a test with its lock held, so a thread that holds a lock of the test reads a count while an event answers or a name of a cause is converted. A declaration of a subclass whose conversion panics, or whose spec has no registry, fails with that panic alone, also when the Drop of the other name panics. awaitAssert throws its last failure without another wait, receiveWhile waits for a max of its own past the end of the within block, and a Dropped on the event stream gives one warning. Pekko v2.0.0 keeps the filters in an actor (testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:557-609) and defines the two waits in testkit/src/main/scala/org/apache/pekko/testkit/TestKit.scala:329-358,786-815,844-863",
+  "spec": "crates/actor-testkit/bundle/specs/boundary/classic_testkit_registry_and_wait_boundary.qnt",
+  "module": "classic_testkit_registry_and_wait_boundary",
+  "run": "conversionPanicsTest",
+  "replay": "classic-testkit-registry-and-wait",
+  "evidence": {
+    "operation": "A real FraktorSpec, a real EventSinkRegistry and a real CauseHierarchy get an event whose level has another thread read a count, two names that do the same as they are converted and whose conversion or Drop may panic, an assertion that fails at once or holds after a wait, a receive_while in a within block that is over, and a Dropped with and without a sender",
+    "observation": "Whether the reader had to wait, the panic or the value that reaches the test, the number of dropped names, whether the filters know the subclass, whether the system ran, and the picked messages and warnings all follow the model. The walks make every call with each of its choices. The six broken models differ at their own action and in the fields that they are about",
+    "pending": {
+      "quint": "Locally, quint test passes all 12 runs, and quint verify finds no violation in 2 steps. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, registry_and_wait_matches_quint_spec passes live and from the cache. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, registry_and_wait_rejects_each_mutant names the action and the fields of each divergence. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with the production code of main at 64a327c7d4, all 14 tests of registry_and_wait_test fail: 4 child processes end with SIGABRT, both pairs of threads wait for each other, and the cached replay leaves the model at its first step. The URL of a CI job is not available for that state."
+    }
+  }
+}
