@@ -84,6 +84,10 @@ pub struct GraphInterpreter {
   chase_budget: ChaseBudget,
   chased_push: Option<usize>,
   chased_pull: Option<usize>,
+  /// The connection whose push is being processed and that also holds a closing event. It goes back to the queue once
+  /// `onPush` has returned. An `onPush` that throws skips that (`GraphInterpreter.scala:509-512,688-692`), and then
+  /// the failure of the stage cancels the inlet.
+  pub(super) closing_push: Option<usize>,
   /// Whether the chased pulls of the current event run, so that a push that they chase goes to the queue.
   chasing_pulls: bool,
   /// The stage that ran last. It keeps its name here until the next event, its release or `finish`
@@ -130,6 +134,7 @@ impl GraphInterpreter {
       chase_budget: ChaseBudget::new(0, 0),
       chased_push: None,
       chased_pull: None,
+      closing_push: None,
       chasing_pulls: false,
       active_stage: None,
       port_event_runs: false,
@@ -678,6 +683,8 @@ impl GraphInterpreter {
       self.report_stage_error(stage_id, error);
     } else {
       self.fail_ports(stage_id, error);
+      // The operator of Pekko catches the exception itself, so its `onPush` returns.
+      self.enqueue_closing_push();
     }
     self.after_stage_has_run(stage_id);
   }
@@ -777,6 +784,7 @@ impl GraphInterpreter {
     if let Err(error) = outcome {
       self.report_stage_error(stage_id, error);
     }
+    self.enqueue_closing_push();
     if self.pending_finalizations > 0 {
       self.after_stage_has_run(stage_id);
     }
@@ -820,6 +828,7 @@ impl GraphInterpreter {
   /// Logs the error of a port event at the stage's `onFailure` level and fails the stage
   /// (`reportStageError`, `GraphInterpreter.scala:454-485`).
   fn report_stage_error(&mut self, stage_id: usize, error: StreamError) {
+    self.closing_push = None;
     let stage = &self.stages[stage_id];
     let level = stage.error_log_level(self.stage_errors_default_log_level);
     self.error_log.report(StageMoment::Running, &stage.log_name(), level, &error);
