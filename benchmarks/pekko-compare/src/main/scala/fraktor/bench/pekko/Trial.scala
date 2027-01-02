@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: Apache-2.0
+package fraktor.bench.pekko
+
+import scala.concurrent.duration.*
+
+/** How much one process measures. */
+final case class Plan(
+    warmUpBatches: Int,
+    samples: Int,
+    batchesPerSample: Int,
+    actors: Int,
+    settle: FiniteDuration,
+    idle: FiniteDuration,
+    memoryBatches: Int,
+    steady: SteadyState)
+
+object Plan:
+  val Full: Plan = Plan(1_000, 15, 500, 1_000, 1.second, 200.millis, 4, SteadyState.Full)
+  val Smoke: Plan = Plan(1, 3, 1, 16, 20.millis, 50.millis, 1, SteadyState.Smoke)
+
+/** What a trial prints: the time of one batch in each sample, figures by name, and facts about the JVM. */
+final case class Trial(
+    implementation: String,
+    name: String,
+    samplesNs: Vector[Double],
+    figures: Vector[(String, Double)],
+    jvm: Vector[(String, String)]):
+
+  def json: String =
+    def numbers(entries: Vector[(String, Double)]) =
+      for (name, value) <- entries yield
+        require(!value.isNaN && !value.isInfinite, s"$name is $value")
+        s"\"$name\":$value"
+    val texts = jvm.map((name, value) => s"\"$name\":${Trial.quoted(value)}")
+    s"""{"implementation":"$implementation","trial":"$name","samples_ns":${samplesNs.mkString("[", ",", "]")},""" +
+      s""""figures":{${numbers(figures).mkString(",")}},"jvm":{${texts.mkString(",")}}}"""
+
+object Trial:
+  private def quoted(text: String): String =
+    val escaped = text.map(c => if c.isControl then ' ' else c).replace("\\", "\\\\").replace("\"", "\\\"")
+    s"\"$escaped\""
+
+  /** Measures `name`, a scenario or `resources`, on a fresh backend. It fails when any message is lost. */
+  def run(name: String, plan: Plan, timeout: FiniteDuration, start: () => Backend): Trial =
+    // The first reading links the system call and loads classes, which must not count as work of the backend.
+    ProcessUsage.read(): Unit
+    JvmTotals.read(): Unit
+    val backend = start()
+    val scenarios = Scenarios(backend, timeout)
+    val (samples, figures) = Scenario.values.find(_.id == name) match
+      case Some(scenario) =>
+        val sampler = Sampler(plan)
+        scenarios.run(scenario, sampler)
+        sampler.result()
+      case None if name == "resources" => (Vector.empty, resources(scenarios, plan))
+      case None                        => throw IllegalArgumentException(s"unknown trial $name")
+    val undelivered = backend.shutdown()
+    if undelivered != 0 then throw ScenarioFailure(s"$undelivered messages became dead letters")
+    Trial(backend.name, name, samples, figures, describeJvm())
+
+  private def resources(scenarios: Scenarios, plan: Plan): Vector[(String, Double)] =
+    for scenario <- Seq(Scenario.PingPong, Scenario.TellThroughput) do
+      scenarios.run(scenario, batch => for _ <- 0 until plan.memoryBatches do batch())
+    var idle = 0.0
+    scenarios.holdActors(plan.actors):
+      // Lets the JIT compiler finish and the workers park.
+      Thread.sleep(plan.settle.toMillis)
+      val (before, start) = (ProcessUsage.read(), System.nanoTime())
+      Thread.sleep(plan.idle.toMillis)
+      val after = ProcessUsage.read()
+      val cpu = (after.user + after.system - before.user - before.system).toNanos
+      idle = cpu.toDouble / (System.nanoTime() - start) * 100
+    Vector(
+      "held_actors" -> plan.actors.toDouble,
+      "idle_cpu_pct" -> idle,
+      "max_rss_kib" -> ProcessUsage.read().maxRssKib.toDouble,
+    )
+
+  private def describeJvm(): Vector[(String, String)] =
+    Vector(
+      "version" -> System.getProperty("java.runtime.version"),
+      "vendor" -> System.getProperty("java.vendor"),
+      "collectors" -> JvmTotals.collectorNames,
+    )
+
+/** Warms the JVM up until it is steady, then times the samples. */
+final class Sampler(plan: Plan) extends Repeat:
+  private var measured: Option[(Vector[Double], Vector[(String, Double)])] = None
+
+  def result(): (Vector[Double], Vector[(String, Double)]) =
+    measured.getOrElse(throw ScenarioFailure("the scenario ran no batches"))
+
+  override def repeat(batch: () => Unit): Unit =
+    for _ <- 0 until plan.warmUpBatches do batch()
+    val windows = warmUp(batch)
+    val samples = Array.ofDim[Double](plan.samples)
+    val (jvmBefore, before, start) = (JvmTotals.read(), ProcessUsage.read(), System.nanoTime())
+    for index <- samples.indices do
+      val sampleStart = System.nanoTime()
+      for _ <- 0 until plan.batchesPerSample do batch()
+      samples(index) = (System.nanoTime() - sampleStart).toDouble / plan.batchesPerSample
+    val (wall, after, jvmAfter) = (System.nanoTime() - start, ProcessUsage.read(), JvmTotals.read())
+    val figures = Vector(
+      "measured_batches" -> plan.samples.toDouble * plan.batchesPerSample,
+      "wall_ns" -> wall.toDouble,
+      "cpu_user_ns" -> (after.user - before.user).toNanos.toDouble,
+      "cpu_system_ns" -> (after.system - before.system).toNanos.toDouble,
+      "warm_up_windows" -> windows.size.toDouble,
+      "warm_up_ms" -> windows.map(_.wall.toMillis).sum.toDouble,
+      "gc_count" -> (jvmAfter.gcCount - jvmBefore.gcCount).toDouble,
+      "gc_time_ms" -> (jvmAfter.gcTime - jvmBefore.gcTime).toMillis.toDouble,
+      "jit_time_ms" -> (jvmAfter.compiling - jvmBefore.compiling).toMillis.toDouble,
+    )
+    measured = Some((samples.toVector, figures))
+
+  private def warmUp(batch: () => Unit): Vector[Window] =
+    val deadline = plan.steady.limit.fromNow
+    var windows = Vector.empty[Window]
+    var objection = plan.steady.objection(windows)
+    while objection.isDefined do
+      if deadline.isOverdue() then throw ScenarioFailure(s"not steady after ${plan.steady.limit}: ${objection.get}")
+      windows :+= observe(batch)
+      objection = plan.steady.objection(windows)
+    windows
+
+  private def observe(batch: () => Unit): Window =
+    val (before, start) = (JvmTotals.read(), System.nanoTime())
+    var batches = 0
+    var wall = 0L
+    while wall < plan.steady.window.toNanos do
+      batch()
+      batches += 1
+      wall = System.nanoTime() - start
+    val after = JvmTotals.read()
+    val heap = if after.gcCount > before.gcCount then JvmTotals.heapAfterGc() else None
+    Window(batches * 1e9 / wall, after.compiling - before.compiling, wall.nanos, heap)
