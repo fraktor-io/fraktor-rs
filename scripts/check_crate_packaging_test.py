@@ -110,7 +110,13 @@ class CheckCratePackagingTests(unittest.TestCase):
             violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
             self.assertEqual([v.code for v in violations], ["drifted-file", "drifted-file"])
 
-    def original_crate_violations(self, notice: bytes, listed: bool = True, evidence: str = "") -> list[tuple]:
+    def original_crate_violations(
+        self,
+        notice: bytes,
+        listed: bool = True,
+        evidence: str = "",
+        root_notice: bytes = MIXED_NOTICE,
+    ) -> list[tuple]:
         """The violations of a crate with `notice`, below a root `NOTICE` that names an upstream too."""
         crate_rel = "crates/sample/bundle"
         rows = (crate_rel,) if listed else ()
@@ -120,7 +126,7 @@ class CheckCratePackagingTests(unittest.TestCase):
         ):
             root = Path(tmp)
             crate_dir = _write_repo(root)
-            (root / "NOTICE").write_bytes(MIXED_NOTICE)
+            (root / "NOTICE").write_bytes(root_notice)
             (crate_dir / "NOTICE").write_bytes(notice)
             if evidence:
                 table = root / check_crate_packaging.ORIGINAL_EVIDENCE
@@ -134,6 +140,21 @@ class CheckCratePackagingTests(unittest.TestCase):
         self.assertEqual(self.original_crate_violations(ORIGINAL_NOTICE, evidence=reviewed), [])
         drifted = ("drifted-file", "NOTICE is not byte-identical to the first paragraph of repository root NOTICE")
         self.assertEqual(self.original_crate_violations(MIXED_NOTICE, evidence=reviewed), [drifted])
+
+    def test_original_only_crate_preserves_crlf_line_endings(self) -> None:
+        reviewed = "crates/sample/bundle/src/lib.rs"
+        crlf_root = MIXED_NOTICE.replace(b"\n", b"\r\n")
+        crlf_original = ORIGINAL_NOTICE.replace(b"\n", b"\r\n")
+        self.assertEqual(check_crate_packaging.original_notice(crlf_root), crlf_original)
+        self.assertEqual(
+            self.original_crate_violations(crlf_original, evidence=reviewed, root_notice=crlf_root),
+            [],
+        )
+        drifted = ("drifted-file", "NOTICE is not byte-identical to the first paragraph of repository root NOTICE")
+        self.assertEqual(
+            self.original_crate_violations(ORIGINAL_NOTICE, evidence=reviewed, root_notice=crlf_root),
+            [drifted],
+        )
 
     def test_unlisted_crate_with_the_original_notice_rejected(self) -> None:
         drifted = ("drifted-file", "NOTICE is not byte-identical to repository root NOTICE")

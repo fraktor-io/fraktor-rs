@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -125,7 +126,9 @@ def load_root_files(root: Path) -> dict[str, bytes]:
 
 def original_notice(root_notice: bytes) -> bytes:
     """The first paragraph of the root `NOTICE`, which names the project and its copyright holders."""
-    return root_notice.split(b"\n\n", 1)[0].rstrip(b"\n") + b"\n"
+    first = re.split(rb"\r?\n\r?\n", root_notice, maxsplit=1)[0]
+    eol = b"\r\n" if b"\r\n" in first else b"\n"
+    return first.rstrip(b"\r\n") + eol
 
 
 def check_original_evidence(root: Path, crate_rel: str) -> list[Violation]:
