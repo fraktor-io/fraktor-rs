@@ -7,14 +7,15 @@ use super::*;
 const FRAKTOR: &str = "fraktor_classic_std";
 const PEKKO: &str = "pekko_classic_jvm";
 const CLASSIC: &[Suite] = &[Suite::Classic];
+const STREAM: &[Suite] = &[Suite::Stream];
 const COLUMNS: &str = "total ok ko ko_pct req_per_s min p50 p75 p90 p95 p99 max mean stddev";
 
-/// Two rounds of every trial, in which the second `ping_pong` of Pekko fails.
-fn trials() -> Vec<Trial> {
+/// Two rounds of every trial of `suite`, in which the second `ping_pong` of Pekko fails.
+fn trials_of(suite: Suite) -> Vec<Trial> {
   let mut trials = Vec::new();
   for round in 1..=2 {
-    for name in SCENARIOS.iter().map(|scenario| scenario.id).chain([RESOURCES]) {
-      for implementation in [FRAKTOR, PEKKO] {
+    for name in suite.trials() {
+      for implementation in suite.implementations() {
         let output = json!({
           "samples_ns": [1e6, 2e6, 3e6],
           "figures": {
@@ -28,6 +29,10 @@ fn trials() -> Vec<Trial> {
     }
   }
   trials
+}
+
+fn trials() -> Vec<Trial> {
+  trials_of(Suite::Classic)
 }
 
 fn keys(value: &Value) -> BTreeSet<&str> {
@@ -64,22 +69,41 @@ fn results_have_the_fields_of_bench_report() {
 }
 
 #[test]
-fn both_suites_together_have_the_rows_of_each() {
-  let all = Suite::select("all").expect("the name of both suites");
+fn all_suites_together_have_the_rows_of_each() {
+  let all = Suite::select("all").expect("the name of all suites");
   let (times, usage) =
     (results(&Plan::SMOKE, all, &trials(), &json!({})), resource_results(&Plan::SMOKE, all, &trials()));
-  for (document, key, rows) in [(&times, "scenario", 4), (&usage, "metric", 2 + 3 * 3)] {
-    let found: BTreeSet<_> = document["results"]
-      .as_array()
-      .expect("rows")
-      .iter()
-      .map(|row| (row["implementation"].to_string(), row[key].to_string()))
-      .collect();
-    assert_eq!(found.len(), 4 * rows);
-    for implementation in ["fraktor_classic_std", "pekko_classic_jvm", "fraktor_typed_std", "pekko_typed_jvm"] {
-      assert_eq!(found.iter().filter(|(name, _)| *name == format!("{implementation:?}")).count(), rows);
+  let settings = usage["settings"].as_object().expect("settings");
+  assert!(settings.contains_key("actors") && settings.contains_key("streams"));
+  for (document, key, actors, streams) in [(&times, "scenario", 4, 6), (&usage, "metric", 2 + 3 * 3, 2 + 6 * 3)] {
+    let rows = document["results"].as_array().expect("rows");
+    let found: BTreeSet<_> = rows.iter().map(|row| (row["implementation"].to_string(), row[key].to_string())).collect();
+    assert_eq!((found.len(), rows.len()), (4 * actors + 2 * streams, found.len()));
+    for suite in all {
+      let expected = if *suite == Suite::Stream { streams } else { actors };
+      for implementation in suite.implementations() {
+        assert_eq!(found.iter().filter(|(name, _)| *name == format!("{implementation:?}")).count(), expected);
+      }
     }
   }
+}
+
+#[test]
+fn the_stream_suite_has_the_fields_of_stream_compare() {
+  let trials = trials_of(Suite::Stream);
+  let document = results(&Plan::SMOKE, STREAM, &trials, &json!({}));
+  assert_eq!(document["results"].as_array().map(Vec::len), Some(2 * 6));
+  let times = find(&document, "scenario", "map_async", "pekko_stream_jvm");
+  assert_eq!((&times["unit"], &times["min"], &times["max"]), (&json!("ns/elem"), &json!(100.0), &json!(300.0)));
+  assert_eq!(times["req_per_s"].as_f64().map(f64::round), Some(5_000_000.0));
+
+  let document = resource_results(&Plan::SMOKE, STREAM, &trials);
+  let settings = "smoke optimized trials streams idle_ms warm_up_batches memory_batches cpu_batches";
+  assert_eq!(keys(&document["settings"]), names(settings));
+  assert_eq!(document["results"].as_array().map(Vec::len), Some(2 * (2 + 6 * 3)));
+  // 12 ms for 3 batches of 10,000 elements.
+  let cost = find(&document, "metric", "conflate_cpu_ms_per_1m_elem", "fraktor_stream_std");
+  assert_eq!((&cost["unit"], &cost["p50"]), (&json!("ms/1M elem"), &json!(400.0)));
 }
 
 #[test]

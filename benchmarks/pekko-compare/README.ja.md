@@ -2,9 +2,9 @@
 
 [English](README.md) | 日本語
 
-`fraktor-rs` と、JVM 上の Apache Pekko v2.0.0 を比較します（#4187）。1 つのドライバーが、同じマシンで両方を交互に動かします。対象は `benchmarks/actor-compare` の既定の 4 シナリオで、classic アクターと typed アクターのそれぞれで測ります。
+`fraktor-rs` と、JVM 上の Apache Pekko v2.0.0 を比較します（#4187）。1 つのドライバーが、同じマシンで両方を交互に動かします。対象は、`benchmarks/actor-compare` の既定の 4 シナリオ（classic アクターと typed アクターのそれぞれ）と、`benchmarks/stream-compare` の 6 シナリオです。
 
-[`benchmarks/actor-compare`](../actor-compare/README.ja.md) は Rust のアクター実装どうしの比較です。その数値をここの数値と並べないでください。別の実行で測った値であり、暖機も JVM には短すぎます。
+[`benchmarks/actor-compare`](../actor-compare/README.ja.md) と [`benchmarks/stream-compare`](../stream-compare/README.ja.md) は、Rust の実装どうしの比較です。その数値をここの数値と並べないでください。別の実行で測った値であり、暖機も JVM には短すぎます。
 
 ## 実行方法
 
@@ -15,6 +15,7 @@ export JAVA_HOME=/path/to/jdk-25
 benchmarks/pekko-compare/run.sh --smoke /tmp/pekko-compare-smoke
 benchmarks/pekko-compare/run.sh /tmp/pekko-compare
 benchmarks/pekko-compare/run.sh --suite typed /tmp/pekko-compare-typed
+benchmarks/pekko-compare/run.sh --suite stream /tmp/pekko-compare-stream
 ```
 
 比較の対象は `--suite` で選びます。指定しなければ、classic アクターを測ります。
@@ -23,11 +24,12 @@ benchmarks/pekko-compare/run.sh --suite typed /tmp/pekko-compare-typed
 | --- | --- |
 | `classic` | `fraktor_classic_std` と `pekko_classic_jvm` |
 | `typed` | `fraktor_typed_std` と `pekko_typed_jvm` |
-| `all` | 1 回の実行で 4 つすべて |
+| `stream` | `fraktor_stream_std` と `pekko_stream_jvm` |
+| `all` | 1 回の実行で 6 つすべて |
 
-`--smoke` は、ビルド後に数秒で終わります。両方が動くことだけを確かめるもので、数値に意味はありません。通常の実行には、スイート 1 つにつき約 10 分かかります。失敗した試行があると、`run.sh` は残りの試行とファイルの書き出しを済ませてから、終了コード 1 を返します。
+`--smoke` は、ビルド後に数秒で終わります。両方が動くことだけを確かめるもので、数値に意味はありません。通常の実行には、`classic` と `typed` でそれぞれ約 10 分、`stream` で約 15 分（試行を 1 つずつ測った時間からの見積もり）かかります。失敗した試行があると、`run.sh` は残りの試行とファイルの書き出しを済ませてから、終了コード 1 を返します。
 
-JVM 側のシナリオを 1 つだけ測るには、`benchmarks/pekko-compare` で次を実行します。引数は `ping_pong`、`tell_throughput`、`mpsc_contention`、`spawn_lifecycle`、`resources` のどれかで、その前に `--smoke` を付けると動作だけを短時間で確かめ、`--suite typed` を付けると typed アクターを測ります。試行は、標準出力の最後の行に数値を JSON で出します。
+JVM 側のシナリオを 1 つだけ測るには、`benchmarks/pekko-compare` で次を実行します。引数は `ping_pong`、`tell_throughput`、`mpsc_contention`、`spawn_lifecycle`、`resources` のどれかで、その前に `--smoke` を付けると動作だけを短時間で確かめ、`--suite typed` を付けると typed アクターを測ります。`--suite stream` を付けたときの引数は、[ストリームのシナリオ](#ストリーム)か `resources` です。試行は、標準出力の最後の行に数値を JSON で出します。
 
 ```sh
 sbt --server --java-home "$JAVA_HOME" writeRuntimeClasspath
@@ -45,6 +47,8 @@ cargo test --release --locked --manifest-path benchmarks/pekko-compare/driver/Ca
 `sbt test` は、結果がキャッシュにあるテストスイートを省きます。`testFull` はすべて動かします。
 
 ## 測るもの
+
+### アクター
 
 両方とも、[`benchmarks/actor-compare`](../actor-compare/README.ja.md) に書かれた仕事をします。ドライバーはそのベンチマークの Rust のシナリオをそのままコンパイルし、[`Scenarios.scala`](src/main/scala/fraktor/bench/pekko/Scenarios.scala) は同じメッセージ数、送信スレッド数、検査で同じシナリオを実装します。
 
@@ -75,9 +79,42 @@ typed アクターでも、スレッドの数と、1 回の順番で処理する
 
 どちらも、送信のたびに不変のメッセージを新しく作ります。
 
-JVM 側のクラスパスには、常に `pekko-actor-typed` があります。その `reference.conf` は、classic のアクターシステムにも typed の拡張と SLF4J のロガーを加えます。`ClassicBackend.scala` は、この 2 つを元に戻します。
+### ストリーム
 
-**仕事をしたことを検査します。** 各アクターは受け取った数を数え、値を合計します。バッチごとに、両方を期待値と比べます。メッセージが失われたとき、値が違うとき、応答に 30 秒を超えたとき、Pekko が dead letter を報告したとき(終了時にメールボックスへ残っていたメッセージも含みます)は、その試行が失敗します。合計を使うので、コンパイラーが仕事を取り除くこともできません。テストでは、1 通を捨てるアクター、値を読まずに数だけ数えるアクター、応答しないアクターでシナリオを動かし、それぞれに対応するエラーになることを確かめます。
+両方とも、[`benchmarks/stream-compare`](../stream-compare/README.ja.md) に書かれた仕事をします。ドライバーはそのベンチマークの Rust のグラフと検査をそのままコンパイルし、[`StreamProtocol.scala`](src/main/scala/fraktor/bench/pekko/StreamProtocol.scala) と [`StreamBackend.scala`](src/main/scala/fraktor/bench/pekko/StreamBackend.scala) が同じものを実装します。1 バッチは、ストリームを 1 つ実体化し、10,000 要素を流し、完了を待つまでです。単位は `ns/elem` で、バッチの時間を 10,000 で割った値です。
+
+| シナリオ | グラフ | 検査 |
+| --- | --- | --- |
+| `linear_pipeline` | ソース、`map`（`x * 3`）、`filter`（偶数だけ）、畳み込み。非同期境界はない | 5,000 要素。チェックサムは順序で変わる |
+| `bounded_backpressure` | 速いソース、バッファー 64 の非同期境界、遅い消費側 | 10,000 要素。チェックサムは順序で変わる |
+| `map_async` | 同時に 8 個の future。結果は要素の順 | 10,000 要素。チェックサムは順序で変わる |
+| `map_async_unordered` | 同時に 8 個の future。結果は完了した順 | 10,000 要素。チェックサムは順序で変わらない |
+| `batch` | 速いソース、最大 32 要素の集約、バッファー 1 の先の遅い消費側 | 10,000 要素すべてが 313〜9,999 個の集約に入る。チェックサムも比べる |
+| `conflate` | 同じ形で、集約に上限がない | 10,000 要素すべてが 1〜9,999 個の集約に入る。チェックサムも比べる |
+
+遅い消費側は、要素または集約 1 つごとに、整数演算を 256 回繰り返します。
+
+| 設定 | `fraktor_stream_std` | `pekko_stream_jvm` |
+| --- | --- | --- |
+| スレッドの数と、1 回の順番で処理するメッセージ数 | アクターと同じ 1 と 5 | アクターと同じ 1 と 5 |
+| マテリアライザー | `SystemMaterializer` | `SystemMaterializer` |
+| 非同期境界のバッファー | `Attributes::input_buffer(64, 64)`。集約を受け取る消費側の前は `(1, 1)` | `Attributes.inputBuffer(64, 64)`。集約を受け取る消費側の前は `(1, 1)` |
+| `map_async` | future は 1 回中断し、すぐに起こされる | future はディスパッチャー上の独立したタスクとして動く |
+| `resources` | 6 シナリオを順に動かした後、待機中のストリーム 1,000 個 | 6 シナリオを順に動かした後、待機中のストリーム 1,000 個 |
+
+数値を読むときは、次の点に注意してください。
+
+- **オペレーターが受け取る時点で、future は必ず未完了です。** Pekko は、完了済みの future の結果を管理処理なしですぐに流します。`Future.successful` を使うと、この近道を測ることになります。ここでは、future はオペレーターがまだ使っている 1 本のディスパッチャースレッドで動くので、先に完了することはありません。テストで完了済みの future を数え、0 個であることを確かめます。
+- **バッファー。** ソースが消費側よりちょうど 64 要素先まで進むことを、テストで測ります。Pekko の既定のバッファーは 16 です。
+- **`conflate` と `batch` はスケジューリングで変わります。** 消費側は集約 1 つにつき 1 回だけ働くので、多くまとめる実装ほど消費側の仕事が減ります。ハーネスは集約の数を検査しますが、報告はしません。
+- **値の持ち方。** Pekko のオペレーターが扱う要素はオブジェクトで、畳み込みは要素ごとに新しい集計値を作ります。`fraktor-rs` は要素も集計値もその場に持ちます。どちらも API に沿った書き方です。
+- **`fraktor-rs` の `filter`** は `FlowWithContext` のものなので、`linear_pipeline` は大きさのないコンテキストを一緒に運びます。
+
+### 共通
+
+JVM 側では、Pekko のすべてのモジュールが 1 つのクラスパスにあります。`pekko-stream` の `reference.conf` はすべてのアクターシステムにシステムマテリアライザーを、`pekko-actor-typed` のものは typed の拡張と SLF4J のロガーを加えます。そこで [`Protocol.scala`](src/main/scala/fraktor/bench/pekko/Protocol.scala) の `Backend.config` は、測る API に必要なものだけを読み込みます。ほかのモジュールのもので残るのは、登録されたシリアライザーだけです。
+
+**仕事をしたことを検査します。** 各アクターは受け取った数を数え、値を合計します。バッチごとに、両方を期待値と比べます。メッセージが失われたとき、値が違うとき、応答に 30 秒を超えたとき、Pekko が dead letter を報告したとき(終了時にメールボックスへ残っていたメッセージも含みます)は、その試行が失敗します。合計を使うので、コンパイラーが仕事を取り除くこともできません。テストでは、1 通を捨てるアクター、値を読まずに数だけ数えるアクター、応答しないアクターでシナリオを動かし、それぞれに対応するエラーになることを確かめます。ストリームは完了時に要素の数とチェックサムを報告し、バッチごとに両方を検査します。テストでは、要素が 1 つ欠けたとき、2 つの要素が入れ替わったとき、集約をしないときに、それぞれに対応するエラーになることを確かめます。
 
 **暖機。** どの試行も、最初の標本の前に 1,000 バッチを実行します。JVM はその後、次の条件をすべて満たすまで続けます。少なくとも 10 秒かかります。
 
@@ -97,16 +134,16 @@ JVM 側のクラスパスには、常に `pekko-actor-typed` があります。�
 
 | ファイル | 内容 |
 | --- | --- |
-| `results.json` | 各シナリオの時間または速度。`benchmarks/actor-compare` の `results.json` と同じ項目に `p999` を加えたもの。 |
-| `resource-results.json` | メモリーと CPU 時間。`benchmarks/actor-compare` の `resource-results.json` と同じ項目。 |
+| `results.json` | 各シナリオの時間または速度。`benchmarks/actor-compare` と `benchmarks/stream-compare` の `results.json` と同じ項目に `p999` を加えたもの。 |
+| `resource-results.json` | メモリーと CPU 時間。同じ 2 つのベンチマークの `resource-results.json` と同じ項目。 |
 | `trials.json` | 各プロセスの出力。全標本、ユーザーモードとカーネルモードの CPU 時間、暖機の時間。JVM では、標本を取っている間のガベージコレクションの回数と時間、JIT コンパイラーの時間も含む。 |
 
 各列の定義は [`benchmarks/actor-compare`](../actor-compare/README.ja.md) と同じです。次の点に注意してください。
 
-- 1 標本は 500 バッチの平均です。分位点は標本のばらつきを表し、**メッセージ 1 通ごとの遅延ではありません**。通常の実行の標本は 1 シナリオあたり 45 個なので、`p99` と `p999` は最も遅い 2 標本（速度の場合は最も速い 2 標本）の間の値です。
+- 1 標本は 500 バッチの平均です。分位点は標本のばらつきを表し、**メッセージや要素 1 つごとの遅延ではありません**。通常の実行の標本は 1 シナリオあたり 45 個なので、`p99` と `p999` は最も遅い 2 標本（速度の場合は最も速い 2 標本）の間の値です。
 - `low` と `high` は、標本の順序統計量から求めた中央値の 95% 信頼区間です。同じプロセスの標本は互いに独立ではないため、実際の不確かさはこれより大きくなります。
 - `req_per_s` は、平均時間から求めた速度です。
-- `resource-results.json` には、両方で同じ意味を持つ指標だけを入れます。`max_rss_kib`、`idle_cpu_pct` と、メッセージを送る 3 シナリオの CPU 負荷、100 万通あたりの CPU 時間、カーネルの割合です。`benchmarks/actor-compare` のヒープの指標は、数を数える Rust のアロケーターで取った値なので、JVM には対応するものがありません。
+- `resource-results.json` には、両方で同じ意味を持つ指標だけを入れます。`max_rss_kib`、`idle_cpu_pct` と、メッセージを送る 3 シナリオとストリームの 6 シナリオの CPU 負荷、100 万件あたりの CPU 時間、カーネルの割合です。Rust のベンチマークにあるヒープの指標は、数を数える Rust のアロケーターで取った値なので、JVM には対応するものがありません。
 - CPU 時間と RSS は、どちらも `getrusage(RUSAGE_SELF)` で取ります。プロセスの全スレッドを含むので、ガベージコレクターと JIT コンパイラーの分も入ります。`cpu_batches` は測ったバッチの数です。`warm_up_batches` には、JVM が追加で行う暖機を含みません。
 - アクターのスレッドが 1 本の `ping_pong` から、アプリケーションの速さはほとんどわかりません。数値の比較は、1 回の実行の中だけで行ってください。
 
@@ -121,7 +158,7 @@ Scala 3.9 は、Apache Pekko v2.0.0 が自身のテストを動かしている�
 [`dependencies.lock`](dependencies.lock) は、ビルドが解決するすべての成果物の一覧です。Scala コンパイラーとその道具も含み、版、SHA-256、SPDX ライセンスを記録します。`sbt dependencyAuditCheck` は、解決した成果物をこの一覧と比べます。コンパイル、テスト、`run.sh` による計測の前に必ず動き、次の場合に失敗します。
 
 - 成果物が足りない、増えた、または内容が変わった。
-- POM に書かれたライセンスが `Apache-2.0`、`MIT`、`BSD-2-Clause`、`BSD-3-Clause`、`Unicode-3.0`、`MPL-2.0` のどれでもない。知らない名前や URL、ライセンスの記載がない場合も失敗します。例外は、`pekko-stream` が必要とする `org.reactivestreams:reactive-streams` の `MIT-0` だけです。現在のビルドはこれを解決しません。
+- POM に書かれたライセンスが `Apache-2.0`、`MIT`、`BSD-2-Clause`、`BSD-3-Clause`、`Unicode-3.0`、`MPL-2.0` のどれでもない。知らない名前や URL、ライセンスの記載がない場合も失敗します。例外は、`pekko-stream` が必要とする `org.reactivestreams:reactive-streams` の `MIT-0` だけです。ほかの成果物には認めません。
 
 sbt 自体と JDK は、リポジトリに含まれない道具なので、この検査の対象外です。ドライバーの依存は、ほかの `Cargo.lock` と同じく `cargo deny` が検査します。
 

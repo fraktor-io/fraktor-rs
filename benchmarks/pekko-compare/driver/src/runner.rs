@@ -8,7 +8,7 @@ use std::{
 
 use serde_json::{json, Value};
 
-use super::plan::{Plan, Suite, RESOURCES, SCENARIOS};
+use super::plan::{Plan, Suite, RESOURCES};
 
 const MAIN_CLASS: &str = "fraktor.bench.pekko.Main";
 
@@ -78,11 +78,18 @@ pub(super) fn order(suite: Suite, round: usize, trial: usize) -> [&'static str; 
 }
 
 /// Reads the last line of `printed` and checks that the trial did the work of `plan`.
-pub(super) fn read_output(plan: &Plan, implementation: &str, name: &str, printed: &str) -> Result<Value, String> {
+pub(super) fn read_output(
+  plan: &Plan,
+  suite: Suite,
+  implementation: &str,
+  name: &str,
+  printed: &str,
+) -> Result<Value, String> {
   let line = printed.lines().last().unwrap_or_default();
   let output: Value = serde_json::from_str(line).map_err(|error| format!("the trial printed {line:?}: {error}"))?;
+  let held = format!("held_{}", suite.held());
   let (done, needed, figures, samples): (_, _, &[&str], _) = if name == RESOURCES {
-    ("held_actors", plan.actors, &["idle_cpu_pct", "max_rss_kib"], 0)
+    (held.as_str(), plan.held, &["idle_cpu_pct", "max_rss_kib"], 0)
   } else {
     ("measured_batches", plan.measured_batches(), &["wall_ns", "cpu_user_ns", "cpu_system_ns"], plan.samples)
   };
@@ -126,7 +133,7 @@ fn run_child(plan: &Plan, jvm: &Jvm, suite: Suite, implementation: &str, name: &
   if !output.status.success() {
     return Err(format!("{}: {}", output.status, String::from_utf8_lossy(&output.stderr).trim()));
   }
-  read_output(plan, implementation, name, &String::from_utf8_lossy(&output.stdout))
+  read_output(plan, suite, implementation, name, &String::from_utf8_lossy(&output.stdout))
 }
 
 /// Runs every trial of both implementations of `suites`, one process at a time.
@@ -134,11 +141,10 @@ pub(super) fn run_all(plan: &Plan, jvm: &Jvm, suites: &[Suite]) -> Result<Vec<Tr
   if !plan.smoke && cfg!(debug_assertions) {
     return Err("this build is not optimized; use `cargo run --release` for a full run".into());
   }
-  let names = SCENARIOS.iter().map(|scenario| scenario.id).chain([RESOURCES]);
-  let pairs = suites.iter().flat_map(|suite| names.clone().map(|name| (*suite, name)));
+  let pairs: Vec<_> = suites.iter().flat_map(|suite| suite.trials().map(|name| (*suite, name))).collect();
   let mut trials = Vec::new();
   for round in 1..=plan.trials {
-    for (index, (suite, name)) in pairs.clone().enumerate() {
+    for (index, &(suite, name)) in pairs.iter().enumerate() {
       for implementation in order(suite, round, index) {
         let outcome = run_child(plan, jvm, suite, implementation, name);
         let state = outcome.as_ref().map_or_else(|reason| format!("KO: {reason}"), |_| "OK".into());

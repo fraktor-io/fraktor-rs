@@ -15,6 +15,7 @@ fraktor-actor-adaptor-tokio = { path = "../../../crates/actor/adaptor-tokio" }
 fraktor-actor-kernel = { path = "../../../crates/actor/kernel" }
 fraktor-actor-port = { path = "../../../crates/actor/port" }
 fraktor-actor-typed-kernel = { path = "../../../crates/actor-typed/kernel" }
+fraktor-stream-kernel = { path = "../../../crates/stream/kernel" }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 

@@ -21,7 +21,7 @@ final class TypedBackend(timeout: FiniteDuration, worker: ActorInit => Worker = 
 
   override val name: String = "pekko_typed_jvm"
 
-  private val system = ActorSystem(TypedBackend.guardian(worker), "CompareTyped", Backend.config)
+  private val system = ActorSystem(TypedBackend.guardian(worker), "CompareTyped", TypedBackend.config)
   private val deadLetters = system.systemActorOf(TypedBackend.countDeadLetters(0), "dead-letter-counter", Props.empty)
   // `EventStream.Subscribe` would take effect some time later. This call subscribes before it returns.
   system.toClassic.eventStream.subscribe(deadLetters.toClassic, classOf[AllDeadLetters])
@@ -46,6 +46,11 @@ final class TypedBackend(timeout: FiniteDuration, worker: ActorInit => Worker = 
 
 private object TypedBackend:
   import GuardianCommand.*
+
+  private val config = Backend.config(
+    Some("org.apache.pekko.actor.typed.internal.adapter.ActorSystemAdapter$LoadTypedExtensions"),
+    slf4j = true,
+  )
 
   private def guardian(worker: ActorInit => Worker): Behavior[GuardianCommand] =
     Behaviors.receive: (context, command) =>
