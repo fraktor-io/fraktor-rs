@@ -75,6 +75,27 @@ impl<T: Clone, K> Stage<T, K> {
   }
 }
 
+// The closure holds the value without a guard until somebody calls it
+impl<T: Clone, K> Stage<T, K> {
+  fn guards_in_a_closure(value: &T, f: impl FnOnce()) { //~ f
+    let task = move || {
+      let f = UserValue::new(f);
+      (f.into_inner())()
+    };
+    value.clone();
+    drop(task);
+  }
+
+  fn guards_in_a_sent_closure(message: Message) { //~ message
+    recipient.catch_send(&mailbox, move || self.queue(UserValue::new(message)));
+  }
+
+  fn guards_deeper_in_a_closure(kept: K) { //~ kept
+    let task = move || run(|| DropOneByOne(Some(kept)));
+    resume_unwind(failure);
+  }
+}
+
 trait Provided {
   fn provided<T>(value: T) { //~ value
     resume_unwind(failure);

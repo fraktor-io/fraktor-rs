@@ -176,3 +176,18 @@ impl<M> TestProbeImpl<M> {
     .replace("    loop {", "    let mut assertion = UserValue::new(assertion);\n    loop {");
   assert_eq!(named(&after), NOTHING);
 }
+
+/// Nobody has called the closure when the `Clone` panics, so its guard does not exist yet.
+#[test]
+fn a_guard_in_an_uncalled_closure_is_rejected_until_it_is_in_front() {
+  let before = r#"
+fn run<T: Clone>(value: &T, f: impl FnOnce()) {
+  let task = move || { let f = UserValue::new(f); (f.into_inner())() };
+  value.clone();
+  drop(task);
+}
+"#;
+  assert_eq!(named(before), ["f .clone()"]);
+  let after = before.replace("move || { let f = UserValue::new(f);", "{ let f = UserValue::new(f); move ||");
+  assert_eq!(named(&after), NOTHING);
+}
