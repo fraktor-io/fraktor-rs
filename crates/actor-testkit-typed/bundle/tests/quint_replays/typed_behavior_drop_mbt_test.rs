@@ -14,9 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The drops of the values that a behavior of a typed actor owns, on worker threads (#3915).
+//! The drops of the values that a behavior of a typed actor owns, on worker threads (#3915), also when
+//! the behavior never runs (#4214).
 //!
-//! Before the fix two values that panic end the process, so each case also runs in a child process.
+//! Before the fixes a second panic ends the process, so each case also runs in a child process.
 //!
 //! Also replays `actor-typed/kernel/specs/boundary/typed_behavior_drop_boundary.qnt`.
 
@@ -53,7 +54,7 @@ const WALKS: (usize, usize) = (400, 3);
 const MUTANT_STEPS: usize = 2;
 
 /// Every behavior with every way that it goes in the spec, and the number of values that go.
-const CASES: [(Surface, Ending, usize); 38] = [
+const CASES: [(Surface, Ending, usize); 42] = [
   (Surface::Handlers, Ending::Stop, 2),
   (Surface::Handlers, Ending::Restart, 2),
   (Surface::Handlers, Ending::SupervisedRestart, 2),
@@ -93,6 +94,10 @@ const CASES: [(Surface, Ending, usize); 38] = [
   (Surface::RegisteredAdapters, Ending::Stop, 2),
   (Surface::RegisteredAdapters, Ending::Restart, 2),
   (Surface::RegisteredAdapters, Ending::Replace, 2),
+  (Surface::ReturnedFactory, Ending::SupervisedRestart, 1),
+  (Surface::ReturnedFactory, Ending::Fail, 1),
+  (Surface::RefusedChildren, Ending::Replace, 2),
+  (Surface::RefusedChildren, Ending::Fail, 2),
 ];
 
 /// The behavior that a test lets go.
@@ -413,6 +418,30 @@ fn a_registered_adapter_replaces_one_whose_drop_panics() {
   in_child_process(name, || end_with(Surface::RegisteredAdapters, Ending::Replace, 2));
 }
 
+#[test]
+fn a_supervisor_restarts_behind_a_returned_factory_that_panics() {
+  let name = "typed_behavior_drop_mbt_test::a_supervisor_restarts_behind_a_returned_factory_that_panics";
+  in_child_process(name, || end_with(Surface::ReturnedFactory, Ending::SupervisedRestart, 1));
+}
+
+#[test]
+fn a_returned_factory_that_panics_stops_its_actor() {
+  let name = "typed_behavior_drop_mbt_test::a_returned_factory_that_panics_stops_its_actor";
+  in_child_process(name, || end_with(Surface::ReturnedFactory, Ending::Fail, 1));
+}
+
+#[test]
+fn an_actor_that_catches_the_refusals_of_its_children_goes_on() {
+  let name = "typed_behavior_drop_mbt_test::an_actor_that_catches_the_refusals_of_its_children_goes_on";
+  in_child_process(name, || end_with(Surface::RefusedChildren, Ending::Replace, 2));
+}
+
+#[test]
+fn a_refused_child_stops_its_parent() {
+  let name = "typed_behavior_drop_mbt_test::a_refused_child_stops_its_parent";
+  in_child_process(name, || end_with(Surface::RefusedChildren, Ending::Fail, 2));
+}
+
 /// What a behavior has shown so far. The name of each field tells which behavior shows it.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(from = "SpecState")]
@@ -559,15 +588,17 @@ type Broken = fn(Surface, Ending, Shown) -> Option<Shown>;
 
 /// The end of a process whose values go together: the second panic aborts it.
 fn aborted(surface: Surface) -> Shown {
-  Shown { dropped: 2, callback_ran: surface == Surface::StopCallback, ..Shown::default() }
+  // The first panic is that of a factory or of a refusal when the behavior never runs.
+  let dropped = if surface.never_runs() { 1 } else { 2 };
+  Shown { dropped, callback_ran: surface == Surface::StopCallback, ..Shown::default() }
 }
 
 /// Each broken model, with enough walks to end every behavior that it breaks. The system has to differ from it in exactly the fields that it breaks, for
 /// every behavior that it breaks.
-const MUTANTS: [(&str, usize, Broken); 16] = [
+const MUTANTS: [(&str, usize, Broken); 18] = [
   ("SecondPanicAborts", 300, |surface, _, _| Some(aborted(surface))),
   ("OneErrorForAll", 100, |_, _, end| (end.errors > 1).then_some(Shown { errors: 1, ..end })),
-  ("PanicLeavesRest", 300, |_, _, end| Some(Shown { dropped: 1, ..end })),
+  ("PanicLeavesRest", 300, |_, _, end| (end.dropped > 1).then_some(Shown { dropped: 1, ..end })),
   ("PanicEscapes", 300, |_, _, end| Some(Shown { parent_told: false, watcher_told: false, next_runs: false, ..end })),
   ("PanicSkipsCallback", 1, |_, _, end| end.callback_ran.then_some(Shown { callback_ran: false, ..end })),
   ("InterceptorGoesEarly", 1, |surface, ending, end| {
@@ -575,10 +606,10 @@ const MUTANTS: [(&str, usize, Broken); 16] = [
   }),
   ("BufferTellsOfPanics", 200, |surface, _, end| surface.is_silent().then_some(Shown { errors: end.dropped, ..end })),
   ("GuardianKeepsEarlyMessages", 20, |surface, _, end| {
-    (surface == Surface::StartingGuardian).then_some(Shown { dropped: end.dropped - 2, ..end })
+    (surface == Surface::StartingGuardian).then(|| Shown { dropped: end.dropped - 2, ..end })
   }),
   ("UnstashKeepsItsFunction", 20, |surface, _, end| {
-    (surface == Surface::WaitingUnstash).then_some(Shown { dropped: end.dropped - 1, ..end })
+    (surface == Surface::WaitingUnstash).then(|| Shown { dropped: end.dropped - 1, ..end })
   }),
   ("AnswerTakesItsMapper", 1, |surface, _, _| (surface == Surface::LateAnswer).then(|| aborted(surface))),
   ("RefusalTakesItsMapper", 1, |surface, _, _| (surface == Surface::RefusedRequest).then(|| aborted(surface))),
@@ -598,6 +629,8 @@ const MUTANTS: [(&str, usize, Broken); 16] = [
     let is_letter = matches!(surface, Surface::LateAnswer | Surface::PipedResult | Surface::AdaptedMessage);
     (is_letter && ending == Ending::Stop).then_some(Shown { others_run: false, ..end })
   }),
+  ("FactoryTakesItsBehavior", 20, |surface, _, _| (surface == Surface::ReturnedFactory).then(|| aborted(surface))),
+  ("RefusalTakesTheChild", 20, |surface, _, _| (surface == Surface::RefusedChildren).then(|| aborted(surface))),
 ];
 
 /// The fields in which the end of a behavior differs from what `broken` says, with both values.

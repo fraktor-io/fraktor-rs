@@ -1,0 +1,18 @@
+{
+  "issue": 4214,
+  "behavior": "A behavior that never runs, because its own factory panics or because its spawn is refused, is dropped while that first panic unwinds. A panic of its own drop stays inside: the actor fails with the failure of the factory, or with the refusal of the name, and the process goes on (Pekko v2.0.0 Behavior.scala:193-202,208-221,317-322, ActorContextAdapter.scala:75-83, dungeon/Children.scala:59-62,269-277,279-330)",
+  "spec": "crates/actor-typed/kernel/specs/boundary/typed_behavior_drop_boundary.qnt",
+  "module": "typed_behavior_drop_boundary",
+  "run": "factoryThatPanicsFailsItsActorTest",
+  "replay": "typed-behavior-drop",
+  "evidence": {
+    "operation": "A typed actor on a thread pool returns a deferred behavior whose factory panics, with and without a supervisor, or spawns two children whose names are taken and illegal, and catches the refusals or fails with the last one. The drop of each behavior that never runs panics as well",
+    "observation": "Each value is dropped once. The actor fails with the first panic, and its parent and a watcher hear of it, or the next behavior answers. The other actors go on. The broken models mutantFactoryTakesItsBehavior and mutantRefusalTakesTheChild, which end the process, differ at their own action",
+    "pending": {
+      "quint": "Locally, quint test passes all 41 runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, typed_behavior_drop_matches_quint_spec passes on cached and on live walks, and the walks end both kinds of behavior in every way. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, typed_behavior_drop_rejects_each_mutant names the action, and the fields with both values, of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "Locally, with behavior.rs of main at 15f05d5672, the replay and eleven child processes of typed_failed_start_drop_test and typed_behavior_drop_mbt_test end with SIGABRT, and the panic of a drop replaces the error of a refused system actor. The URL of a CI job is not available for that state."
+    }
+  }
+}
