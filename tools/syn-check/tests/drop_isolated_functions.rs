@@ -223,3 +223,13 @@ fn the_values_in_an_async_move_block_are_rejected_until_each_has_a_guard() {
   assert_eq!(run("", guards), both);
   assert_eq!(run(guards, ""), NOTHING);
 }
+
+/// The guard owns the clone. The closure still owns both functions.
+#[test]
+fn a_guard_around_a_clone_does_not_count_for_the_original() {
+  let run = |guard: &str| {
+    named(&format!("fn run<F: Fn() + Clone>(f: F, g: impl Fn()) -> impl Fn() {{ {guard} move || {{ f(); g(); }} }}"))
+  };
+  assert_eq!(run("let copy = UserValue::new(f.clone());"), ["f", "g"]);
+  assert_eq!(run("let f = UserValue::new(f);"), NOTHING);
+}

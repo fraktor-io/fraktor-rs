@@ -208,3 +208,26 @@ fn run<T: Clone>(value: &T, f: impl FnOnce()) {
     .replace("() };", "() } };");
   assert_eq!(named(&after), NOTHING);
 }
+
+/// The `Clone` runs before the guard gets its result, and the original has none.
+#[test]
+fn a_guard_around_a_clone_does_not_count_for_the_original() {
+  let before = "fn run<T: Clone>(value: T) { let copy = UserValue::new(value.clone()); keep(copy, value); }";
+  assert_eq!(named(before), ["value .clone()"]);
+  let after = before.replace("{ let copy", "{ let value = UserValue::new(value); let copy");
+  assert_eq!(named(&after), NOTHING);
+}
+
+/// `trigger` may panic before anybody calls `task`, so the guard in `task` says nothing about it.
+#[test]
+fn a_guard_counts_only_for_the_closure_that_it_is_in() {
+  let run = |task: &str, trigger: &str| {
+    named(&format!(
+      "fn run<T: Clone>(value: &T, f: impl FnOnce()) {{ let task = move || {{ let f = UserValue::new(f); {task} }}; {trigger} drop(task); }}"
+    ))
+  };
+  assert_eq!(run("", "let trigger = move || value.clone(); trigger();"), ["f .clone()"]);
+  assert_eq!(run("", "let trigger = async move { value.clone() }; poll(trigger);"), ["f .clone()"]);
+  assert_eq!(run("value.clone();", ""), NOTHING);
+  assert_eq!(run("let trigger = move || value.clone(); trigger();", ""), NOTHING);
+}

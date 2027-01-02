@@ -24,6 +24,8 @@ The same files as `drop-isolated-field`: `crates/<group>/<role>/src/**` without 
 
 **A guard inside a `move` closure or an `async move` block** ends no finding. The closure owns the raw values until somebody calls it, and the future until somebody polls it. When nobody does, they drop in one go. A guard around the closure or the future does not help either.
 
+A guard counts for the value that it gets. `UserValue::new(f.clone())`, `UserValue::new(Look::at(&f))`, `UserValue::new(f())` and `UserValue::new(format!("{f:?}"))` do not guard `f`. A method leaves its receiver where it is when it is named `clone`, `cloned`, `iter`, `iter_mut` or `text`, or starts with `as_`, `is_` or `to_`. Any other method, such as `into_inner` or `without_routing_head`, counts as one that takes the receiver.
+
 **A user value** is a function, or what `drop-isolated-field` takes for payload. A reference, `fn(..)`, `ActorRef`, `Weak` and `PhantomData` hold none.
 
 | Written | Verdict |

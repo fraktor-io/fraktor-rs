@@ -99,6 +99,45 @@ impl<T: Clone, K> Stage<T, K> {
     drop(task);
   }
 
+  // The operation runs in another closure than the guard
+  fn guards_in_another_closure(value: &T, f: impl FnOnce()) { //~ f
+    let task = move || {
+      let f = UserValue::new(f);
+    };
+    let trigger = move || value.clone();
+    trigger();
+    drop(task);
+  }
+
+  fn guards_in_another_future(value: &T, f: impl FnOnce()) { //~ f
+    let task = async move { UserValue::new(f) };
+    let trigger = move || value.clone();
+    trigger();
+  }
+
+  fn guards_in_an_inner_closure(value: &T, f: impl FnOnce()) { //~ f
+    spawn(move || {
+      let task = move || UserValue::new(f);
+      value.clone();
+    });
+  }
+
+  // The guard gets another value
+  fn guards_its_clone(value: T) { //~ value
+    let copy = UserValue::new(value.clone());
+    self.push(value);
+  }
+
+  fn guards_a_reference(kept: K) { //~ kept
+    let look = UserValue::new(Look::at(&kept));
+    resume_unwind(failure);
+  }
+
+  fn asserts_next_to_a_reference(kept: K) { //~ kept
+    let look = UserValue::new(Look::at(&kept));
+    assert!(look.is_open());
+  }
+
   fn guards_deeper_in_a_closure(kept: K) { //~ kept
     let task = move || run(|| DropOneByOne(Some(kept)));
     resume_unwind(failure);
