@@ -172,7 +172,7 @@ impl RemoteSerializerPort<Message> for SharedSerializer {
     RemoteSerializerPort::serialize(&*self.0, message, write)
   }
 
-  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<Message> {
+  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<Message, SerializationError> {
     RemoteSerializerPort::deserialize(&*self.0, serializer, manifest, bytes)
   }
 }

@@ -133,11 +133,13 @@ fn be_logged_when_deserialize_fails() {
 
   let [here, there] = fixture.expect_failure(&remote, b"boom".to_vec());
   assert_eq!(here, [], "the message does not leave its system");
-  let texts: Vec<&str> = there.iter().map(|(text, _)| text.as_str()).collect();
+  let [(text, cause)] = &there[..] else { panic!("one error: {there:?}") };
   assert_eq!(
-    texts,
-    ["Failed to deserialize message from [fraktor://local@localhost:25520] with serializer id [4] and manifest []."]
+    text,
+    "Failed to deserialize message from [fraktor://local@localhost:25520] with serializer id [4] and manifest []."
   );
+  // `Codecs.scala:700-705` logs what the serializer threw.
+  assert!(cause.contains("NotSerializable,"), "the kind of the cause is missing: {cause}");
 
   fixture.expect_echo(&remote, "ping2");
 }

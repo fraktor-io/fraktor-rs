@@ -69,6 +69,23 @@ struct OrderPayload {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DomainSerializerRegistry;
 
+impl DomainSerializerRegistry {
+  fn read(serializer: u32, manifest: &str, bytes: &[u8]) -> Option<DomainMessage> {
+    match (serializer, manifest) {
+      | (JSON_SERIALIZER_ID, ORDER_MANIFEST) => {
+        let payload: OrderPayload = serde_json::from_slice(bytes).ok()?;
+        Some(DomainMessage::OrderPlaced { order_id: payload.order_id, sku: payload.sku, qty: payload.qty })
+      },
+      | (BINARY_SERIALIZER_ID, TELEMETRY_MANIFEST) if bytes.len() == 6 => {
+        let sensor_id = u16::from_be_bytes([bytes[0], bytes[1]]);
+        let value_tenths = i32::from_be_bytes([bytes[2], bytes[3], bytes[4], bytes[5]]);
+        Some(DomainMessage::TelemetrySample { sensor_id, value_tenths })
+      },
+      | _ => None,
+    }
+  }
+}
+
 impl RemoteSerializerPort<DomainMessage> for DomainSerializerRegistry {
   type Error = &'static str;
 
@@ -107,19 +124,8 @@ impl RemoteSerializerPort<DomainMessage> for DomainSerializerRegistry {
     }
   }
 
-  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<DomainMessage> {
-    match (serializer, manifest) {
-      | (JSON_SERIALIZER_ID, ORDER_MANIFEST) => {
-        let payload: OrderPayload = serde_json::from_slice(bytes).ok()?;
-        Some(DomainMessage::OrderPlaced { order_id: payload.order_id, sku: payload.sku, qty: payload.qty })
-      },
-      | (BINARY_SERIALIZER_ID, TELEMETRY_MANIFEST) if bytes.len() == 6 => {
-        let sensor_id = u16::from_be_bytes([bytes[0], bytes[1]]);
-        let value_tenths = i32::from_be_bytes([bytes[2], bytes[3], bytes[4], bytes[5]]);
-        Some(DomainMessage::TelemetrySample { sensor_id, value_tenths })
-      },
-      | _ => None,
-    }
+  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<DomainMessage, &'static str> {
+    Self::read(serializer, manifest, bytes).ok_or("unreadable")
   }
 }
 
@@ -331,7 +337,7 @@ fn loopback_envelope_round_trip(
   };
   let decoded = registry
     .deserialize(envelope.header().serializer, &manifest, envelope.payload())
-    .ok_or_else(|| io::Error::other("loopback deserialize failed"))?;
+    .map_err(|_| io::Error::other("loopback deserialize failed"))?;
   let serializer_id = envelope.header().serializer;
   decoder.finish_delivery();
   Ok((stream_id, serializer_id, manifest, decoded))

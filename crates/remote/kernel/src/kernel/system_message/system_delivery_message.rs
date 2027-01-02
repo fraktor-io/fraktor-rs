@@ -121,7 +121,8 @@ impl<M> SystemDeliveryMessage<M> {
     let manifest = String::from_utf8_lossy(payload.bytes(3)?.unwrap_or_default());
     let seq_no = SeqNo::new(payload.varint(4)?.ok_or(missing)?);
     let ack_reply_to = UniqueAddress::decode_message(&payload.nested(5))?;
-    let message = serializer.deserialize(identifier, &manifest, bytes).ok_or(EnvelopeError::InvalidUserPayload)?;
+    let message =
+      serializer.deserialize(identifier, &manifest, bytes).map_err(|_| EnvelopeError::InvalidUserPayload)?;
     Ok(Self::Envelope { envelope: SystemMessageEnvelope::new(seq_no, message), ack_reply_to })
   }
 }

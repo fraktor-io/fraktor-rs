@@ -162,7 +162,7 @@ impl RemoteSerializerPort<Packet> for Serializer {
     }
     Ok(())
   }
-  fn deserialize(&self, id: u32, manifest: &str, bytes: &[u8]) -> Option<Packet> {
+  fn deserialize(&self, id: u32, manifest: &str, bytes: &[u8]) -> Result<Packet, &'static str> {
     match (id, manifest, bytes) {
       | (id, "d", bytes) if id == self.artery => HandshakeReq::decode(bytes).ok().map(|_| Packet::Handshake),
       | (id, manifest, []) if (id, manifest) == self.flush => Some(Packet::Flush),
@@ -170,6 +170,7 @@ impl RemoteSerializerPort<Packet> for Serializer {
       | (71, "data", [n]) if *n > 0 => Some(Packet::Data(*n)),
       | _ => None,
     }
+    .ok_or("unreadable")
   }
 }
 

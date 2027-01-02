@@ -82,7 +82,9 @@ impl InboundEnvelope {
     serializer: &impl RemoteSerializerPort<M>,
     manifest: &str,
   ) -> Result<M, EnvelopeError> {
-    serializer.deserialize(self.header.serializer, manifest, self.payload()).ok_or(EnvelopeError::InvalidUserPayload)
+    serializer
+      .deserialize(self.header.serializer, manifest, self.payload())
+      .map_err(|_| EnvelopeError::InvalidUserPayload)
   }
 
   /// The serialized message.

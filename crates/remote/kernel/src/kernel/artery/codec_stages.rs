@@ -16,6 +16,7 @@
 
 //! Artery encoding, pre-partition decoding, control marker fanout and per-lane deserialization.
 
+mod decode_failure;
 mod decoder_stage;
 mod deserializer_stage;
 mod duplicate_flush_stage;

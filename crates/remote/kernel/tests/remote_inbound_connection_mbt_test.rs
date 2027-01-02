@@ -359,7 +359,7 @@ impl RemoteSerializerPort<String> for TextSerializer {
     Ok(())
   }
 
-  fn deserialize(&self, _: u32, _: &str, bytes: &[u8]) -> Option<String> {
-    String::from_utf8(bytes.to_vec()).ok()
+  fn deserialize(&self, _: u32, _: &str, bytes: &[u8]) -> Result<String, ()> {
+    String::from_utf8(bytes.to_vec()).ok().ok_or(())
   }
 }

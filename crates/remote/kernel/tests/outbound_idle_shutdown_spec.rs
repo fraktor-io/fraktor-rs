@@ -163,8 +163,8 @@ impl RemoteSerializerPort<()> for NoopSerializer {
     Ok(())
   }
 
-  fn deserialize(&self, _serializer: u32, _manifest: &str, _bytes: &[u8]) -> Option<()> {
-    None
+  fn deserialize(&self, _serializer: u32, _manifest: &str, _bytes: &[u8]) -> Result<(), ()> {
+    Err(())
   }
 }
 

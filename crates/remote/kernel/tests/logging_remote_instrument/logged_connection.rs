@@ -73,8 +73,8 @@ impl RemoteSerializerPort<Message> for Padding {
     Ok(())
   }
 
-  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Option<Message> {
-    None
+  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Result<Message, ()> {
+    Err(())
   }
 }
 

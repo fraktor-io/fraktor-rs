@@ -122,6 +122,30 @@ fn decode_selection(bytes: &[u8]) -> Option<WireSelection> {
 #[derive(Clone, Copy)]
 struct TestSelectionSerializer;
 
+impl TestSelectionSerializer {
+  fn read(serializer: u32, manifest: &str, bytes: &[u8]) -> Option<TestWire> {
+    if serializer != SELECTION_SERIALIZER_ID {
+      return None;
+    }
+    match manifest {
+      | "selection-envelope" => decode_selection(bytes).map(TestWire::InboundSelection),
+      | "actor-identity" => {
+        let mut parts = str::from_utf8(bytes).ok()?.splitn(3, '|');
+        Some(TestWire::Identity {
+          id: parts.next()?.parse().ok()?,
+          path: parts.next()?.to_owned(),
+          found: parts.next()?.parse().ok()?,
+        })
+      },
+      | "selection-reply" => {
+        let mut parts = str::from_utf8(bytes).ok()?.splitn(2, '|');
+        Some(TestWire::Reply { from: parts.next()?.to_owned(), payload: parts.next()?.to_owned() })
+      },
+      | _ => None,
+    }
+  }
+}
+
 impl RemoteSerializerPort<TestWire> for TestSelectionSerializer {
   type Error = ();
 
@@ -147,26 +171,8 @@ impl RemoteSerializerPort<TestWire> for TestSelectionSerializer {
     Ok(())
   }
 
-  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<TestWire> {
-    if serializer != SELECTION_SERIALIZER_ID {
-      return None;
-    }
-    match manifest {
-      | "selection-envelope" => decode_selection(bytes).map(TestWire::InboundSelection),
-      | "actor-identity" => {
-        let mut parts = str::from_utf8(bytes).ok()?.splitn(3, '|');
-        Some(TestWire::Identity {
-          id: parts.next()?.parse().ok()?,
-          path: parts.next()?.to_owned(),
-          found: parts.next()?.parse().ok()?,
-        })
-      },
-      | "selection-reply" => {
-        let mut parts = str::from_utf8(bytes).ok()?.splitn(2, '|');
-        Some(TestWire::Reply { from: parts.next()?.to_owned(), payload: parts.next()?.to_owned() })
-      },
-      | _ => None,
-    }
+  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<TestWire, ()> {
+    Self::read(serializer, manifest, bytes).ok_or(())
   }
 }
 

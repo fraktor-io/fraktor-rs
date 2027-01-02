@@ -76,8 +76,8 @@ impl RemoteSerializerPort<String> for TextSerializer {
     Ok(())
   }
 
-  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<String> {
-    (serializer == 99 && manifest == "ping-pong").then(|| String::from_utf8(bytes.to_vec()).ok()).flatten()
+  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<String, ()> {
+    (serializer == 99 && manifest == "ping-pong").then(|| String::from_utf8(bytes.to_vec()).ok()).flatten().ok_or(())
   }
 }
 

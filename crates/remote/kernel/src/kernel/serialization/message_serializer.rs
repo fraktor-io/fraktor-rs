@@ -161,7 +161,7 @@ impl RemoteSerializerPort<Message> for MessageSerializer {
     })
   }
 
-  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<Message> {
-    self.read(SerializerId::new(serializer as i32), manifest, bytes).ok()
+  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Result<Message, SerializationError> {
+    self.read(SerializerId::new(serializer as i32), manifest, bytes)
   }
 }
