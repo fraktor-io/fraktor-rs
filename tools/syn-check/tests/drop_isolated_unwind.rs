@@ -309,3 +309,100 @@ fn a_closure_that_runs_in_the_argument_of_a_guard_has_no_guard_yet() {
     assert_eq!(run(&held), NOTHING, "{held}");
   }
 }
+
+/// The `Clone` of a container runs that of each value in it, and the `Clone` of a handle runs none (#4207).
+#[test]
+fn a_clone_of_a_container_is_rejected_until_what_is_held_has_a_guard() {
+  let run = |ty: &str, call: &str, guard: &str| {
+    named(&format!(
+      "fn run<T: Clone, E, N: Copy>(held: {ty}, f: impl FnOnce()) {{ {guard} let copy = held.{call}(); drop(f); }}"
+    ))
+  };
+  let guard = "let f = UserValue::new(f);";
+  for container in [
+    "&Option<T>",
+    "&mut Option<T>",
+    "&Vec<T>",
+    "&alloc::vec::Vec<T>",
+    "&VecDeque<T>",
+    "&Box<T>",
+    "&Box<[T]>",
+    "&Result<T, E>",
+    "&Result<u64, E>",
+    "&BTreeMap<u64, T>",
+    "&HashMap<T, u64>",
+    "&HashSet<T>",
+    "&SmallVec<[T; 4]>",
+    "&RefCell<T>",
+    "&(T, u64)",
+    "&(u64, (T))",
+    "&[T; 3]",
+    "&Option<Vec<(u64, T)>>",
+    "&DropOneByOne<Vec<T>>",
+    "&UserValue<T>",
+  ] {
+    assert_eq!(run(container, "clone", ""), ["f .clone()"], "{container}");
+    assert_eq!(run(container, "clone", guard), NOTHING, "{container}");
+  }
+  for harmless in [
+    "&Arc<T>",
+    "&alloc::sync::Arc<T>",
+    "&Rc<T>",
+    "&Weak<T>",
+    "&PhantomData<T>",
+    "&ActorRef<T>",
+    "&Option<Arc<T>>",
+    "&Vec<Weak<T>>",
+    "&(Arc<T>, PhantomData<T>)",
+    "&Option<usize>",
+    "&Vec<String>",
+    "&Option<N>",
+    "&Option<Message>",
+    "&Box<dyn Look<T>>",
+    "&Option<fn(T) -> T>",
+    "&Option<&T>",
+    "&[T]",
+    "&Flow<T>",
+  ] {
+    assert_eq!(run(harmless, "clone", ""), NOTHING, "{harmless}");
+  }
+  assert_eq!(run("Option<T>", "clone", ""), ["held .clone()", "f .clone()"]);
+}
+
+/// `cloned` clones what the references in an `Option` or a `Result` point to, and `clone` copies them.
+#[test]
+fn a_reference_in_a_container_counts_for_cloned_only() {
+  let run = |ty: &str, call: &str| {
+    named(&format!("fn run<T: Clone>(held: {ty}, f: impl FnOnce()) {{ let copy = held.{call}(); drop(f); }}"))
+  };
+  for borrowed in ["Option<&T>", "Option<&mut T>", "Result<&T, u64>", "Option<&Vec<T>>"] {
+    assert_eq!(run(borrowed, "cloned"), ["f .cloned()"], "{borrowed}");
+    assert_eq!(run(borrowed, "clone"), NOTHING, "{borrowed}");
+  }
+  assert_eq!(run("Option<&Arc<T>>", "cloned"), NOTHING);
+  assert_eq!(run("Option<&u64>", "cloned"), NOTHING);
+}
+
+/// `from_vec_then_fail` in `dsl/source.rs` shares the elements under their own name before it clones them (#4207).
+#[test]
+fn a_container_that_a_let_shares_under_its_name_is_a_handle_from_there_on() {
+  let run = |body: &str| named(&format!("fn run<T: Clone>(held: Vec<T>, f: impl FnOnce()) {{ {body} }}"));
+  let share = "let held = Arc::new(held);";
+  assert_eq!(run(&format!("{share} make(move || held.clone());")), NOTHING);
+  assert_eq!(run("let held: Rc<_> = Rc::from(held); held.clone();"), NOTHING);
+  for body in [
+    "let held = Arc::new(held.clone());".to_string(),
+    "let shared = Arc::new(1); held.clone();".to_string(),
+    "{ let held = Arc::new(1); } held.clone();".to_string(),
+    format!("{share} let held = Arc::unwrap_or_clone(held); held.clone();"),
+  ] {
+    assert_eq!(run(&body), ["held .clone()", "f .clone()"], "{body}");
+  }
+}
+
+/// `SingleSource::new` and `with_mdc` have rows in `drop-isolation.lock`, and no row goes without a guard (#4207).
+#[test]
+fn a_type_parameter_that_a_let_shares_under_its_name_still_counts() {
+  let source = "fn run<T: Clone>(held: T) { let held = Arc::new(held); make(move || held.clone()); }";
+  assert_eq!(named(source), ["held .clone()"]);
+}

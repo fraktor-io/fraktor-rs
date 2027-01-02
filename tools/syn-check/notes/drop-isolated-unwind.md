@@ -2,7 +2,7 @@
 
 A function takes a closure or a value of the user, and something panics before it is called or handed on: the `Clone` of a message, or a caught failure that is thrown again. The unwind drops what the function still holds. When that `Drop` panics as well, the process ends with `SIGABRT`. Apache Pekko leaves such values to the garbage collector, which fails nobody.
 
-[`drop-isolated-local`](drop-isolated-local.md) asks for a guard in front of an assertion and of a text. This rule asks for the same guard in front of three more operations. It uses the same flat scan for the first use of a name (`src/rules/body_uses.rs`) and keeps no scopes, moves, branches or types (#1982).
+[`drop-isolated-local`](drop-isolated-local.md) asks for a guard in front of an assertion and of a text. This rule asks for the same guard in front of three more operations. It uses the same flat scan for the first use of a name (`src/rules/body_uses.rs`) and keeps no moves, branches or types, and no scopes except for the name that a `let` gives to a [handle](#what-is-a-finding) (#1982).
 
 ## Scope
 
@@ -15,6 +15,8 @@ A parameter that owns a user value is a finding when the body has an operation o
 | Operation | Why it can start or continue an unwind |
 |---|---|
 | `.clone()` or `.cloned()` of a parameter whose written type is a type parameter, or a reference to one | It runs the `Clone` of the user |
+| `.clone()` of a parameter whose written type is a container of a type parameter, or a reference to one (#4207). A container is a tuple, an array, or a type of `CONTAINERS` in `src/rules/drop_isolated_unwind.rs`, such as `Option`, `Result`, `Box`, `Vec`, `HashMap`, `SmallVec`, `DropOneByOne` and `UserValue` | It runs the `Clone` of each value in it |
+| `.cloned()` of a parameter such as `Option<&T>` or `Result<&T, E>` | It runs the `Clone` of what the reference points to |
 | `.copy(..)` with an argument, as in `MessageCast::copy` | It runs the `Clone` of a message behind a registered cast |
 | `resume_unwind(..)`, `resume_panic(..)` | It throws a caught panic again |
 | `.catch_send(..)`, `.refuse_late_on_unwind(..)` | It may drop the closure it gets without a call, or throw its panic again |
@@ -36,6 +38,19 @@ A guard that a `move` closure makes does not exist until somebody calls the clos
 | `let copy = UserValue::new(value.clone());` with an owned `value` | One finding |
 
 A guard counts for an operation when its call ends in front of the end of the operation. So `catch_send(.., UserValue::new(f))` is clean, and `UserValue::new(Both::of(f, value.clone()))` is not. What a `move` closure or an `async move` block does, runs behind the guard when the guard gets it as it is, or as a part of a tuple, of `Box::new(..)`, `Arc::new(..)` or `Rc::new(..)`, or of a constructor such as `Some(..)`. Any other one in the argument, as in `UserValue::new((move || { value.clone(); f })())` or `UserValue::new(build(move || ..))`, may run before the guard is there, so the guard does not count for it.
+
+The `Clone` of a handle only counts, so `Arc<T>`, `Rc<T>`, `Weak<T>`, `PhantomData<T>`, `ActorRef<T>`, `&[T]` and a container of them are no container of `T`. The same holds for a container of a `Message`, of a number, or of a type parameter that is a plain value. Of any other generic type, such as `Flow<T>`, the text does not tell, so it does not count.
+
+A `let` that puts a container into `Arc::new`, `Arc::from`, `Rc::new` or `Rc::from` under the name of the parameter makes that name a handle until the end of the block. This is about the text of one `let`, and follows no value.
+
+| Written | Verdict for `f: impl FnOnce()` next to it |
+|---|---|
+| `value: &Option<T>` with `value.clone()` | One finding |
+| `value: Option<&T>` with `value.cloned()` | One finding |
+| `value: Option<&T>` with `value.clone()` | Clean: it copies the reference |
+| `value: &Arc<T>` or `value: &Option<Arc<T>>` with `value.clone()` | Clean |
+| `values: Vec<T>` with `let values = Arc::new(values); values.clone();` | Clean |
+| `value: T` with `let value = Arc::new(value); value.clone();` | One finding for a `T` without a guard. `drop-isolation.lock` has rows with such findings, and the checker of the base commit still asks for them |
 
 ## The form of a `let` that opens a guard
 
@@ -80,7 +95,7 @@ The rule shares `tools/syn-check/drop-isolation.lock` with the other drop isolat
 
 ## What it does not see
 
-- A `Clone` of anything else, such as a field, a local variable, or an element of a collection. Most calls of `.clone()` copy a handle such as `Arc`, `ActorRef` or `Message`, and the text does not tell which one runs code of the user. Counting each of them reported almost 400 more.
+- A `Clone` of anything else, such as a field, a local variable, an element of a collection, a `T::Item`, or a generic type that is missing from `CONTAINERS`. Most calls of `.clone()` copy a handle such as `Arc`, `ActorRef` or `Message`, and the text does not tell which one runs code of the user. Counting each of them reported almost 400 more.
 - A closure or an `async` block without `move` that makes the only guard, as in `run(|| UserValue::new(f))`. The scan reads its body as a part of the function.
 - A catcher that does not throw again, such as `catch_unwind` or `StreamError::catching`. A value that its closure owns can still meet a panic of that closure.
 - A local variable, the value in `self`, and a value that leaves its guard in another form than the two above, such as `take()`, a field of the guard, or a `let` with a pattern. `lend_out` and `take` in `carried/message.rs` and `into_value` in `lent_message.rs` take no such parameter, so only review covers them.

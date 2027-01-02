@@ -53,6 +53,43 @@ impl<T: Clone, K, N: Copy> Stage<T, K, N> {
     self.keep(kept);
   }
 
+  // The `Clone` of a container of handles, numbers or references runs no code of the user
+  fn clones_a_shared_value(value: &Arc<T>, all: &Option<Arc<Vec<T>>>, kept: K) {
+    self.share(value.clone(), all.clone());
+    self.keep(kept);
+  }
+
+  fn clones_what_only_names_it(weak: &Vec<Weak<T>>, target: &Option<ActorRef<T>>, marker: &PhantomData<T>, kept: K) {
+    self.look_at(weak.clone(), target.clone(), marker.clone());
+    self.keep(kept);
+  }
+
+  fn clones_plain_containers(limit: &Option<usize>, limits: &Vec<N>, pair: &(u64, String), kept: K) {
+    self.limit(limit.clone(), limits.clone(), pair.clone());
+    self.keep(kept);
+  }
+
+  fn clones_a_container_of_messages(messages: &Vec<Message>, kept: K) {
+    self.send_all(messages.clone());
+    self.keep(kept);
+  }
+
+  fn copies_references(value: Option<&T>, values: &[T], kept: K) {
+    self.look_at(value.clone(), values.clone());
+    self.keep(kept);
+  }
+
+  fn clones_a_handle_of_this_workspace(flow: &Flow<T>, kept: K) {
+    self.run(flow.clone());
+    self.keep(kept);
+  }
+
+  fn guarded_clone_of_an_option(value: Option<T>, f: impl FnOnce(Option<T>)) {
+    let (value, f) = (UserValue::new(value), UserValue::new(f));
+    let copy = UserValue::new(value.clone());
+    (f.into_inner())(copy.into_inner());
+  }
+
   // A catcher that does not throw again
   fn catches(f: impl FnOnce()) {
     catch_unwind(AssertUnwindSafe(f));

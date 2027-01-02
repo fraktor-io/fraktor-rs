@@ -23,6 +23,40 @@ impl<T: Clone, K> Stage<T, K> {
     vec![value.clone()];
   }
 
+  // A container clones what it holds
+  fn clones_its_option(value: Option<T>) { //~ value
+    self.push(value.clone());
+    self.push(value);
+  }
+
+  fn clones_a_vector(values: &Vec<T>, f: impl FnOnce(Vec<T>)) { //~ f
+    f(values.clone());
+  }
+
+  fn clones_a_result(outcome: &Result<T, ActorError>, kept: K) { //~ kept
+    self.keep(outcome.clone(), kept);
+  }
+
+  fn clones_a_pair(pair: &(u64, T), kept: K) { //~ kept
+    self.keep(pair.clone(), kept);
+  }
+
+  fn clones_an_array(both: &[T; 2], kept: K) { //~ kept
+    self.keep(both.clone(), kept);
+  }
+
+  fn clones_deeper(table: &HashMap<u64, Option<Box<[T]>>>, kept: K) { //~ kept
+    self.keep(table.clone(), kept);
+  }
+
+  fn clones_what_an_option_borrows(value: Option<&T>, f: impl FnOnce(Option<T>)) { //~ f
+    f(value.cloned());
+  }
+
+  fn clones_what_is_in_a_guard(value: &DropOneByOne<Option<T>>, kept: K) { //~ kept
+    self.keep(value.clone(), kept);
+  }
+
   // A panic that is thrown again
   fn throws_again(f: impl FnMut()) { //~ f
     if let Err(failure) = catch_unwind(AssertUnwindSafe(&mut f)) {

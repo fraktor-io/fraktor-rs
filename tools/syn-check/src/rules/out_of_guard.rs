@@ -69,7 +69,8 @@ fn opened(value: &Expr) -> Option<&Ident> {
   }
 }
 
-fn variable(pat: &Pat) -> Option<&Ident> {
+/// The name in `let name = ..;` and `let name: Type = ..;`.
+pub(super) fn variable(pat: &Pat) -> Option<&Ident> {
   match pat {
     | Pat::Ident(pat) => Some(&pat.ident),
     | Pat::Type(pat) => variable(&pat.pat),
