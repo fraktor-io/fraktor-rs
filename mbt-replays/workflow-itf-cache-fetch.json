@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/boundary/itf_cache_fetch_policy_boundary.qnt",
+  "source": "tools/xtask/tests/workflows_policy_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/itf_cache_fetch.rs",
+    "tools/xtask/xtask/src/check_workflows/itf_cache_fetch.rs"
+  ],
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "workflows_policy_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "test": "itf_cache_fetch::replays_every_edit_and_random_walks",
+  "role": "positive",
+  "negative_controls": [
+    "workflow-itf-cache-fetch-accept-late-mask-negative",
+    "workflow-itf-cache-fetch-accept-leaked-key-negative",
+    "workflow-itf-cache-fetch-accept-late-fetch-negative"
+  ]
+}

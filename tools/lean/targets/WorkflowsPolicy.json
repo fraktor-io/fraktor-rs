@@ -17,6 +17,7 @@
     "tools/xtask/xtask/src/check_workflows/syn_scan.rs",
     "tools/xtask/xtask/src/check_workflows/structural.rs",
     "tools/xtask/specs/workflows_policy.qnt",
+    "tools/xtask/specs/boundary/itf_cache_fetch_policy_boundary.qnt",
     "tools/xtask/specs/short_checks.qnt"
   ],
   "src_dir": "tooling",
