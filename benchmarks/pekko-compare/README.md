@@ -1,24 +1,24 @@
-# Apache Pekko on the JVM, for the comparison with fraktor-rs
+# fraktor-rs and Apache Pekko on the JVM
 
 English | [日本語](README.ja.md)
 
-Runs the four default scenarios of [`benchmarks/actor-compare`](../actor-compare/README.md) on the classic actors of Apache Pekko v2.0.0 (#4187). It is a Scala 3 and sbt harness that does the same work with the same checks as the Rust benchmark.
+Compares `fraktor-rs` with Apache Pekko v2.0.0 on the JVM (#4187). One driver runs both, alternately and on the same machine. This directory currently covers the four default scenarios of the classic actors.
 
-This directory holds the JVM side only. Do not put its figures next to those of `benchmarks/actor-compare`: they come from other runs, and there the warm-up is too short for a JVM. A tool that measures both sides in one run is planned in #4187.
+[`benchmarks/actor-compare`](../actor-compare/README.md) compares Rust actor implementations. Do not put its figures next to these: they come from other runs, and there the warm-up is too short for a JVM.
 
 ## Running
 
-You need a JDK 25 (Eclipse Temurin is the reference) and `sbt`. Run from this directory:
+You need a JDK 25 (Eclipse Temurin is the reference), `sbt`, and the Rust toolchain of this repository. Run from the repository root, on a machine with no other heavy work running:
 
 ```sh
 export JAVA_HOME=/path/to/jdk-25
-sbt --server --java-home "$JAVA_HOME" dependencyAuditCheck
-sbt --server --java-home "$JAVA_HOME" test
+benchmarks/pekko-compare/run.sh --smoke /tmp/pekko-compare-smoke
+benchmarks/pekko-compare/run.sh /tmp/pekko-compare
 ```
 
-`--server` runs sbt in this process, so that no sbt server stays behind. `test` skips suites whose result sbt has cached; `testFull` runs all of them.
+`--smoke` takes seconds after the build. It shows that both sides work; its figures mean nothing. The full run takes about 10 minutes. `run.sh` exits 1 when a trial fails, after it has run the other trials and written the files.
 
-To measure one scenario, write the class path and start the JVM directly. The argument is `ping_pong`, `tell_throughput`, `mpsc_contention`, `spawn_lifecycle` or `resources`:
+To measure one scenario of the JVM side only, run this in `benchmarks/pekko-compare`. The argument is `ping_pong`, `tell_throughput`, `mpsc_contention`, `spawn_lifecycle` or `resources`, with `--smoke` before it for a quick check. The trial prints its figures as JSON on the last line of standard output:
 
 ```sh
 sbt --server --java-home "$JAVA_HOME" writeRuntimeClasspath
@@ -26,20 +26,25 @@ sbt --server --java-home "$JAVA_HOME" writeRuntimeClasspath
   -cp "$(cat target/runtime.classpath)" fraktor.bench.pekko.Main ping_pong
 ```
 
-With `--smoke` before the name, a trial takes about a second. It shows that the scenario works; its figures mean nothing. A failed trial prints its reason to standard error and exits 1. Measure only on a machine with no other heavy work running.
+Run the tests of the JVM side and of the driver with:
+
+```sh
+(cd benchmarks/pekko-compare && sbt --server --java-home "$JAVA_HOME" testFull)
+cargo test --release --locked --manifest-path benchmarks/pekko-compare/driver/Cargo.toml
+```
+
+`sbt test` skips suites whose result sbt has cached; `testFull` runs all of them.
 
 ## What Is Measured
 
-[`Scenarios.scala`](src/main/scala/fraktor/bench/pekko/Scenarios.scala) repeats the [scenarios of `benchmarks/actor-compare`](../actor-compare/README.md#measured-scenarios) with the same message counts, senders and checks.
+Both sides do the work that [`benchmarks/actor-compare`](../actor-compare/README.md#measured-scenarios) describes. The driver compiles the Rust scenarios of that benchmark, and [`Scenarios.scala`](src/main/scala/fraktor/bench/pekko/Scenarios.scala) repeats them with the same message counts, senders and checks.
 
-| Scenario | One batch |
-| --- | --- |
-| `ping_pong` | 1,000 round trips between two actors, one in flight |
-| `tell_throughput` | 10,000 messages from one thread to one actor |
-| `mpsc_contention` | 2,500 messages from each of 4 threads to one actor |
-| `spawn_lifecycle` | 1,000 actors are created, answer one message each, and stop |
-
-The settings match those of `fraktor_classic_std` in that benchmark:
+| Scenario | One batch | Unit |
+| --- | --- | --- |
+| `ping_pong` | 1,000 round trips between two actors, one in flight | `us/round-trip` |
+| `tell_throughput` | 10,000 messages from one thread to one actor | `M msg/s` |
+| `mpsc_contention` | 2,500 messages from each of 4 threads to one actor | `M msg/s` |
+| `spawn_lifecycle` | 1,000 actors are created, answer one message each, and stop | `us/actor` |
 
 | Setting | `fraktor_classic_std` | `pekko_classic_jvm` |
 | --- | --- | --- |
@@ -63,22 +68,28 @@ A JVM that is not steady after 120 s fails the trial. It is never measured cold.
 
 **Stalls.** A trial has no fixed time limit as long as it makes progress. When no batch and no other step ends for 90 s, the process reports the stall and exits 1.
 
-**One trial, one process.** A trial runs one scenario and takes 15 samples of 500 batches, so that no scenario affects the JIT compiler or the heap of another. The trial `resources` measures memory and idle CPU instead: it runs a few batches, holds 1,000 idle actors for 1 s, and then reads the CPU time of the next 200 ms. Run it without `-Xms` and `-Xmx`, because a fixed heap would decide the result.
+**Order.** Every trial is a process of its own and runs one scenario. The two implementations take turns, and the order is reversed from round to round. A full run has 3 rounds with 15 samples of 500 batches per scenario.
+
+**JVM options.** Scenarios run with G1 and a heap of 2 GiB (`-Xms2g -Xmx2g`). Memory and idle CPU are measured in a trial of their own with the default heap, whose size depends on the memory of the machine. `trials.json` records the options and the version of the JVM.
 
 ## Output
 
-A trial prints one JSON object as the last line of standard output:
-
-| Field | Content |
+| File | Content |
 | --- | --- |
-| `implementation` | `pekko_classic_jvm` |
-| `trial` | The scenario, or `resources`. |
-| `samples_ns` | The mean time of one batch in each sample, in nanoseconds. Empty for `resources`. |
-| `figures` of a scenario | `measured_batches`; `wall_ns`, `cpu_user_ns` and `cpu_system_ns` of all samples together; `warm_up_windows` and `warm_up_ms` of the steady-state check; `gc_count`, `gc_time_ms` and `jit_time_ms` while the samples were taken. |
-| `figures` of `resources` | `held_actors`, `idle_cpu_pct` and `max_rss_kib`. |
-| `jvm` | Version, vendor and garbage collectors of the JVM. |
+| `results.json` | The time or rate of each scenario, with the fields of the `results.json` of `benchmarks/actor-compare` and `p999`. |
+| `resource-results.json` | Memory and CPU time, with the fields of the `resource-results.json` of `benchmarks/actor-compare`. |
+| `trials.json` | What every process printed: all samples, CPU time in user and kernel mode, warm-up time, and for the JVM the number and time of garbage collections and the time of the JIT compiler while the samples were taken. |
 
-A sample is the mean of 500 batches, so the samples show the spread between batches and **not the latency of single messages**. CPU time and RSS come from `getrusage(RUSAGE_SELF)`, as in `benchmarks/actor-compare`. They include every thread of the process, so also the garbage collector and the JIT compiler.
+The [columns](../actor-compare/README.md#statistics-tables) are defined as in `benchmarks/actor-compare`. Note these points:
+
+- A sample is the mean of 500 batches, so the percentiles describe the spread of the samples and **not the latency of single messages**. A full run has 45 samples per scenario, so `p99` and `p999` lie between the two slowest (or, for a rate, fastest) samples.
+- `low` and `high` enclose the median with 95% confidence, from the order statistics of the samples. Samples of one process depend on each other, so the real uncertainty is larger.
+- `req_per_s` is the rate at the mean time.
+- `resource-results.json` holds only what means the same on both sides: `max_rss_kib`, `idle_cpu_pct`, and the CPU load, CPU time per million messages and kernel share of the three message scenarios. The heap figures of `benchmarks/actor-compare` come from a counting Rust allocator and have no JVM counterpart.
+- CPU time and RSS come from `getrusage(RUSAGE_SELF)` on both sides. They include every thread of the process, so also the garbage collector and the JIT compiler. `cpu_batches` is the number of measured batches, and `warm_up_batches` leaves out the additional warm-up of the JVM.
+- `ping_pong` with one actor thread says little about the speed of an application. Compare figures only within one run.
+
+`xtask bench-report` does not know this suite yet.
 
 ## Dependencies and Licenses
 
@@ -86,11 +97,11 @@ The harness is written for this benchmark. It does not use JMH, which is license
 
 Scala 3.9 is the latest LTS line that Apache Pekko v2.0.0 runs its tests on; its artifacts are published with Scala 3.3.9, whose libraries 3.9 can use.
 
-[`dependencies.lock`](dependencies.lock) lists every artifact that the build resolves, the Scala compiler and its tools included, with its version, SHA-256 and SPDX license. `sbt dependencyAuditCheck` compares the resolved artifacts with it and runs before every compilation and test, and before `writeRuntimeClasspath`. It fails when
+[`dependencies.lock`](dependencies.lock) lists every artifact that the build resolves, the Scala compiler and its tools included, with its version, SHA-256 and SPDX license. `sbt dependencyAuditCheck` compares the resolved artifacts with it and runs before every compilation and test, and before `run.sh` measures. It fails when
 
 - an artifact is missing, new or changed, or
 - the license in a POM is not one of `Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `Unicode-3.0` and `MPL-2.0`. Unknown names, unknown URLs and missing licenses fail as well. The only exception is `MIT-0` for `org.reactivestreams:reactive-streams`, which `pekko-stream` needs; the present build does not resolve it.
 
-The audit does not cover sbt itself and the JDK, which are tools and not part of this repository.
+The audit does not cover sbt itself and the JDK, which are tools and not part of this repository. The dependencies of the driver are checked by `cargo deny` like those of every other `Cargo.lock`.
 
-After you change a dependency, run `sbt dependencyAuditUpdate` in this directory and review every changed row.
+After you change a dependency, run `sbt dependencyAuditUpdate` in this directory and review every changed row. Renovate proposes updates of sbt, Scala 3.9 and ScalaTest, and needs the same step. It never updates Pekko.
