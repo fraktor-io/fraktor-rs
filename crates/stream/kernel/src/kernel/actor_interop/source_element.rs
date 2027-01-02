@@ -17,9 +17,9 @@
 use alloc::boxed::Box;
 use core::any::Any;
 
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::{message::Message, UserValue};
 
-use crate::kernel::{buffer::release, stage::SharedSourceMessage};
+use crate::kernel::stage::SharedSourceMessage;
 
 /// Data the source can move into a downstream port.
 pub(crate) enum SourceElement<T> {
@@ -35,12 +35,12 @@ impl<T> SourceElement<T> {
 }
 
 impl<T: Any + Clone> SourceElement<T> {
-  /// Takes the element out of `message`. A message that only gave a clone of it is released.
-  pub(crate) fn of_message(message: Message) -> Self {
+  /// Takes the element out of `message`. A message that only gave a clone of it is dropped, and so is one whose
+  /// element panics in its `Clone`.
+  pub(crate) fn of_message(message: UserValue<Message>) -> Self {
     let Some(element) = message.downcast_ref::<T>().cloned() else {
-      return Self::erase_message(message);
+      return Self::erase_message(message.into_inner());
     };
-    release(message);
     Self::Typed(element)
   }
 }

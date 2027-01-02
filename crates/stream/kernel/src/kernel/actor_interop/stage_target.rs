@@ -18,7 +18,10 @@
 
 use alloc::boxed::Box;
 
-use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, PoisonPill};
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_ref::ActorRef, PoisonPill},
+  UserValue,
+};
 
 use crate::kernel::{
   error::StreamError,
@@ -39,10 +42,19 @@ pub struct StageTarget {
   kind: Kind,
 }
 
-#[derive(Clone)]
 enum Kind {
   Shared(ActorRef),
-  PerMaterialization(Arc<Resolve>),
+  /// A stage holds other values of the user beside this one (#4178).
+  PerMaterialization(UserValue<Arc<Resolve>>),
+}
+
+impl Clone for Kind {
+  fn clone(&self) -> Self {
+    match self {
+      | Self::Shared(target) => Self::Shared(target.clone()),
+      | Self::PerMaterialization(resolve) => Self::PerMaterialization(UserValue::new((**resolve).clone())),
+    }
+  }
 }
 
 impl StageTarget {
@@ -53,7 +65,7 @@ impl StageTarget {
     resolve: impl Fn(&CreateContext<'_>) -> Result<ActorRef, StreamError> + Send + Sync + 'static,
   ) -> Self {
     let resolve: Box<Resolve> = Box::new(resolve);
-    Self { kind: Kind::PerMaterialization(Arc::from(resolve)) }
+    Self { kind: Kind::PerMaterialization(UserValue::new(Arc::from(resolve))) }
   }
 
   /// Passes the actor of this materialization to `create`.

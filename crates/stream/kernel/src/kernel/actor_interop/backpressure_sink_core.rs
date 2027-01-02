@@ -16,29 +16,20 @@
 
 //! The state of `Sink.actorRefWithBackpressure` (`ActorRefBackpressureSinkStage.scala:38-111`).
 
-use alloc::boxed::Box;
 use core::any::Any;
 
-use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
+use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message, UserValue};
 use fraktor_stream_domain::actor_interop::{BackpressureSinkBuffer, SinkAckStep, TerminalSignal};
 
+use super::BackpressureSinkMessages;
 use crate::kernel::{buffer::ElementBuffer, error::StreamError, shape::InletId, stage::StageContext};
 
 const IN: InletId = InletId::new(0);
 
-type AdapterFn<T> = Box<dyn Fn(&ActorRef, T) -> Message + Send + Sync>;
-type InitFn = Box<dyn Fn(&ActorRef) -> Message + Send + Sync>;
-type AckMatchFn = Box<dyn Fn(&Message) -> bool + Send + Sync>;
-type FailureMessageFn = Box<dyn Fn(StreamError) -> Message + Send + Sync>;
-
 /// The input buffer, ack credit, and terminal messages of one backpressured actor-ref sink.
 pub(crate) struct BackpressureSinkCore<T> {
   target: ActorRef,
-  message_adapter: AdapterFn<T>,
-  on_init_message: InitFn,
-  is_ack: AckMatchFn,
-  on_complete_message: Message,
-  on_failure_message: FailureMessageFn,
+  messages: BackpressureSinkMessages<T>,
   limits: Option<BackpressureSinkBuffer>,
   buffer: ElementBuffer<T>,
   ack_received: bool,
@@ -48,21 +39,10 @@ pub(crate) struct BackpressureSinkCore<T> {
 }
 
 impl<T: Any + Send + Sync> BackpressureSinkCore<T> {
-  pub(crate) fn new(
-    target: ActorRef,
-    message_adapter: AdapterFn<T>,
-    on_init_message: InitFn,
-    is_ack: AckMatchFn,
-    on_complete_message: Message,
-    on_failure_message: FailureMessageFn,
-  ) -> Self {
+  pub(super) fn new(target: ActorRef, messages: BackpressureSinkMessages<T>) -> Self {
     Self {
       target,
-      message_adapter,
-      on_init_message,
-      is_ack,
-      on_complete_message,
-      on_failure_message,
+      messages,
       limits: None,
       buffer: ElementBuffer::new(),
       ack_received: false,
@@ -86,7 +66,7 @@ impl<T: Any + Send + Sync> BackpressureSinkCore<T> {
 
   // ActorRefBackpressureSinkStage.scala:70-75 — after watching, send the init message from the stage actor.
   pub(crate) fn start(&mut self, self_ref: ActorRef) {
-    let init = (self.on_init_message)(&self_ref);
+    let init = (self.messages.on_init_message)(&self_ref);
     self.target.tell(init, self_ref.clone());
     self.self_ref = Some(self_ref);
   }
@@ -98,20 +78,20 @@ impl<T: Any + Send + Sync> BackpressureSinkCore<T> {
   fn dequeue_and_send(&mut self) {
     if let Some(element) = self.buffer.pop_front() {
       let sender = self.sender();
-      self.target.tell((self.message_adapter)(&sender, element), sender);
+      self.target.tell((self.messages.message_adapter)(&sender, element), sender);
     }
   }
 
   // ActorRefBackpressureSinkStage.scala:81-85 — signal first, then complete.
   fn finish(&mut self, cx: &mut StageContext<'_>) {
     self.signal.signal();
-    self.target.tell(self.on_complete_message.clone(), self.sender());
+    self.target.tell(self.messages.on_complete_message.clone(), self.sender());
     cx.complete_stage();
   }
 
   // ActorRefBackpressureSinkStage.scala:53-68
   pub(crate) fn on_message(&mut self, cx: &mut StageContext<'_>, message: &Message) -> Result<(), StreamError> {
-    if !(self.is_ack)(message) {
+    if !(self.messages.is_ack)(message) {
       return Ok(());
     }
     let Some(limits) = self.limits else {
@@ -161,16 +141,18 @@ impl<T: Any + Send + Sync> BackpressureSinkCore<T> {
 
   // ActorRefBackpressureSinkStage.scala:101-105
   pub(crate) fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) {
-    self.target.tell((self.on_failure_message)(error.clone()), self.sender());
+    // A panic of the failure function unwinds through the error, whose drop may panic as well.
+    let error = UserValue::new(error);
+    self.target.tell((self.messages.on_failure_message)(error.clone()), self.sender());
     self.signal.signal();
-    cx.fail_stage(error);
+    cx.fail_stage(error.into_inner());
   }
 
   // ActorRefBackpressureSinkStage.scala:107-111
   pub(crate) fn post_stop(&mut self, abrupt: StreamError) {
     if self.signal.abrupt_on_post_stop() {
       self.signal.signal();
-      self.target.tell((self.on_failure_message)(abrupt), self.sender());
+      self.target.tell((self.messages.on_failure_message)(abrupt), self.sender());
     }
   }
 }

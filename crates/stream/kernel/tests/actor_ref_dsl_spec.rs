@@ -34,6 +34,15 @@ mod support {
   use test_time::TestTime;
 }
 
+mod actor_ref_dsl {
+  use super::{
+    completion, failure, start, ActorProbe, ActorRef, CompletionMatcher, CompletionStrategy, FailureMatcher, Message,
+    NotUsed, OverflowStrategy, Sink, Source, StageTarget, StreamError,
+  };
+
+  mod user_value_drops;
+}
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fraktor_actor_kernel::kernel::{

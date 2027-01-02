@@ -23,6 +23,7 @@ use fraktor_actor_kernel::kernel::{
   actor::logging::{LogClass, LogLevel, LogPublisher},
   event::EventStream,
   message::Message,
+  UserValue,
 };
 use fraktor_stream_domain::actor_interop::{ActorRefElementDecision, ActorRefMessageClass, DrainingCompletion};
 
@@ -72,6 +73,8 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
 
   // ActorRefSource.scala:98-109 — failure matcher first, then completion matcher, then data.
   pub(crate) fn on_message(&mut self, cx: &mut StageContext<'_>, message: Message) -> Result<(), StreamError> {
+    // A panic of a matcher unwinds through the message, whose drop may panic as well.
+    let message = UserValue::new(message);
     let failure = self.failure_matcher.matches(&message);
     let completion = if failure.is_none() { self.completion_matcher.matches(&message) } else { None };
     match ActorRefMessageClass::classify(failure.is_some(), completion.map(CompletionStrategy::kind)) {
@@ -82,7 +85,7 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
         Ok(())
       },
       | ActorRefMessageClass::CompleteDraining => {
-        release(message);
+        drop(message);
         self.completing = true;
         self.try_push(cx)
       },
@@ -95,7 +98,7 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
   }
 
   // ActorRefSource.scala:110-178
-  fn on_element(&mut self, cx: &mut StageContext<'_>, message: Message) -> Result<(), StreamError> {
+  fn on_element(&mut self, cx: &mut StageContext<'_>, message: UserValue<Message>) -> Result<(), StreamError> {
     let used = u32::try_from(self.buffer.len()).unwrap_or(u32::MAX);
     let decision = ActorRefElementDecision::decide(
       self.max_buffer,
@@ -111,7 +114,7 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
           "Dropping element because Status.Success received already, only draining already buffered elements in stream [{}]",
           &[self.name.as_str()],
         );
-        release(message);
+        drop(message);
         Ok(())
       },
       | ActorRefElementDecision::PushDirect => {
@@ -163,7 +166,7 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
           "Dropping element because there is no downstream demand and no buffer in stream [{}]",
           &[self.name.as_str()],
         );
-        release(message);
+        drop(message);
         Ok(())
       },
     }

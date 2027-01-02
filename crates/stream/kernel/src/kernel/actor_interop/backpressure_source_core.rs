@@ -18,23 +18,23 @@
 
 use core::any::Any;
 
-use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
+use fraktor_actor_kernel::kernel::{
+  actor::actor_ref::ActorRef, drop_one_by_one::DropOneByOne, message::Message, UserValue,
+};
 use fraktor_stream_domain::actor_interop::{AckGate, AckGateAdmission, ActorRefMessageClass};
 
 use super::{ActorInteropError, CompletionMatcher, CompletionStrategy, FailureMatcher, SourceElement};
-use crate::kernel::{
-  buffer::release, error::StreamError, shape::OutletId, stage::StageContext, stage_actor::StageActor,
-};
+use crate::kernel::{error::StreamError, shape::OutletId, stage::StageContext, stage_actor::StageActor};
 
 const OUT: OutletId = OutletId::new(0);
 
 /// The pending element, its ack target, and the matchers of one backpressured actor-ref source.
 pub(crate) struct BackpressureSourceCore<T> {
   gate: AckGate,
-  element: Option<(ActorRef, SourceElement<T>)>,
+  element: DropOneByOne<Option<(ActorRef, SourceElement<T>)>>,
   completing: bool,
   ack_to: Option<ActorRef>,
-  ack_message: Message,
+  ack_message: UserValue<Message>,
   completion_matcher: CompletionMatcher,
   failure_matcher: FailureMatcher,
 }
@@ -48,10 +48,10 @@ impl<T: Any + Send + Sync + Clone> BackpressureSourceCore<T> {
   ) -> Self {
     Self {
       gate: AckGate::Empty,
-      element: None,
+      element: DropOneByOne(None),
       completing: false,
       ack_to,
-      ack_message,
+      ack_message: UserValue::new(ack_message),
       completion_matcher,
       failure_matcher,
     }
@@ -64,6 +64,8 @@ impl<T: Any + Send + Sync + Clone> BackpressureSourceCore<T> {
     sender: ActorRef,
     message: Message,
   ) -> Result<(), StreamError> {
+    // A panic of a matcher unwinds through the message, whose drop may panic as well.
+    let message = UserValue::new(message);
     let failure = self.failure_matcher.matches(&message);
     let completion = if failure.is_none() { self.completion_matcher.matches(&message) } else { None };
     match ActorRefMessageClass::classify(failure.is_some(), completion.map(CompletionStrategy::kind)) {
@@ -74,7 +76,7 @@ impl<T: Any + Send + Sync + Clone> BackpressureSourceCore<T> {
         Ok(())
       },
       | ActorRefMessageClass::CompleteDraining => {
-        release(message);
+        drop(message);
         self.completing = true;
         self.try_push(cx)
       },
@@ -92,7 +94,7 @@ impl<T: Any + Send + Sync + Clone> BackpressureSourceCore<T> {
           },
           | AckGateAdmission::Accepted => {
             let ack_to = self.ack_to.clone().unwrap_or(sender);
-            self.element = Some((ack_to, SourceElement::of_message(message)));
+            *self.element = Some((ack_to, SourceElement::of_message(message)));
             self.try_push(cx)
           },
         }

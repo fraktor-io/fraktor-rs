@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec};
 use core::{any::Any, marker::PhantomData};
 
-use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
+use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message, UserValue};
 
 use super::{BackpressureSourceCore, CompletionMatcher, FailureMatcher, StageTarget};
 use crate::kernel::{
@@ -35,7 +35,7 @@ use crate::kernel::{
 /// downstream, and a second element before the ack fails the stage.
 pub struct ActorRefBackpressureSource<T> {
   ack_to: Option<StageTarget>,
-  ack_message: Message,
+  ack_message: UserValue<Message>,
   completion_matcher: CompletionMatcher,
   failure_matcher: FailureMatcher,
   attributes: Attributes,
@@ -46,7 +46,7 @@ impl<T> Clone for ActorRefBackpressureSource<T> {
   fn clone(&self) -> Self {
     Self {
       ack_to: self.ack_to.clone(),
-      ack_message: self.ack_message.clone(),
+      ack_message: UserValue::new(self.ack_message.clone()),
       completion_matcher: self.completion_matcher.clone(),
       failure_matcher: self.failure_matcher.clone(),
       attributes: self.attributes.clone(),
@@ -88,7 +88,7 @@ impl<T: Any + Send + Sync + Clone> ActorRefBackpressureSource<T> {
   ) -> Self {
     Self {
       ack_to,
-      ack_message,
+      ack_message: UserValue::new(ack_message),
       completion_matcher,
       failure_matcher,
       attributes: Attributes::none(),
