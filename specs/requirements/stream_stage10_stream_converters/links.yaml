@@ -263,6 +263,28 @@ negative_control_runs:
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/input_stream_sink_mbt_test.rs::input_stream_sink_rejects_the_mutants
     - crates/stream/bundle/tests/input_stream_mbt.rs::input_stream_rejects_each_mutant
+  input_stream_sink_contract::mutantReaderTellsNothingTest:
+    ears_ids:
+    - EARS-SSC-002
+    breaks:
+    - input_stream_sink_contract::asksWhenAChunkIsRead
+    mbt_replays:
+    - mbt-replays/stream-input-stream-sink-mutants.json
+    - mbt-replays/stream-input-stream-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/input_stream_sink_mbt_test.rs::input_stream_sink_rejects_the_mutants
+    - crates/stream/bundle/tests/input_stream_mbt.rs::input_stream_rejects_each_mutant
+  input_stream_sink_contract::mutantCloseTellsOfADroppedChunkTest:
+    ears_ids:
+    - EARS-SSC-002
+    breaks:
+    - input_stream_sink_contract::tellsOnlyOfFinishedChunks
+    mbt_replays:
+    - mbt-replays/stream-input-stream-sink-mutants.json
+    - mbt-replays/stream-input-stream-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/input_stream_sink_mbt_test.rs::input_stream_sink_rejects_the_mutants
+    - crates/stream/bundle/tests/input_stream_mbt.rs::input_stream_rejects_each_mutant
   input_stream_sink_contract::mutantReaderHidesTheFailureTest:
     ears_ids:
     - EARS-SSC-004
