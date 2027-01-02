@@ -12,12 +12,14 @@ use std::{
 use serde_json::{json, Value};
 
 use super::{
+  cold,
   fraktor_backend::{Executor, FraktorClassic, FraktorTyped},
-  plan::{Plan, Suite, RESOURCES},
+  plan::{Plan, Suite, COLD_START, RESOURCES},
   process_usage::ProcessUsage,
   protocol::Backend,
   scenarios::{hold_actors, mpsc_contention, ping_pong, spawn_lifecycle, tell_throughput, Repeat},
   stream::Streams,
+  tail,
 };
 
 /// Whether any thread panicked. The actor runtime catches the panics of its workers.
@@ -80,15 +82,6 @@ enum Workloads {
 }
 
 impl Workloads {
-  fn start(suite: Suite) -> Self {
-    let executor = Executor::ForkJoin(NonZeroUsize::MIN);
-    match suite {
-      | Suite::Classic => Self::Actors(Box::new(FraktorClassic::new(executor))),
-      | Suite::Typed => Self::Actors(Box::new(FraktorTyped::new(executor))),
-      | Suite::Stream => Self::Streams(Streams::new()),
-    }
-  }
-
   fn run(&mut self, name: &str, batches: &mut impl Repeat) -> Result<(), String> {
     let unknown = || format!("unknown trial {name:?}");
     match self {
@@ -141,8 +134,13 @@ fn resources(suite: Suite, workloads: &mut Workloads, plan: &Plan, progress: &dy
   Ok(figures)
 }
 
-fn measure(suite: Suite, name: &str, plan: &Plan, progress: &dyn Fn()) -> Result<(Vec<f64>, Value), String> {
-  let mut workloads = Workloads::start(suite);
+fn measure_batches(
+  suite: Suite,
+  mut workloads: Workloads,
+  name: &str,
+  plan: &Plan,
+  progress: &dyn Fn(),
+) -> Result<(Vec<f64>, Value), String> {
   progress();
   let result = if name == RESOURCES {
     Some((Vec::new(), resources(suite, &mut workloads, plan, progress)?))
@@ -156,7 +154,31 @@ fn measure(suite: Suite, name: &str, plan: &Plan, progress: &dyn Fn()) -> Result
   result.ok_or_else(|| format!("{name} ran no batches"))
 }
 
-/// Measures `name`, a scenario or [`RESOURCES`]. It panics when a message or an element is lost, a
+/// Returns what belongs into the output besides the names.
+fn measure(suite: Suite, name: &str, plan: &Plan, progress: &dyn Fn()) -> Result<Value, String> {
+  let executor = Executor::ForkJoin(NonZeroUsize::MIN);
+  let workloads = match suite {
+    | Suite::Classic => Workloads::Actors(Box::new(FraktorClassic::new(executor))),
+    | Suite::Typed => Workloads::Actors(Box::new(FraktorTyped::new(executor))),
+    | Suite::Stream => Workloads::Streams(Streams::new()),
+    | Suite::Tail => {
+      let (latencies, figures) = tail::measure(name, plan, progress)?;
+      return Ok(json!({ "samples_ns": [], "latency_ns": latencies, "figures": figures }));
+    },
+    | Suite::Cold => {
+      let figures = match plan.actors(name) {
+        | Some(count) => cold::density(count, plan, progress)?,
+        | None if name == COLD_START => cold::first_reply(|| println!("{}", cold::FIRST_REPLY))?,
+        | None => return Err(format!("unknown trial {name:?}")),
+      };
+      return Ok(json!({ "samples_ns": [], "figures": figures }));
+    },
+  };
+  let (samples, figures) = measure_batches(suite, workloads, name, plan, progress)?;
+  Ok(json!({ "samples_ns": samples, "figures": figures }))
+}
+
+/// Measures the trial `name` of `suite`. It panics when a message or an element is lost, a
 /// reply is late or an actor does not stop, and calls `progress` after every batch and every phase.
 pub(super) fn run(suite: Suite, name: &str, plan: &Plan, progress: &dyn Fn()) -> Result<Value, String> {
   let report_panic = take_hook();
@@ -164,9 +186,11 @@ pub(super) fn run(suite: Suite, name: &str, plan: &Plan, progress: &dyn Fn()) ->
     PANICKED.store(true, Relaxed);
     report_panic(panic);
   }));
-  let (samples, figures) = measure(suite, name, plan, progress)?;
+  let mut output = measure(suite, name, plan, progress)?;
   if PANICKED.load(Relaxed) {
     return Err("a thread of the implementation panicked".into());
   }
-  Ok(json!({ "implementation": suite.fraktor(), "trial": name, "samples_ns": samples, "figures": figures }))
+  output["implementation"] = json!(suite.implementations()[0].name);
+  output["trial"] = json!(name);
+  Ok(output)
 }

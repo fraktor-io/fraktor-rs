@@ -109,7 +109,7 @@ final class TrialTest extends AnyFunSuite:
   }
 
   for
-    suite <- Suite.values
+    suite <- Seq(Suite.Classic, Suite.Typed, Suite.Stream)
     name <- suite.scenarios :+ "resources"
   do
     test(s"the ${suite.id} trial $name reports its progress") {
@@ -120,9 +120,15 @@ final class TrialTest extends AnyFunSuite:
     }
 
   test("a trial of another suite is refused") {
-    val messages = for (suite, name) <- Seq(Suite.Classic -> "batch", Suite.Stream -> "ping_pong") yield
+    val others = Seq(
+      Suite.Classic -> "batch",
+      Suite.Stream -> "ping_pong",
+      Suite.Tail -> "density_1k",
+      Suite.Cold -> "tail_steady",
+    )
+    val messages = for (suite, name) <- others yield
       intercept[IllegalArgumentException](Trial.run(suite, name, plan, timeout, () => ())).getMessage
-    assert(messages == Seq("unknown trial batch", "unknown trial ping_pong"))
+    assert(messages == others.map((_, name) => s"unknown trial $name"))
   }
 
   test("the command line names the trial, its size and the suite") {
@@ -131,6 +137,8 @@ final class TrialTest extends AnyFunSuite:
     for args <- Seq(Seq("--suite", "typed", "--smoke"), Seq("--smoke", "--suite", "typed")) do
       assert(Main.parse(args :+ "ping_pong").contains(("ping_pong", Plan.Smoke, Suite.Typed)))
     assert(Main.parse(Seq("--suite", "stream", "map_async")).contains(("map_async", Plan.Full, Suite.Stream)))
+    assert(Main.parse(Seq("--suite", "tail", "tail_steady")).contains(("tail_steady", Plan.Full, Suite.Tail)))
+    assert(Main.parse(Seq("--suite", "cold", "density_1k")).contains(("density_1k", Plan.Full, Suite.Cold)))
   }
 
   for args <- Seq("", "--smoke", "--suite typed", "--suite other ping_pong", "--other ping_pong", "ping_pong resources") do

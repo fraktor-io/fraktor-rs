@@ -15,7 +15,7 @@ fn trials_of(suite: Suite) -> Vec<Trial> {
   let mut trials = Vec::new();
   for round in 1..=2 {
     for name in suite.trials() {
-      for implementation in suite.implementations() {
+      for implementation in suite.implementations().iter().map(|implementation| implementation.name) {
         let output = json!({
           "samples_ns": [1e6, 2e6, 3e6],
           "figures": {
@@ -75,15 +75,21 @@ fn all_suites_together_have_the_rows_of_each() {
     (results(&Plan::SMOKE, all, &trials(), &json!({})), resource_results(&Plan::SMOKE, all, &trials()));
   let settings = usage["settings"].as_object().expect("settings");
   assert!(settings.contains_key("actors") && settings.contains_key("streams"));
-  for (document, key, actors, streams) in [(&times, "scenario", 4, 6), (&usage, "metric", 2 + 3 * 3, 2 + 6 * 3)] {
+  for (document, key, sizes) in [(&times, "scenario", [4, 4, 6, 2, 1]), (&usage, "metric", [11, 11, 20, 24, 13])] {
     let rows = document["results"].as_array().expect("rows");
     let found: BTreeSet<_> = rows.iter().map(|row| (row["implementation"].to_string(), row[key].to_string())).collect();
-    assert_eq!((found.len(), rows.len()), (4 * actors + 2 * streams, found.len()));
-    for suite in all {
-      let expected = if *suite == Suite::Stream { streams } else { actors };
-      for implementation in suite.implementations() {
-        assert_eq!(found.iter().filter(|(name, _)| *name == format!("{implementation:?}")).count(), expected);
-      }
+    let expected: usize = all.iter().zip(sizes).map(|(suite, size)| suite.implementations().len() * size).sum();
+    assert_eq!((found.len(), rows.len()), (expected, expected));
+    // The classic implementations also have the rows of the cold suite, and that of fraktor those of the tail.
+    for (implementation, suites) in [
+      (FRAKTOR, &[0, 3, 4][..]),
+      (PEKKO, &[0, 4]),
+      ("fraktor_typed_std", &[1]),
+      ("pekko_stream_jvm", &[2]),
+      ("pekko_classic_jvm_zgc", &[3]),
+    ] {
+      let count = found.iter().filter(|(name, _)| *name == format!("{implementation:?}")).count();
+      assert_eq!(count, suites.iter().map(|suite| sizes[*suite]).sum::<usize>(), "{implementation}");
     }
   }
 }
@@ -159,4 +165,129 @@ fn the_interval_of_the_median_follows_the_binomial_table() {
   // Order statistics for a 95% interval of the median, counted from 1: none below 6 samples, then
   // 1 and 6, 4 and 12 of 15, 16 and 30 of 45.
   assert_eq!([3, 5, 6, 15, 45].map(median_ranks), [(0, 2), (0, 4), (0, 5), (3, 11), (15, 29)]);
+}
+
+const G1: &str = "pekko_classic_jvm_g1gc";
+
+fn trial(implementation: &'static str, name: &'static str, round: usize, output: Value) -> Trial {
+  Trial { implementation, name, round, options: Vec::new(), outcome: Ok(output) }
+}
+
+/// Two processes with 1,000 requests each, the slowest of which took 100 and 300 us.
+fn tail_trials() -> Vec<Trial> {
+  let output = |slowest: u64| {
+    json!({
+      "latency_ns": [[1_000, 500], [2_000, 499], [slowest, 1]],
+      "samples_ns": [],
+      "jvm": {},
+      "figures": {
+        "wall_ns": 2e7, "cpu_user_ns": 2.5e7, "cpu_system_ns": 5e6, "generator_cpu_ns": 2e7,
+        "gc_pause_count": 3, "gc_pause_ms": 7, "gc_pause_max_ms": 4, "requests_in_gc_pct": 1, "slowest_in_gc_pct": 90,
+      },
+    })
+  };
+  vec![trial(G1, "tail_steady", 1, output(100_000)), trial(G1, "tail_steady", 2, output(300_000))]
+}
+
+#[test]
+fn the_tail_suite_shows_the_latency_of_single_requests() {
+  let plan = Plan { requests: 1_000, ..Plan::SMOKE };
+  let document = results(&plan, &[Suite::Tail], &tail_trials(), &json!({}));
+  assert_eq!(document["tail"], json!({ "requests_per_trial": 1_000, "offered_req_per_s": 50_000.0 }));
+  let row = find(&document, "scenario", "tail_steady", G1);
+  assert_eq!((&row["total"], &row["ok"], &row["unit"]), (&json!(2_000), &json!(2_000), &json!("us/request")));
+  assert_eq!((&row["min"], &row["max"]), (&json!(1.0), &json!(300.0)));
+  // Two processes cannot narrow the interval of the median down, whatever the number of their requests.
+  assert_eq!((&row["low"], &row["median"], &row["high"]), (&json!(1.5), &json!(1.5), &json!(1.5)));
+  // The rate of the requests, which overlap, and not the inverse of their latency.
+  assert_eq!(row["req_per_s"], json!(50_000.0));
+}
+
+#[test]
+fn the_tail_suite_relates_spikes_pauses_and_cpu_time() {
+  let plan = Plan { requests: 1_000, ..Plan::SMOKE };
+  let document = resource_results(&plan, &[Suite::Tail], &tail_trials());
+  assert_eq!(document["settings"]["actors"], json!(0));
+  let figure = |metric: &str, column: &str| {
+    let row = find(&document, "metric", &format!("tail_steady_{metric}"), G1);
+    row[column].as_f64().unwrap_or_else(|| panic!("{metric} has no {column}"))
+  };
+  assert_eq!((figure("max_us", "min"), figure("max_us", "max")), (100.0, 300.0));
+  // The rank of p99.9 among 1,000 is 998.001.
+  assert!((figure("p999_us", "min") - 2.098).abs() < 1e-9);
+  assert!((figure("spike_ratio", "min") - 2.098 / 1.5).abs() < 1e-9);
+  assert_eq!((figure("gc_pause_count", "p50"), figure("gc_pause_ms", "p50")), (3.0, 7.0));
+  assert_eq!((figure("requests_in_gc_pct", "p50"), figure("slowest_in_gc_pct", "p50")), (1.0, 90.0));
+  // 10 of the 30 ms belong to the actors, for 2,000 messages in 20 ms.
+  assert_eq!(figure("cpu_pct", "p50"), 50.0);
+  assert_eq!(figure("cpu_ms_per_1m_messages", "p50"), 5_000.0);
+  assert_eq!(figure("cpu_ms_per_1m_messages", "req_per_s"), 100_000.0);
+}
+
+#[test]
+fn an_implementation_without_a_collector_has_no_pauses() {
+  let mut output = tail_trials().remove(0).outcome.expect("the output");
+  output.as_object_mut().expect("an object").remove("jvm");
+  let trials = [trial(FRAKTOR, "tail_steady", 1, output), trial(FRAKTOR, "tail_steady", 2, json!({ "jvm": {} }))];
+  let document = resource_results(&Plan::SMOKE, &[Suite::Tail], &trials);
+  let row = find(&document, "metric", "tail_steady_gc_pause_ms", FRAKTOR);
+  // A JVM that reports none has failed to measure them.
+  assert_eq!((&row["ok"], &row["ko"], &row["max"]), (&json!(1), &json!(1), &json!(0.0)));
+}
+
+fn cold_trials(pekko: [f64; 3]) -> Vec<Trial> {
+  let mut trials = Vec::new();
+  for (implementation, sizes) in [(FRAKTOR, [10.0, 100.0, 1_000.0]), (PEKKO, pekko)] {
+    for (name, kib) in DENSITY.into_iter().zip(sizes) {
+      for round in 1..=2 {
+        let figures = json!({ "held_actors": 64, "base_rss_kib": 2.0, "rss_kib": kib, "max_rss_kib": 2e3 });
+        trials.push(trial(implementation, name, round, json!({ "figures": figures })));
+      }
+    }
+  }
+  trials
+}
+
+#[test]
+fn the_density_names_the_smallest_and_where_it_changes() {
+  let density = |pekko| {
+    let document = results(&Plan::FULL, &[Suite::Cold], &cold_trials(pekko), &json!({}));
+    let density = document["cold"]["density"].clone();
+    let smallest =
+      density["scales"].as_array().expect("scales").iter().map(|scale| scale["smallest"].clone()).collect();
+    (Value::Array(smallest), density["crossovers"].clone())
+  };
+  assert_eq!(density([200.0, 300.0, 1_100.0]), (json!([FRAKTOR, FRAKTOR, FRAKTOR]), json!([])));
+  assert_eq!(density([200.0, 300.0, 600.0]), (json!([FRAKTOR, FRAKTOR, PEKKO]), json!([[10_000, 100_000]])));
+  assert_eq!(density([5.0, 300.0, 600.0]).1, json!([[1_000, 10_000], [10_000, 100_000]]));
+}
+
+#[test]
+fn a_number_of_actors_that_one_side_did_not_hold_has_no_smallest() {
+  let mut trials = cold_trials([200.0, 300.0, 600.0]);
+  trials.retain(|trial| (trial.implementation, trial.name) != (PEKKO, "density_100k"));
+  let document = results(&Plan::FULL, &[Suite::Cold], &trials, &json!({}));
+  let density = &document["cold"]["density"];
+  assert_eq!(density["scales"][2]["rss_kib"], json!({ FRAKTOR: 1_000.0, PEKKO: null }));
+  assert_eq!((&density["scales"][2]["smallest"], &density["crossovers"]), (&Value::Null, &json!([])));
+}
+
+#[test]
+fn the_cold_suite_shows_starts_memory_and_files() {
+  let mut trials = cold_trials([200.0, 300.0, 600.0]);
+  for (round, start) in [(1, 20e6), (1, 40e6), (2, 30e6), (2, 50e6)] {
+    let figures = json!({ "rss_kib": start / 1e6, "max_rss_kib": 90 });
+    trials.push(trial(PEKKO, "cold_ttfm", round, json!({ "samples_ns": [start], "figures": figures })));
+  }
+  let document = results(&Plan::SMOKE, &[Suite::Cold], &trials, &json!({}));
+  let starts = find(&document, "scenario", "cold_ttfm", PEKKO);
+  assert_eq!((&starts["total"], &starts["ok"], &starts["unit"]), (&json!(4), &json!(4), &json!("ms")));
+  assert_eq!((&starts["min"], &starts["median"], &starts["max"]), (&json!(20.0), &json!(35.0), &json!(50.0)));
+
+  let document = resource_results(&Plan::SMOKE, &[Suite::Cold], &trials);
+  // One value for each round, as in every other row.
+  let memory = find(&document, "metric", "cold_rss_kib", PEKKO);
+  assert_eq!((&memory["total"], &memory["min"], &memory["max"]), (&json!(2), &json!(30.0), &json!(40.0)));
+  let actors = find(&document, "metric", "density_10k_bytes_per_actor", FRAKTOR);
+  assert_eq!((&actors["unit"], &actors["p50"]), (&json!("bytes/actor"), &json!(98.0 * 1024.0 / 64.0)));
 }
