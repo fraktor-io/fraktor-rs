@@ -88,6 +88,38 @@
         "patch"
       ],
       "groupName": "python minor and patch dependencies"
+    },
+    {
+      "description": "Hold Apache Pekko at the version fraktor-rs is compared with",
+      "matchManagers": [
+        "sbt"
+      ],
+      "matchPackageNames": [
+        "/^org\\.apache\\.pekko:/"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Keep Scala on the 3.9 LTS line that Apache Pekko v2.0.0 is tested with",
+      "matchManagers": [
+        "sbt"
+      ],
+      "matchPackageNames": [
+        "/^org\\.scala-lang:/"
+      ],
+      "allowedVersions": "/^3\\.9\\./"
+    },
+    {
+      "description": "Group sbt minor and patch updates; each needs `sbt dependencyAuditUpdate` in benchmarks/pekko-compare, or its dependency audit fails",
+      "matchManagers": [
+        "sbt"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "sbt minor and patch dependencies",
+      "automerge": false
     }
   ]
 }
