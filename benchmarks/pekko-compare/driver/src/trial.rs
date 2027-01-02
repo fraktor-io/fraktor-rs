@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! One trial of `fraktor_classic_std` in this process. `Trial.scala` is the same for the JVM.
+//! One trial of `fraktor-rs` in this process. `Trial.scala` is the same for the JVM.
 
 use std::{
   num::NonZeroUsize,
@@ -12,8 +12,8 @@ use std::{
 use serde_json::{json, Value};
 
 use super::{
-  fraktor_backend::{Executor, FraktorClassic},
-  plan::{Plan, FRAKTOR, RESOURCES},
+  fraktor_backend::{Executor, FraktorClassic, FraktorTyped},
+  plan::{Plan, Suite, RESOURCES},
   process_usage::ProcessUsage,
   protocol::Backend,
   scenarios::{hold_actors, mpsc_contention, ping_pong, spawn_lifecycle, tell_throughput, Repeat},
@@ -91,8 +91,12 @@ fn resources(backend: &mut dyn Backend, plan: &Plan, progress: &dyn Fn()) -> Val
   json!({ "held_actors": plan.actors, "idle_cpu_pct": idle, "max_rss_kib": ProcessUsage::read().max_rss_kib })
 }
 
-fn measure(name: &str, plan: &Plan, progress: &dyn Fn()) -> Result<(Vec<f64>, Value), String> {
-  let mut backend: Box<dyn Backend> = Box::new(FraktorClassic::new(Executor::ForkJoin(NonZeroUsize::MIN)));
+fn measure(suite: Suite, name: &str, plan: &Plan, progress: &dyn Fn()) -> Result<(Vec<f64>, Value), String> {
+  let executor = Executor::ForkJoin(NonZeroUsize::MIN);
+  let mut backend: Box<dyn Backend> = match suite {
+    | Suite::Classic => Box::new(FraktorClassic::new(executor)),
+    | Suite::Typed => Box::new(FraktorTyped::new(executor)),
+  };
   progress();
   let mut sampler = Sampler { plan, progress, result: None };
   match name {
@@ -110,15 +114,15 @@ fn measure(name: &str, plan: &Plan, progress: &dyn Fn()) -> Result<(Vec<f64>, Va
 
 /// Measures `name`, a scenario or [`RESOURCES`]. It panics when a message is lost, a reply is late
 /// or an actor does not stop, and calls `progress` after every batch and every phase.
-pub(super) fn run(name: &str, plan: &Plan, progress: &dyn Fn()) -> Result<Value, String> {
+pub(super) fn run(suite: Suite, name: &str, plan: &Plan, progress: &dyn Fn()) -> Result<Value, String> {
   let report_panic = take_hook();
   set_hook(Box::new(move |panic| {
     PANICKED.store(true, Relaxed);
     report_panic(panic);
   }));
-  let (samples, figures) = measure(name, plan, progress)?;
+  let (samples, figures) = measure(suite, name, plan, progress)?;
   if PANICKED.load(Relaxed) {
     return Err("a thread of the implementation panicked".into());
   }
-  Ok(json!({ "implementation": FRAKTOR, "trial": name, "samples_ns": samples, "figures": figures }))
+  Ok(json!({ "implementation": suite.fraktor(), "trial": name, "samples_ns": samples, "figures": figures }))
 }

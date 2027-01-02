@@ -5,8 +5,6 @@ import java.util.concurrent.{ BlockingQueue, CyclicBarrier }
 
 import scala.concurrent.duration.FiniteDuration
 
-import org.apache.pekko.actor.ActorRef
-
 /** Runs a scenario's batch as often as the measurement needs. Set-up and tear-down stay outside of it. */
 trait Repeat:
   def repeat(batch: () => Unit): Unit
@@ -37,7 +35,7 @@ final class Scenarios(backend: Backend, timeout: FiniteDuration):
   def holdActors(count: Int)(holding: => Unit): Unit =
     val actors = Running(count, None)
     val reply = replies[Receipt]()
-    for (actor, id) <- actors.refs.zipWithIndex do send(actor, Work.Probe(id, reply))
+    for (actor, id) <- actors.refs.zipWithIndex do actor.send(Work.Probe(id, reply))
     checkReceipts(reply, count, "first reply", Tally(1, _))
     holding
     actors.stop(Tally(1, _))
@@ -48,13 +46,13 @@ final class Scenarios(backend: Backend, timeout: FiniteDuration):
     val complete = replies[Tally]()
     val expected = Tally.sequence(Rounds)
     batches.repeat: () =>
-      send(responder, Work.Ping(0, Rounds, initiator, responder, complete))
+      responder.send(Work.Ping(0, Rounds, initiator, responder, complete))
       check(awaitReply(complete, "ping-pong", timeout), expected, "ping-pong")
       check(snapshot(responder), expected, "ping-pong responder")
     pair.stop(_ => Tally.Zero)
 
   /** Has `deliver` send one batch to an actor and waits until the actor has counted all of it. */
-  private def receiveBatches(batches: Repeat, deliver: ActorRef => Unit): Unit =
+  private def receiveBatches(batches: Repeat, deliver: Address => Unit): Unit =
     val complete = replies[Tally]()
     val actor = Running(1, Some(Batch(Messages, complete)))
     val expected = Tally.sequence(Messages)
@@ -69,7 +67,7 @@ final class Scenarios(backend: Backend, timeout: FiniteDuration):
     val barrier = CyclicBarrier(Producers)
     val finished = replies[Unit]()
     val perProducer = Messages / Producers
-    val starts = Vector.fill(Producers)(replies[ActorRef]())
+    val starts = Vector.fill(Producers)(replies[Address]())
     val threads = starts.zipWithIndex.map: (start, producer) =>
       Thread
         .ofPlatform()
@@ -92,18 +90,16 @@ final class Scenarios(backend: Backend, timeout: FiniteDuration):
       )
     finally threads.foreach(_.interrupt())
 
-  private def tellRange(actor: ActorRef, first: Long, end: Long): Unit =
+  private def tellRange(actor: Address, first: Long, end: Long): Unit =
     var value = first
     while value < end do
-      send(actor, Work.Tell(value))
+      actor.send(Work.Tell(value))
       value += 1
 
-  private def snapshot(actor: ActorRef): Tally =
+  private def snapshot(actor: Address): Tally =
     val reply = replies[Tally]()
-    send(actor, Work.Snapshot(reply))
+    actor.send(Work.Snapshot(reply))
     awaitReply(reply, "snapshot", timeout)
-
-  private def send(actor: ActorRef, work: Work): Unit = actor.tell(work, ActorRef.noSender)
 
   private def checkReceipts(receipts: BlockingQueue[Receipt], count: Int, operation: String, expected: Int => Tally) =
     val seen = Array.fill(count)(false)
@@ -116,8 +112,8 @@ final class Scenarios(backend: Backend, timeout: FiniteDuration):
 
   private final class Running(count: Int, batch: Option[Batch]):
     private val stopped = replies[Receipt]()
-    val refs: Vector[ActorRef] = backend.spawnBatch(Vector.tabulate(count)(ActorInit(_, stopped, batch)))
+    val refs: Vector[Address] = backend.spawnBatch(Vector.tabulate(count)(ActorInit(_, stopped, batch)))
 
     def stop(expected: Int => Tally): Unit =
-      refs.foreach(send(_, Work.Stop))
+      refs.foreach(_.send(Work.Stop))
       checkReceipts(stopped, count, "stop", expected)

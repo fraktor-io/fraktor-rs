@@ -8,7 +8,7 @@ use std::{
 
 use serde_json::{json, Value};
 
-use super::plan::{Plan, IMPLEMENTATIONS, PEKKO, RESOURCES, SCENARIOS};
+use super::plan::{Plan, Suite, RESOURCES, SCENARIOS};
 
 const MAIN_CLASS: &str = "fraktor.bench.pekko.Main";
 
@@ -68,8 +68,8 @@ impl Trial {
 
 /// The order of the implementations. It is reversed from one round to the next (A B B A) and from
 /// one trial to the next, so that a drift of the machine's speed does not favour either.
-pub(super) fn order(round: usize, trial: usize) -> [&'static str; 2] {
-  let [first, second] = IMPLEMENTATIONS;
+pub(super) fn order(suite: Suite, round: usize, trial: usize) -> [&'static str; 2] {
+  let [first, second] = suite.implementations();
   if (round + trial).is_multiple_of(2) {
     [first, second]
   } else {
@@ -102,46 +102,48 @@ pub(super) fn read_output(plan: &Plan, implementation: &str, name: &str, printed
   Ok(output)
 }
 
-fn jvm_options(implementation: &str, name: &str) -> Vec<&'static str> {
-  match (implementation, name) {
-    | (PEKKO, RESOURCES) => JVM_OPTIONS.to_vec(),
-    | (PEKKO, _) => [JVM_OPTIONS, SCENARIO_OPTIONS].concat(),
-    | _ => Vec::new(),
+fn jvm_options(suite: Suite, implementation: &str, name: &str) -> Vec<&'static str> {
+  match (implementation == suite.pekko(), name) {
+    | (true, RESOURCES) => JVM_OPTIONS.to_vec(),
+    | (true, _) => [JVM_OPTIONS, SCENARIO_OPTIONS].concat(),
+    | (false, _) => Vec::new(),
   }
 }
 
-fn run_child(plan: &Plan, jvm: &Jvm, implementation: &str, name: &str) -> Result<Value, String> {
-  let mut command = if implementation == PEKKO {
+fn run_child(plan: &Plan, jvm: &Jvm, suite: Suite, implementation: &str, name: &str) -> Result<Value, String> {
+  let options = plan.smoke.then_some("--smoke").into_iter().chain(["--suite", suite.id()]);
+  let mut command = if implementation == suite.pekko() {
     let mut java = Command::new(&jvm.java);
-    java.args(jvm_options(implementation, name)).args(["-cp", &jvm.classpath, MAIN_CLASS, name]);
+    java.args(jvm_options(suite, implementation, name)).args(["-cp", &jvm.classpath, MAIN_CLASS]);
+    java.args(options).arg(name);
     java
   } else {
     let mut fraktor = Command::new(current_exe().map_err(|error| format!("find this program: {error}"))?);
-    fraktor.args(["--trial", name]);
+    fraktor.args(options).args(["--trial", name]);
     fraktor
   };
-  let mode = plan.smoke.then_some("--smoke");
-  let output = command.args(mode).output().map_err(|error| format!("start the trial: {error}"))?;
+  let output = command.output().map_err(|error| format!("start the trial: {error}"))?;
   if !output.status.success() {
     return Err(format!("{}: {}", output.status, String::from_utf8_lossy(&output.stderr).trim()));
   }
   read_output(plan, implementation, name, &String::from_utf8_lossy(&output.stdout))
 }
 
-/// Runs every trial of both implementations, one process at a time.
-pub(super) fn run_all(plan: &Plan, jvm: &Jvm) -> Result<Vec<Trial>, String> {
+/// Runs every trial of both implementations of `suites`, one process at a time.
+pub(super) fn run_all(plan: &Plan, jvm: &Jvm, suites: &[Suite]) -> Result<Vec<Trial>, String> {
   if !plan.smoke && cfg!(debug_assertions) {
     return Err("this build is not optimized; use `cargo run --release` for a full run".into());
   }
   let names = SCENARIOS.iter().map(|scenario| scenario.id).chain([RESOURCES]);
+  let pairs = suites.iter().flat_map(|suite| names.clone().map(|name| (*suite, name)));
   let mut trials = Vec::new();
   for round in 1..=plan.trials {
-    for (index, name) in names.clone().enumerate() {
-      for implementation in order(round, index) {
-        let outcome = run_child(plan, jvm, implementation, name);
+    for (index, (suite, name)) in pairs.clone().enumerate() {
+      for implementation in order(suite, round, index) {
+        let outcome = run_child(plan, jvm, suite, implementation, name);
         let state = outcome.as_ref().map_or_else(|reason| format!("KO: {reason}"), |_| "OK".into());
         eprintln!("round {round} of {}: {name}/{implementation}: {state}", plan.trials);
-        trials.push(Trial { implementation, name, round, options: jvm_options(implementation, name), outcome });
+        trials.push(Trial { implementation, name, round, options: jvm_options(suite, implementation, name), outcome });
       }
     }
   }

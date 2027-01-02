@@ -2,7 +2,7 @@
 
 English | [日本語](README.ja.md)
 
-Compares `fraktor-rs` with Apache Pekko v2.0.0 on the JVM (#4187). One driver runs both, alternately and on the same machine. This directory currently covers the four default scenarios of the classic actors.
+Compares `fraktor-rs` with Apache Pekko v2.0.0 on the JVM (#4187). One driver runs both, alternately and on the same machine. It covers the four default scenarios of `benchmarks/actor-compare`, for the classic and for the typed actors.
 
 [`benchmarks/actor-compare`](../actor-compare/README.md) compares Rust actor implementations. Do not put its figures next to these: they come from other runs, and there the warm-up is too short for a JVM.
 
@@ -14,11 +14,20 @@ You need a JDK 25 (Eclipse Temurin is the reference), `sbt`, and the Rust toolch
 export JAVA_HOME=/path/to/jdk-25
 benchmarks/pekko-compare/run.sh --smoke /tmp/pekko-compare-smoke
 benchmarks/pekko-compare/run.sh /tmp/pekko-compare
+benchmarks/pekko-compare/run.sh --suite typed /tmp/pekko-compare-typed
 ```
 
-`--smoke` takes seconds after the build. It shows that both sides work; its figures mean nothing. The full run takes about 10 minutes. `run.sh` exits 1 when a trial fails, after it has run the other trials and written the files.
+`--suite` chooses what is compared. Without it, the classic actors are measured.
 
-To measure one scenario of the JVM side only, run this in `benchmarks/pekko-compare`. The argument is `ping_pong`, `tell_throughput`, `mpsc_contention`, `spawn_lifecycle` or `resources`, with `--smoke` before it for a quick check. The trial prints its figures as JSON on the last line of standard output:
+| `--suite` | Implementations |
+| --- | --- |
+| `classic` | `fraktor_classic_std` and `pekko_classic_jvm` |
+| `typed` | `fraktor_typed_std` and `pekko_typed_jvm` |
+| `all` | all four, in one run |
+
+`--smoke` takes seconds after the build. It shows that both sides work; its figures mean nothing. The full run takes about 10 minutes per suite. `run.sh` exits 1 when a trial fails, after it has run the other trials and written the files.
+
+To measure one scenario of the JVM side only, run this in `benchmarks/pekko-compare`. The argument is `ping_pong`, `tell_throughput`, `mpsc_contention`, `spawn_lifecycle` or `resources`, with `--smoke` before it for a quick check and `--suite typed` before it for the typed actors. The trial prints its figures as JSON on the last line of standard output:
 
 ```sh
 sbt --server --java-home "$JAVA_HOME" writeRuntimeClasspath
@@ -54,7 +63,19 @@ Both sides do the work that [`benchmarks/actor-compare`](../actor-compare/README
 | Sender | `no_sender()` | `ActorRef.noSender` |
 | Supervision of the actors | stopping strategy | stopping strategy |
 
+The typed actors have the same number of threads and messages per turn. They differ in what the typed APIs do by default:
+
+| Setting | `fraktor_typed_std` | `pekko_typed_jvm` |
+| --- | --- | --- |
+| Actors | `Behaviors::receive_message` | `Behaviors.receiveMessage` |
+| Creation | `spawn_anonymous` by the guardian of the system | `spawnAnonymous` by the guardian of the system |
+| Mailbox | default, unbounded | default, `SingleConsumerOnlyUnboundedMailbox` |
+| Sender | none, `tell` takes only the message | none, `tell` takes only the message |
+| Supervision of the actors | default, an actor that fails stops | default, an actor that fails stops |
+
 Every send creates a new immutable message on both sides.
+
+`pekko-actor-typed` is always on the class path of the JVM side. Its `reference.conf` would give the classic actor system typed extensions and the SLF4J logger too, so `ClassicBackend.scala` takes both out again.
 
 **Work is checked, not assumed.** Each actor counts its messages and adds up their values, and every batch compares both with the expected result. A trial fails when a message is lost, a value is wrong, a reply takes longer than 30 s, or Pekko reports a dead letter, which includes the messages left in the mailboxes at the end. The sums also keep the compilers from removing the work. The tests run the scenarios with actors that drop a message, that count without reading, and that never answer, and expect the matching error.
 
@@ -68,7 +89,7 @@ A JVM that is not steady after 120 s fails the trial. It is never measured cold.
 
 **Stalls.** A trial has no fixed time limit as long as it makes progress. When no batch and no other step ends for 90 s, the process reports the stall and exits 1.
 
-**Order.** Every trial is a process of its own and runs one scenario. The two implementations take turns, and the order is reversed from round to round. A full run has 3 rounds with 15 samples of 500 batches per scenario.
+**Order.** Every trial is a process of its own and runs one scenario. The two implementations of a suite take turns, and the order is reversed from round to round. A full run has 3 rounds with 15 samples of 500 batches per scenario.
 
 **JVM options.** Scenarios run with G1 and a heap of 2 GiB (`-Xms2g -Xmx2g`). Memory and idle CPU are measured in a trial of their own with the default heap, whose size depends on the memory of the machine. `trials.json` records the options and the version of the JVM.
 

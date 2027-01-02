@@ -2,7 +2,7 @@
 
 [English](README.md) | 日本語
 
-`fraktor-rs` と、JVM 上の Apache Pekko v2.0.0 を比較します（#4187）。1 つのドライバーが、同じマシンで両方を交互に動かします。現在の対象は、classic アクターの既定の 4 シナリオです。
+`fraktor-rs` と、JVM 上の Apache Pekko v2.0.0 を比較します（#4187）。1 つのドライバーが、同じマシンで両方を交互に動かします。対象は `benchmarks/actor-compare` の既定の 4 シナリオで、classic アクターと typed アクターのそれぞれで測ります。
 
 [`benchmarks/actor-compare`](../actor-compare/README.ja.md) は Rust のアクター実装どうしの比較です。その数値をここの数値と並べないでください。別の実行で測った値であり、暖機も JVM には短すぎます。
 
@@ -14,11 +14,20 @@ JDK 25（基準は Eclipse Temurin）、`sbt`、このリポジトリの Rust �
 export JAVA_HOME=/path/to/jdk-25
 benchmarks/pekko-compare/run.sh --smoke /tmp/pekko-compare-smoke
 benchmarks/pekko-compare/run.sh /tmp/pekko-compare
+benchmarks/pekko-compare/run.sh --suite typed /tmp/pekko-compare-typed
 ```
 
-`--smoke` は、ビルド後に数秒で終わります。両方が動くことだけを確かめるもので、数値に意味はありません。通常の実行には約 10 分かかります。失敗した試行があると、`run.sh` は残りの試行とファイルの書き出しを済ませてから、終了コード 1 を返します。
+比較の対象は `--suite` で選びます。指定しなければ、classic アクターを測ります。
 
-JVM 側のシナリオを 1 つだけ測るには、`benchmarks/pekko-compare` で次を実行します。引数は `ping_pong`、`tell_throughput`、`mpsc_contention`、`spawn_lifecycle`、`resources` のどれかで、その前に `--smoke` を付けると動作だけを短時間で確かめます。試行は、標準出力の最後の行に数値を JSON で出します。
+| `--suite` | 実装 |
+| --- | --- |
+| `classic` | `fraktor_classic_std` と `pekko_classic_jvm` |
+| `typed` | `fraktor_typed_std` と `pekko_typed_jvm` |
+| `all` | 1 回の実行で 4 つすべて |
+
+`--smoke` は、ビルド後に数秒で終わります。両方が動くことだけを確かめるもので、数値に意味はありません。通常の実行には、スイート 1 つにつき約 10 分かかります。失敗した試行があると、`run.sh` は残りの試行とファイルの書き出しを済ませてから、終了コード 1 を返します。
+
+JVM 側のシナリオを 1 つだけ測るには、`benchmarks/pekko-compare` で次を実行します。引数は `ping_pong`、`tell_throughput`、`mpsc_contention`、`spawn_lifecycle`、`resources` のどれかで、その前に `--smoke` を付けると動作だけを短時間で確かめ、`--suite typed` を付けると typed アクターを測ります。試行は、標準出力の最後の行に数値を JSON で出します。
 
 ```sh
 sbt --server --java-home "$JAVA_HOME" writeRuntimeClasspath
@@ -54,7 +63,19 @@ cargo test --release --locked --manifest-path benchmarks/pekko-compare/driver/Ca
 | 送信元 | `no_sender()` | `ActorRef.noSender` |
 | アクターの監督 | stopping strategy | stopping strategy |
 
+typed アクターでも、スレッドの数と、1 回の順番で処理するメッセージ数は同じです。次の点は、typed の API の既定に従います。
+
+| 設定 | `fraktor_typed_std` | `pekko_typed_jvm` |
+| --- | --- | --- |
+| アクター | `Behaviors::receive_message` | `Behaviors.receiveMessage` |
+| 生成 | システムのガーディアンが `spawn_anonymous` で作る | システムのガーディアンが `spawnAnonymous` で作る |
+| メールボックス | 既定（上限なし） | 既定（`SingleConsumerOnlyUnboundedMailbox`） |
+| 送信元 | なし（`tell` はメッセージだけを受け取る） | なし（`tell` はメッセージだけを受け取る） |
+| アクターの監督 | 既定（失敗したアクターは止まる） | 既定（失敗したアクターは止まる） |
+
 どちらも、送信のたびに不変のメッセージを新しく作ります。
+
+JVM 側のクラスパスには、常に `pekko-actor-typed` があります。その `reference.conf` は、classic のアクターシステムにも typed の拡張と SLF4J のロガーを加えます。`ClassicBackend.scala` は、この 2 つを元に戻します。
 
 **仕事をしたことを検査します。** 各アクターは受け取った数を数え、値を合計します。バッチごとに、両方を期待値と比べます。メッセージが失われたとき、値が違うとき、応答に 30 秒を超えたとき、Pekko が dead letter を報告したとき(終了時にメールボックスへ残っていたメッセージも含みます)は、その試行が失敗します。合計を使うので、コンパイラーが仕事を取り除くこともできません。テストでは、1 通を捨てるアクター、値を読まずに数だけ数えるアクター、応答しないアクターでシナリオを動かし、それぞれに対応するエラーになることを確かめます。
 
@@ -68,7 +89,7 @@ cargo test --release --locked --manifest-path benchmarks/pekko-compare/driver/Ca
 
 **停滞。** 進んでいる限り、試行に決まった時間制限はありません。バッチもほかの段階も 90 秒間 1 つも終わらなければ、プロセスは停滞を報告し、終了コード 1 で終わります。
 
-**順序。** 1 つの試行は 1 つのプロセスで、1 つのシナリオだけを動かします。2 つの実装を交互に動かし、順番は周回ごとに入れ替えます。通常の実行は 3 周で、各シナリオについて 500 バッチの標本を 15 個ずつ取ります。
+**順序。** 1 つの試行は 1 つのプロセスで、1 つのシナリオだけを動かします。スイートの 2 つの実装を交互に動かし、順番は周回ごとに入れ替えます。通常の実行は 3 周で、各シナリオについて 500 バッチの標本を 15 個ずつ取ります。
 
 **JVM のオプション。** シナリオは G1 と 2 GiB のヒープ（`-Xms2g -Xmx2g`）で動かします。メモリーと待機中の CPU は別の試行で測り、ヒープは既定のままにします。既定のヒープの大きさは、マシンのメモリー量で変わります。使ったオプションと JVM の版は `trials.json` に残ります。
 

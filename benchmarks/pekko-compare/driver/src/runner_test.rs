@@ -5,12 +5,15 @@ use std::cell::Cell;
 use serde_json::{json, Value};
 
 use super::*;
-use crate::{plan::FRAKTOR, trial};
+use crate::trial;
+
+const PEKKO: &str = "pekko_classic_jvm";
+const FRAKTOR: &str = "fraktor_classic_std";
 
 #[test]
 fn each_implementation_goes_first_in_every_other_round() {
-  assert_eq!([1, 2, 3, 4].map(|round| order(round, 0)[0]), [PEKKO, FRAKTOR, PEKKO, FRAKTOR]);
-  assert_eq!([0, 1, 2, 3].map(|index| order(1, index)[0]), [PEKKO, FRAKTOR, PEKKO, FRAKTOR]);
+  assert_eq!([1, 2, 3, 4].map(|round| order(Suite::Classic, round, 0)[0]), [PEKKO, FRAKTOR, PEKKO, FRAKTOR]);
+  assert_eq!([0, 1, 2, 3].map(|index| order(Suite::Classic, 1, index)[0]), [PEKKO, FRAKTOR, PEKKO, FRAKTOR]);
 }
 
 fn printed() -> Value {
@@ -52,15 +55,24 @@ fn a_trial_that_did_other_work_is_refused() {
 }
 
 #[test]
+fn a_trial_of_the_other_suite_is_refused() {
+  let refusal = read_output(&Plan::SMOKE, Suite::Typed.pekko(), "ping_pong", &printed().to_string());
+  assert_eq!(refusal, Err("the trial printed the figures of \"pekko_classic_jvm\"/\"ping_pong\"".into()));
+}
+
+#[test]
 fn every_trial_of_fraktor_prints_what_the_driver_reads() {
-  for name in SCENARIOS.iter().map(|scenario| scenario.id).chain([RESOURCES]) {
-    let steps = Cell::new(0);
-    let output = trial::run(name, &Plan::SMOKE, &|| steps.set(steps.get() + 1)).expect("run the trial");
-    // The start, the end and every batch. `resources` runs two batches and holds idle actors, whose
-    // start and end count.
-    let batches = if name == RESOURCES { 2 } else { Plan::SMOKE.warm_up_batches + Plan::SMOKE.measured_batches() };
-    let held = if name == RESOURCES { 2 } else { 0 };
-    assert_eq!(steps.get(), 2 + batches + held, "{name}");
-    read_output(&Plan::SMOKE, FRAKTOR, name, &output.to_string()).unwrap_or_else(|error| panic!("{name}: {error}"));
+  for suite in [Suite::Classic, Suite::Typed] {
+    for name in SCENARIOS.iter().map(|scenario| scenario.id).chain([RESOURCES]) {
+      let steps = Cell::new(0);
+      let output = trial::run(suite, name, &Plan::SMOKE, &|| steps.set(steps.get() + 1)).expect("run the trial");
+      // The start, the end and every batch. `resources` runs two batches and holds idle actors, whose
+      // start and end count.
+      let batches = if name == RESOURCES { 2 } else { Plan::SMOKE.warm_up_batches + Plan::SMOKE.measured_batches() };
+      let held = if name == RESOURCES { 2 } else { 0 };
+      assert_eq!(steps.get(), 2 + batches + held, "{suite:?} {name}");
+      read_output(&Plan::SMOKE, suite.fraktor(), name, &output.to_string())
+        .unwrap_or_else(|error| panic!("{suite:?} {name}: {error}"));
+    }
   }
 }

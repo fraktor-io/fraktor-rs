@@ -29,6 +29,7 @@ object DependencyAudit {
     ("BSD 3-clause", "opensource.org/licenses/BSD-3-Clause") -> "BSD-3-Clause",
     ("The BSD License", "opensource.org/licenses/BSD-3-Clause") -> "BSD-3-Clause",
     ("The MIT License", "jsoup.org/license") -> "MIT",
+    ("MIT", "opensource.org/license/mit") -> "MIT",
     ("MIT License", "www.opensource.org/licenses/mit-license.php") -> "MIT",
     ("MIT-0", "spdx.org/licenses/MIT-0.html") -> "MIT-0"
   )

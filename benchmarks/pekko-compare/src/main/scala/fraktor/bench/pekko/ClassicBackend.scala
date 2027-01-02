@@ -10,16 +10,19 @@ import com.typesafe.config.ConfigFactory
 import org.apache.pekko.actor.{ Actor, ActorRef, ActorSystem, AllDeadLetters, Props, SupervisorStrategy }
 import org.apache.pekko.pattern.gracefulStop
 
-private final case class SpawnBatch(actors: Vector[ActorInit], reply: BlockingQueue[Vector[ActorRef]])
+private final case class SpawnBatch(actors: Vector[ActorInit], reply: BlockingQueue[Vector[Address]])
 
 private final class Guardian(worker: ActorInit => Worker) extends Actor:
   override val supervisorStrategy: SupervisorStrategy = SupervisorStrategy.stoppingStrategy
 
   override def receive: Receive = { case SpawnBatch(actors, reply) =>
-    reply.put(actors.map(init => context.actorOf(Props(worker(init)))))
+    reply.put(actors.map(init => context.actorOf(Props(WorkerActor(worker(init))))))
   }
 
-private final case class ReadUndelivered(reply: BlockingQueue[Long])
+private final class WorkerActor(worker: Worker) extends Actor:
+  override def receive: Receive = { case work: Work => if worker.receive(work) then context.stop(self) }
+
+  override def postStop(): Unit = worker.stopped()
 
 private final class DeadLetterCounter extends Actor:
   private var undelivered = 0L
@@ -38,8 +41,8 @@ final class ClassicBackend(timeout: FiniteDuration, worker: ActorInit => Worker 
   private val deadLetters = system.actorOf(Props(DeadLetterCounter()))
   system.eventStream.subscribe(deadLetters, classOf[AllDeadLetters])
 
-  override def spawnBatch(actors: Vector[ActorInit]): Vector[ActorRef] =
-    val reply = replies[Vector[ActorRef]]()
+  override def spawnBatch(actors: Vector[ActorInit]): Vector[Address] =
+    val reply = replies[Vector[Address]]()
     guardian.tell(SpawnBatch(actors, reply), ActorRef.noSender)
     awaitReply(reply, "spawn", timeout)
 
@@ -54,15 +57,13 @@ final class ClassicBackend(timeout: FiniteDuration, worker: ActorInit => Worker 
     finally Await.result(system.terminate(), timeout): Unit
 
 private object ClassicBackend:
+  /** The class path holds `pekko-actor-typed`, whose `reference.conf` adds typed extensions and another logger to every
+    * actor system. This takes both out again, as in an application that uses classic actors only. What remains are
+    * the serializers that the file registers, and no trial serializes anything.
+    */
   private val config = ConfigFactory
     .parseString("""
-      pekko.loglevel = OFF
-      pekko.stdout-loglevel = OFF
-      pekko.log-dead-letters = off
-      pekko.actor.default-dispatcher {
-        executor = fork-join-executor
-        fork-join-executor { parallelism-min = 1, parallelism-max = 1 }
-        throughput = 5
-      }
+      pekko.library-extensions = ["org.apache.pekko.serialization.SerializationExtension$"]
+      pekko.use-slf4j = off
     """)
-    .withFallback(ConfigFactory.load())
+    .withFallback(Backend.config)
