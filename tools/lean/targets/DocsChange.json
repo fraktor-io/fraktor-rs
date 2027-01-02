@@ -2,7 +2,8 @@
   "rust_paths": [
     "tools/xtask/xtask-domain/Cargo.toml",
     "tools/xtask/xtask-domain/src/docs_change.rs",
-    "tools/xtask/xtask-domain/src/selection.rs"
+    "tools/xtask/xtask-domain/src/selection.rs",
+    "tools/xtask/specs/boundary/docs_change_boundary.qnt"
   ],
   "src_dir": "tooling",
   "lean_paths": [

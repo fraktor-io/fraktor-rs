@@ -1,0 +1,18 @@
+{
+  "spec": "tools/xtask/specs/boundary/docs_change_boundary.qnt",
+  "source": "tools/xtask/tests/docs_change_mbt.rs",
+  "layer": "domain",
+  "target_crate": "xtask-domain",
+  "target_files": [
+    "tools/xtask/xtask-domain/src/docs_change.rs",
+    "tools/xtask/xtask-domain/src/selection.rs"
+  ],
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "docs_change_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "test": "accept_the_page_of_a_crate_diverges",
+  "role": "negative",
+  "negative_controls": []
+}
