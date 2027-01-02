@@ -47,7 +47,7 @@ impl<T: Send + 'static> CallbackShared<T> {
   }
 
   pub(crate) fn detached() -> StreamError {
-    StreamError::no_stack_trace(StreamDetachedError)
+    StreamError::no_stack_trace(StreamDetachedError::default())
   }
 
   pub(crate) fn phase(&self) -> AsyncCallbackPhase {

@@ -39,7 +39,7 @@ impl<T> Drop for InboxOffer<T> {
   fn drop(&mut self) {
     if let Some((element, promise)) = self.0.take() {
       release(element);
-      promise.complete(Err(StreamError::no_stack_trace(StreamDetachedError)));
+      promise.complete(Err(StreamError::no_stack_trace(StreamDetachedError::default())));
     }
   }
 }

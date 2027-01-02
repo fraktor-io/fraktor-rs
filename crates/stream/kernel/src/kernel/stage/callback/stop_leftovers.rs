@@ -16,7 +16,7 @@
 
 //! What one async callback held when its stage stopped (`GraphStageLogic.afterPostStop`).
 
-use super::{CallbackShared, FeedbackPromise, PendingWakers};
+use super::{FeedbackPromise, PendingWakers};
 use crate::kernel::error::StreamError;
 use alloc::{boxed::Box, vec::Vec};
 
@@ -40,26 +40,25 @@ impl StopLeftovers {
     Self { waiting, held }
   }
 
-  /// Fails the waiting feedbacks, releases the stage's remaining async resources and callback
-  /// state, then notifies the waiters
-  /// (`afterPostStop`, `GraphStage.scala:1654-1667`).
+  /// Fails every waiting feedback with the one error that `detached` makes, releases what the
+  /// stage and its callbacks still hold, then notifies the waiters
+  /// (`afterPostStop`, `GraphStage.scala:1662-1665`).
   ///
   /// `outcome` keeps the first panic of a destructor. Such a panic stops nothing here.
   pub(crate) fn release(
     all: Vec<Self>,
+    detached: impl FnOnce() -> StreamError,
     outcome: &mut Result<(), StreamError>,
     release_stage: impl FnOnce(&mut Result<(), StreamError>),
   ) {
     let mut notify = PendingWakers::new();
-    let mut held = Vec::with_capacity(all.len());
-    for leftovers in all {
-      for promise in &leftovers.waiting {
-        notify.push(promise.settle(Err(CallbackShared::<()>::detached())));
-      }
-      held.push(leftovers.held);
+    let mut waiting = all.iter().flat_map(|leftovers| &leftovers.waiting).peekable();
+    if waiting.peek().is_some() {
+      let error = detached();
+      waiting.for_each(|promise| notify.push(promise.settle(Err(error.clone()))));
     }
     release_stage(outcome);
-    held.into_iter().for_each(|release| release(outcome));
+    all.into_iter().for_each(|leftovers| (leftovers.held)(outcome));
     drop(notify);
   }
 }
