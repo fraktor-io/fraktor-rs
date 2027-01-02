@@ -7,7 +7,7 @@ use std::{env::var, fs, process::Command, thread::available_parallelism};
 use serde_json::{json, Map, Value};
 
 use super::{
-  plan::{Plan, Scenario, IMPLEMENTATIONS, RESOURCES, SCENARIOS},
+  plan::{Plan, Scenario, Suite, RESOURCES, SCENARIOS},
   runner::Trial,
   sample_statistics::{distribution, percentile, DISTRIBUTION},
 };
@@ -92,10 +92,11 @@ fn scenario_row(plan: &Plan, trials: &[Trial], scenario: &Scenario, implementati
 }
 
 /// The content of `results.json`: the time or the rate of every scenario.
-pub(super) fn results(plan: &Plan, trials: &[Trial], machine: &Value) -> Value {
+pub(super) fn results(plan: &Plan, suites: &[Suite], trials: &[Trial], machine: &Value) -> Value {
   let mut document = machine.clone();
-  document["results"] = IMPLEMENTATIONS
+  document["results"] = suites
     .iter()
+    .flat_map(|suite| suite.implementations())
     .flat_map(|name| SCENARIOS.iter().map(move |scenario| scenario_row(plan, trials, scenario, name)))
     .collect();
   document
@@ -165,10 +166,13 @@ fn metric_row(trials: &[Trial], metric: &Metric, implementation: &str) -> Value 
 }
 
 /// The content of `resource-results.json`: memory and CPU time.
-pub(super) fn resource_results(plan: &Plan, trials: &[Trial]) -> Value {
+pub(super) fn resource_results(plan: &Plan, suites: &[Suite], trials: &[Trial]) -> Value {
   let rows: Vec<Value> = metrics(plan)
     .iter()
-    .flat_map(|metric| IMPLEMENTATIONS.map(|implementation| metric_row(trials, metric, implementation)))
+    .flat_map(|metric| {
+      let implementations = suites.iter().flat_map(|suite| suite.implementations());
+      implementations.map(move |implementation| metric_row(trials, metric, implementation))
+    })
     .collect();
   json!({
     "settings": {

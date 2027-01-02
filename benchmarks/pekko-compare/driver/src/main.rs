@@ -13,7 +13,7 @@ use std::{
 };
 
 #[path = "../../../actor-compare/benches/actor_compare/fraktor_backend.rs"]
-#[expect(dead_code, reason = "only the classic backend on the std executor is measured")]
+#[expect(dead_code, reason = "only the std executor of the default dispatcher is measured")]
 mod fraktor_backend;
 mod plan;
 #[path = "../../../actor-compare/src/bin/resource_compare/process_usage.rs"]
@@ -31,7 +31,7 @@ mod scenarios;
 mod trial;
 mod watchdog;
 
-use plan::Plan;
+use plan::{Plan, Suite};
 use report::{failures, machine, resource_results, results};
 use runner::{run_all, Jvm};
 use watchdog::Watchdog;
@@ -40,21 +40,27 @@ use watchdog::Watchdog;
 /// timeouts in a row, so that a missing reply is reported as such. `Main.scala` has the same limit.
 const STALL_LIMIT: Duration = Duration::from_secs(90);
 
-const USAGE: &str = "usage: fraktor-pekko-compare-driver [--smoke] (--classpath <file> --out <dir> | --trial <name>)";
+const USAGE: &str = "usage: fraktor-pekko-compare-driver [--smoke] [--suite classic|typed|all] \
+                     (--classpath <file> --out <dir> | --trial <name>)";
 
 struct Options {
   smoke: bool,
+  suites: &'static [Suite],
   trial: Option<String>,
   classpath: Option<PathBuf>,
   out: Option<PathBuf>,
 }
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
-  let mut options = Options { smoke: false, trial: None, classpath: None, out: None };
+  let mut options = Options { smoke: false, suites: &[Suite::Classic], trial: None, classpath: None, out: None };
   while let Some(arg) = args.next() {
     let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value\n{USAGE}"));
     match arg.as_str() {
       | "--smoke" => options.smoke = true,
+      | "--suite" => {
+        let name = value()?;
+        options.suites = Suite::select(&name).ok_or_else(|| format!("unknown suite {name:?}\n{USAGE}"))?;
+      },
       | "--trial" => options.trial = Some(value()?),
       | "--classpath" => options.classpath = Some(value()?.into()),
       | "--out" => options.out = Some(value()?.into()),
@@ -64,16 +70,16 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
   Ok(options)
 }
 
-fn compare(plan: &Plan, classpath: &Path, out: &Path) -> Result<(), String> {
+fn compare(plan: &Plan, suites: &[Suite], classpath: &Path, out: &Path) -> Result<(), String> {
   let java_home = var("JAVA_HOME").map_err(|_| "JAVA_HOME must name a JDK 25")?;
   let machine = machine()?;
   let classpath = fs::read_to_string(classpath).map_err(|error| format!("{}: {error}", classpath.display()))?;
-  let trials = run_all(plan, &Jvm::new(Path::new(&java_home), classpath))?;
+  let trials = run_all(plan, &Jvm::new(Path::new(&java_home), classpath), suites)?;
   fs::create_dir_all(out).map_err(|error| format!("{}: {error}", out.display()))?;
   let documents = [
     ("trials.json", trials.iter().map(|trial| trial.json()).collect()),
-    ("results.json", results(plan, &trials, &machine)),
-    ("resource-results.json", resource_results(plan, &trials)),
+    ("results.json", results(plan, suites, &trials, &machine)),
+    ("resource-results.json", resource_results(plan, suites, &trials)),
   ];
   for (name, document) in documents {
     let path = out.join(name);
@@ -89,17 +95,17 @@ fn compare(plan: &Plan, classpath: &Path, out: &Path) -> Result<(), String> {
 fn run() -> Result<(), String> {
   let options = parse(args().skip(1))?;
   let plan = if options.smoke { Plan::SMOKE } else { Plan::FULL };
-  match (options.trial, options.classpath, options.out) {
-    | (Some(name), None, None) => {
+  match (options.suites, options.trial, options.classpath, options.out) {
+    | ([suite], Some(name), None, None) => {
       let watchdog = Arc::new(Watchdog::new(STALL_LIMIT));
       watchdog.watch(|| {
         eprintln!("the trial made no progress for {STALL_LIMIT:?}");
         exit(1);
       });
-      println!("{}", trial::run(&name, &plan, &|| watchdog.progress())?);
+      println!("{}", trial::run(*suite, &name, &plan, &|| watchdog.progress())?);
       Ok(())
     },
-    | (None, Some(classpath), Some(out)) => compare(&plan, &classpath, &out),
+    | (suites, None, Some(classpath), Some(out)) => compare(&plan, suites, &classpath, &out),
     | _ => Err(USAGE.into()),
   }
 }
@@ -113,3 +119,7 @@ fn main() -> ExitCode {
     },
   }
 }
+
+#[cfg(test)]
+#[path = "main_test.rs"]
+mod tests;

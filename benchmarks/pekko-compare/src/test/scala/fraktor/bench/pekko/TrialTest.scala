@@ -61,25 +61,26 @@ final class TrialTest extends AnyFunSuite:
     assert(message.startsWith(s"not steady after $limit: throughput spread is "), message)
   }
 
-  test("a scenario trial prints valid JSON with samples and CPU, GC and warm-up figures") {
-    val json = parsed(Trial.run("tell_throughput", plan, timeout, () => (), () => ClassicBackend(timeout)))
-    assert(json.root.keySet.asScala == Set("implementation", "trial", "samples_ns", "figures", "jvm"))
-    assert(json.getString("implementation") == "pekko_classic_jvm")
-    assert(json.getString("trial") == "tell_throughput")
-    assert(json.getDoubleList("samples_ns").size == 3)
-    val time = Set("measured_batches", "wall_ns", "cpu_user_ns", "cpu_system_ns", "warm_up_windows", "warm_up_ms")
-    assert(json.getConfig("figures").root.keySet.asScala == time ++ Set("gc_count", "gc_time_ms", "jit_time_ms"))
-    assert(json.getDouble("figures.cpu_user_ns") + json.getDouble("figures.cpu_system_ns") > 0)
-  }
+  for (suite, name) <- Seq(Suite.Classic -> "pekko_classic_jvm", Suite.Typed -> "pekko_typed_jvm") do
+    test(s"$name: a scenario trial prints valid JSON with samples and CPU, GC and warm-up figures") {
+      val json = parsed(Trial.run("tell_throughput", plan, timeout, () => (), () => suite.start(timeout)))
+      assert(json.root.keySet.asScala == Set("implementation", "trial", "samples_ns", "figures", "jvm"))
+      assert(json.getString("implementation") == name)
+      assert(json.getString("trial") == "tell_throughput")
+      assert(json.getDoubleList("samples_ns").size == 3)
+      val time = Set("measured_batches", "wall_ns", "cpu_user_ns", "cpu_system_ns", "warm_up_windows", "warm_up_ms")
+      assert(json.getConfig("figures").root.keySet.asScala == time ++ Set("gc_count", "gc_time_ms", "jit_time_ms"))
+      assert(json.getDouble("figures.cpu_user_ns") + json.getDouble("figures.cpu_system_ns") > 0)
+    }
 
-  test("the resources trial prints the RSS and the idle CPU load") {
-    val json = parsed(Trial.run("resources", plan, timeout, () => (), () => ClassicBackend(timeout)))
-    assert(json.getDoubleList("samples_ns").isEmpty)
-    // A wrong unit would be off by a factor of 1024.
-    val rss = json.getDouble("figures.max_rss_kib")
-    assert(rss > 10 * 1024 && rss < 4 * 1024 * 1024)
-    assert(json.getDouble("figures.idle_cpu_pct") >= 0)
-  }
+    test(s"$name: the resources trial prints the RSS and the idle CPU load") {
+      val json = parsed(Trial.run("resources", plan, timeout, () => (), () => suite.start(timeout)))
+      assert(json.getDoubleList("samples_ns").isEmpty)
+      // A wrong unit would be off by a factor of 1024.
+      val rss = json.getDouble("figures.max_rss_kib")
+      assert(rss > 10 * 1024 && rss < 4 * 1024 * 1024)
+      assert(json.getDouble("figures.idle_cpu_pct") >= 0)
+    }
 
   test("a figure that JSON cannot hold is refused") {
     val trial = Trial("x", "y", Vector.empty, Vector("idle_cpu_pct" -> Double.NaN), Vector.empty)
@@ -99,12 +100,27 @@ final class TrialTest extends AnyFunSuite:
     assert(watchdog.remaining == Duration.Zero)
   }
 
-  for name <- Scenario.values.map(_.id) :+ "resources" do
-    test(s"the trial $name reports its progress") {
+  for
+    suite <- Suite.values
+    name <- Scenario.values.map(_.id) :+ "resources"
+  do
+    test(s"the ${suite.id} trial $name reports its progress") {
       var calls = 0
-      Trial.run(name, oneBatchPerWindow, timeout, () => calls += 1, () => ClassicBackend(timeout))
+      Trial.run(name, oneBatchPerWindow, timeout, () => calls += 1, () => suite.start(timeout))
       // The start, the end, and every batch, or for `resources` two batches and the idle actors.
       assert(calls == 2 + (if name == "resources" then 2 + 1 else batchesOfSampler))
+    }
+
+  test("the command line names the trial, its size and the suite") {
+    assert(Main.parse(Seq("ping_pong")).contains(("ping_pong", Plan.Full, Suite.Classic)))
+    assert(Main.parse(Seq("--smoke", "resources")).contains(("resources", Plan.Smoke, Suite.Classic)))
+    for args <- Seq(Seq("--suite", "typed", "--smoke"), Seq("--smoke", "--suite", "typed")) do
+      assert(Main.parse(args :+ "ping_pong").contains(("ping_pong", Plan.Smoke, Suite.Typed)))
+  }
+
+  for args <- Seq("", "--smoke", "--suite typed", "--suite other ping_pong", "--other ping_pong", "ping_pong resources") do
+    test(s"the command line [$args] is refused") {
+      assert(Main.parse(args.split(" ").toSeq.filter(_.nonEmpty)).isEmpty)
     }
 
   test("the watchdog waits while there is progress and then reports the stall once") {

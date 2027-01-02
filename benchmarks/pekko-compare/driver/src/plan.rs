@@ -2,9 +2,49 @@
 
 use std::time::Duration;
 
-pub(super) const FRAKTOR: &str = "fraktor_classic_std";
-pub(super) const PEKKO: &str = "pekko_classic_jvm";
-pub(super) const IMPLEMENTATIONS: [&str; 2] = [FRAKTOR, PEKKO];
+/// The API of the actors that a trial uses. `Suite` in `Main.scala` is the same for the JVM.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Suite {
+  Classic,
+  Typed,
+}
+
+impl Suite {
+  /// The suites that the value of `--suite` names.
+  pub fn select(name: &str) -> Option<&'static [Self]> {
+    match name {
+      | "classic" => Some(&[Self::Classic]),
+      | "typed" => Some(&[Self::Typed]),
+      | "all" => Some(&[Self::Classic, Self::Typed]),
+      | _ => None,
+    }
+  }
+
+  pub const fn id(self) -> &'static str {
+    match self {
+      | Self::Classic => "classic",
+      | Self::Typed => "typed",
+    }
+  }
+
+  pub const fn fraktor(self) -> &'static str {
+    match self {
+      | Self::Classic => "fraktor_classic_std",
+      | Self::Typed => "fraktor_typed_std",
+    }
+  }
+
+  pub const fn pekko(self) -> &'static str {
+    match self {
+      | Self::Classic => "pekko_classic_jvm",
+      | Self::Typed => "pekko_typed_jvm",
+    }
+  }
+
+  pub const fn implementations(self) -> [&'static str; 2] {
+    [self.fraktor(), self.pekko()]
+  }
+}
 
 /// The trial that measures memory and idle CPU instead of a scenario.
 pub(super) const RESOURCES: &str = "resources";
