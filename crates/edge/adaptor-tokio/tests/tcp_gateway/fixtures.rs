@@ -127,7 +127,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> StreamDevice<S> {
       if let Some(frame) = self.decoder.next_frame().expect("valid frame from gateway") {
         return Some(frame);
       }
-      let mut buf = [0_u8; 1024];
+      let mut buf = vec![0_u8; 1024];
       match within_deadline("read frame", self.stream.read(&mut buf)).await {
         | Ok(0) => return None,
         | Ok(count) => self.decoder.push(&buf[..count]),
@@ -236,12 +236,12 @@ pub(crate) async fn connect_tls(
   addr: SocketAddr,
   client_config: Arc<ClientConfig>,
   sni: &str,
-) -> StreamDevice<TlsStream<TcpStream>> {
+) -> StreamDevice<Box<TlsStream<TcpStream>>> {
   let tcp = within_deadline("tcp connect", TcpStream::connect(addr)).await.expect("tcp connect");
   let connector = TlsConnector::from(client_config);
   let server_name = ServerName::try_from(sni.to_owned()).expect("valid SNI");
   let tls = within_deadline("tls handshake", connector.connect(server_name, tcp)).await.expect("tls connect");
-  StreamDevice::new(tls)
+  StreamDevice::new(Box::new(tls))
 }
 
 pub(crate) async fn lookup_device(hub: &ActorRef, id: &str) -> Option<ActorRef> {

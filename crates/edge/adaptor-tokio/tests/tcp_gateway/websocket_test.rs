@@ -55,7 +55,7 @@ async fn received(inbound: &mut Inbound) -> (ActorRef, EdgeMessage) {
   within_deadline("a message from a device", inbound.recv()).await.expect("the receiver runs")
 }
 
-async fn connect_wss(address: SocketAddr, tls: &TlsFixture, name: &str) -> WebSocketDevice<TlsStream<TcpStream>> {
+async fn connect_wss(address: SocketAddr, tls: &TlsFixture, name: &str) -> WebSocketDevice<Box<TlsStream<TcpStream>>> {
   WebSocketDevice::upgrade(connect_tls(address, Arc::clone(&tls.client_config), name).await.stream).await
 }
 

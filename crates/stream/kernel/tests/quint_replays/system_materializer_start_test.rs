@@ -159,7 +159,7 @@ fn tokio_system_without_prerequisites_awaits_the_supervisor_that_the_guardian_st
 }
 
 /// Starts a system on `handle` from nothing but its runtime, and creates materializers at once.
-fn start_from_an_empty_setup(handle: &Handle) -> (ActorSystem, [StreamMaterializer; 3]) {
+fn start_from_an_empty_setup(handle: &Handle) -> (ActorSystem, Vec<StreamMaterializer>) {
   let setup = TokioRuntimeSetup::new(handle.clone());
   let system = ActorSystem::create_with_setup("TokioEmptySetup", setup).expect("the system starts");
   assert!(
@@ -171,12 +171,12 @@ fn start_from_an_empty_setup(handle: &Handle) -> (ActorSystem, [StreamMaterializ
   let named = sys_mat
     .create_additional_system_materializer_with_attributes(Attributes::name("named"))
     .expect("additional materializer with attributes");
-  (system, [sys_mat.materializer().clone(), additional, named])
+  (system, vec![sys_mat.materializer().clone(), additional, named])
 }
 
 /// The default dispatcher runs the graphs, on the workers of a runtime with several. The wait for them
 /// must leave the runtime its workers.
-async fn assert_runs_graphs_and_ends((system, materializers): (ActorSystem, [StreamMaterializer; 3])) {
+async fn assert_runs_graphs_and_ends((system, materializers): (ActorSystem, Vec<StreamMaterializer>)) {
   for materializer in materializers {
     let (graph, started) = build_keep_going_graph();
     materializer.materialize_graph(&graph).expect("the materializer runs a graph");
