@@ -20,6 +20,15 @@ A parameter that owns a user value is a finding when the body has an operation o
 | `.catch_send(..)`, `.refuse_late_on_unwind(..)` | It may drop the closure it gets without a call, or throw its panic again |
 | `assert!`, `assert_eq!`, `assert_ne!`, `panic!`, only for a parameter that is first called inside a guard, as in `DropOneByOne(Some(body(self)))` | The guard gets the result of `body`, and not `body` itself. `drop-isolated-local` takes that for a guard of `body`, and its rows cannot grow |
 
+A guard that a `move` closure makes does not exist until somebody calls the closure, and the closure holds the raw value until then. Such a guard counts only for an operation that is in a `move` closure as well. A guard around the whole closure counts.
+
+| Written | Verdict |
+|---|---|
+| `let task = move \|\| { let f = UserValue::new(f); .. }; value.clone();` | One finding |
+| `let f = UserValue::new(f); let task = move \|\| ..; value.clone();` | Clean |
+| `let task = UserValue::new(move \|\| f()); value.clone();` | Clean |
+| `spawn(move \|\| { let f = UserValue::new(f); .. resume_unwind(failure) })` | Clean |
+
 There is one finding for each parameter, which names the first operation. The order in the source counts, not what runs. A parameter that is itself the argument of the rethrow, as in `resume_unwind(payload)`, does not count for that operation.
 
 ## How to fix it
@@ -42,6 +51,7 @@ The rule shares `tools/syn-check/drop-isolation.lock` with the other drop isolat
 ## What it does not see
 
 - A `Clone` of anything else, such as a field, a local variable, or an element of a collection. Most calls of `.clone()` copy a handle such as `Arc`, `ActorRef` or `Message`, and the text does not tell which one runs code of the user. Counting each of them reported almost 400 more.
+- An assertion in front of the call of a `move` closure that makes the only guard, as in `let task = move || { let f = UserValue::new(f); .. }; assert!(..);`. `drop-isolated-local` takes that for a guard of `f`.
 - A catcher that does not throw again, such as `catch_unwind` or `StreamError::catching`. A value that its closure owns can still meet a panic of that closure.
 - A local variable, the value in `self`, and a value that leaves its guard and then meets a panic. `lend_out` and `take` in `carried/message.rs` and `into_value` in `lent_message.rs` take no such parameter, so only review covers them.
 - A `Clone` that reads the same message again while it is lent, as in `message_cast.rs`. That ends in a wait and not in a second panic.

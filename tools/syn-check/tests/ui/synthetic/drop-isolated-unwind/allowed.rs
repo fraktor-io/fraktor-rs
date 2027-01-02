@@ -62,4 +62,24 @@ impl<T: Clone, K, N: Copy> Stage<T, K, N> {
     config.copy();
     self.keep(kept);
   }
+
+  // A guard in front of the closure, and one around it
+  fn guarded_for_a_closure(value: &T, f: impl FnOnce()) {
+    let f = UserValue::new(f);
+    let task = move || (f.into_inner())();
+    value.clone();
+  }
+
+  fn guarded_with_its_closure(value: &T, f: impl FnOnce()) {
+    let task = UserValue::new(move || f());
+    value.clone();
+  }
+
+  // The panic starts in the closure, behind the guard
+  fn guards_and_throws_in_a_closure(f: impl FnMut()) {
+    spawn(move || {
+      let mut f = UserValue::new(f);
+      catch_unwind(AssertUnwindSafe(|| f.call())).unwrap_or_else(|failure| resume_unwind(failure));
+    });
+  }
 }

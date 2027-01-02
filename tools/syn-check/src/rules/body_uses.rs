@@ -32,6 +32,8 @@ enum FirstUse {
   Guarded,
   /// Inside the argument of a guard, as the function of a call. The guard gets the result, and not the function.
   CalledInGuard,
+  /// In a `move` closure that is itself inside the argument of a guard. Only `Body::with_captures` tells it apart.
+  TakenInGuard,
 }
 
 /// What the tokens of a function body say, read from top to bottom.
@@ -49,6 +51,8 @@ pub(super) struct Body {
   guards: usize,
   /// Whether a name in a `move` closure is used as it is, whatever guard is inside or around the closure.
   takes_captures: bool,
+  /// Whether the current expression is in a `move` closure that a guard is around.
+  in_guarded_closure: bool,
   /// Each plain name that is used, and where its first use is.
   first_uses: BTreeMap<String, FirstUse>,
 }
@@ -61,7 +65,7 @@ impl Body {
   }
 
   /// Reads the names in a `move` closure as what the closure takes. A guard inside does not exist before a call of the
-  /// closure, and one around the closure drops all that it took in one go.
+  /// closure, and one around the closure drops all that it took in one go, so neither keeps a value by itself.
   pub(super) fn with_captures(block: &Block) -> Self {
     let mut body = Self { takes_captures: true, ..Self::default() };
     body.visit_block(block);
@@ -83,6 +87,11 @@ impl Body {
     self.first_uses.get(name) == Some(&FirstUse::Guarded)
   }
 
+  /// Whether the first use of `name` is in a `move` closure that goes into a guard, as in `UserValue::new(move || f())`.
+  pub(super) fn is_taken_in_guard_first(&self, name: &str) -> bool {
+    self.first_uses.get(name) == Some(&FirstUse::TakenInGuard)
+  }
+
   fn use_macro(&mut self, name: &Ident) {
     self.panics |= is_any(name, &PANICKING_MACROS);
     if is_any(name, &ASSERTIONS) {
@@ -97,7 +106,11 @@ impl Body {
   }
 
   fn use_name(&mut self, name: String) {
-    let first_use = if self.guards > 0 { FirstUse::Guarded } else { FirstUse::Open };
+    let first_use = match self.guards {
+      | 0 if self.in_guarded_closure => FirstUse::TakenInGuard,
+      | 0 => FirstUse::Open,
+      | _ => FirstUse::Guarded,
+    };
     self.first_uses.entry(name).or_insert(first_use);
   }
 
@@ -157,7 +170,9 @@ impl<'ast> Visit<'ast> for Body {
       return visit::visit_expr_closure(self, closure);
     }
     let guards = std::mem::take(&mut self.guards);
+    self.in_guarded_closure = guards > 0;
     self.read_tokens(closure.body.to_token_stream());
+    self.in_guarded_closure = false;
     self.guards = guards;
   }
 

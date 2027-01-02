@@ -2,7 +2,7 @@
 //! `drop-isolated-unwind`: a function guards the user values it takes before it clones one, throws a panic again, or
 //! hands a closure to a sender that does. The reasons, the tables and the limits are in `notes/drop-isolated-unwind.md`.
 use syn::{
-  Expr, ExprCall, ExprMethodCall, FnArg, Ident, Item, Macro, Pat, Type,
+  Expr, ExprCall, ExprClosure, ExprMethodCall, FnArg, Ident, Item, Macro, Pat, Type,
   visit::{self, Visit},
 };
 
@@ -55,17 +55,24 @@ impl Rule for DropIsolatedUnwind {
 }
 
 fn check(function: &Function<'_>, sink: &mut Sink) {
-  let mut unwinds = Unwinds { cloneable: cloneable_params(function), found: Vec::new() };
+  let mut unwinds = Unwinds { cloneable: cloneable_params(function), ..Unwinds::default() };
   unwinds.visit_block(function.block);
   let body = Body::of(function.block);
+  let captures = Body::with_captures(function.block);
   for param in function.user_params() {
     let name = param_name(param);
+    if captures.is_kept_first(&name) || captures.is_taken_in_guard_first(&name) {
+      continue;
+    }
+    // A guard that only a `move` closure makes exists for what runs in a closure, and not for what runs before a call.
+    let is_kept_in_closure = body.is_kept_first(&name);
     // What is thrown again is no longer held.
-    let unwind = unwinds.found.iter().find(|unwind| unwind.thrown.as_ref() != Some(&name));
+    let holds = |unwind: &&Unwind| unwind.thrown.as_ref() != Some(&name) && !(is_kept_in_closure && unwind.in_closure);
+    let unwind = unwinds.found.iter().find(holds);
     // `drop-isolated-local` takes a call inside a guard for a guard of the function, so its assertions count here.
     let assertion = body.asserts.as_ref().filter(|_| body.is_called_in_guard_first(&name));
     let operation = unwind.map(|unwind| &unwind.operation).or(assertion);
-    if let Some(operation) = operation.filter(|_| !body.is_kept_first(&name)) {
+    if let Some(operation) = operation {
       let problem = "does not go into `UserValue::new` or `DropOneByOne` first";
       let message = format!("`{name}` of `{}` {problem}, and `{}` can panic", function.sig.ident, operation);
       sink.report(ast::start(&param.pat), message);
@@ -96,24 +103,42 @@ struct Unwind {
   operation: String,
   /// The plain name that a function of `RETHROWS` gets.
   thrown: Option<String>,
+  /// Whether it is in a `move` closure.
+  in_closure: bool,
 }
 
 /// Collects the operations of one body from top to bottom.
+#[derive(Default)]
 struct Unwinds {
   cloneable: Vec<String>,
   found: Vec<Unwind>,
+  /// Whether the current expression is in a `move` closure.
+  in_closure: bool,
+}
+
+impl Unwinds {
+  fn add(&mut self, operation: String, thrown: Option<String>) {
+    self.found.push(Unwind { operation, thrown, in_closure: self.in_closure });
+  }
 }
 
 impl<'ast> Visit<'ast> for Unwinds {
   /// A nested item is no part of the body. Its functions are checked by themselves.
   fn visit_item(&mut self, _: &'ast Item) {}
 
+  fn visit_expr_closure(&mut self, closure: &'ast ExprClosure) {
+    let is_outside = !self.in_closure && closure.capture.is_some();
+    self.in_closure |= is_outside;
+    visit::visit_expr_closure(self, closure);
+    self.in_closure &= !is_outside;
+  }
+
   fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {
     let is_any = |names: &[&str]| names.iter().any(|name| call.method == name);
     let is_user_clone = is_any(&CLONES)
       && plain_name(&call.receiver).is_some_and(|name| self.cloneable.iter().any(|param| name == param));
     if is_user_clone || is_any(&SENDERS) || call.method == CAST_CLONE && !call.args.is_empty() {
-      self.found.push(Unwind { operation: format!(".{}()", call.method), thrown: None });
+      self.add(format!(".{}()", call.method), None);
     }
     visit::visit_expr_method_call(self, call);
   }
@@ -123,7 +148,7 @@ impl<'ast> Visit<'ast> for Unwinds {
       && let Some(last) = function.path.segments.last().filter(|last| RETHROWS.iter().any(|name| last.ident == name))
     {
       let thrown = call.args.first().and_then(plain_name).map(Ident::to_string);
-      self.found.push(Unwind { operation: format!("{}()", last.ident), thrown });
+      self.add(format!("{}()", last.ident), thrown);
     }
     visit::visit_expr_call(self, call);
   }
