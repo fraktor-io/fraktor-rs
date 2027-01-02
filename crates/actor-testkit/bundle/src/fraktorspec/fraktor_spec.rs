@@ -424,7 +424,10 @@ impl FraktorSpec {
   /// Declares that exception type `child` is a subtype of `parent` for
   /// `EventFilter` cause matching on this spec's event sink registry.
   pub fn declare_cause_subclass(&self, child: impl Into<String>, parent: impl Into<String>) {
-    self.event_registry().declare_cause_subclass(child, parent);
+    // The spec may have no registry, and neither name may panic while that failure unwinds.
+    let (child, parent) = (UserValue::new(child), UserValue::new(parent));
+    let registry = self.event_registry();
+    registry.declare_cause_subclass(child.into_inner(), parent.into_inner());
   }
 
   /// Returns the event sink registry this spec's system publishes to.

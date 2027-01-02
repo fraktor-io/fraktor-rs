@@ -43,6 +43,7 @@ fn testkit_dead_letter_warning_uses_recipient_log_class() {
       registry.unfiltered_dead_letter_warning(&letter, DeadLetterKind::WithoutSender, EventFilterSource::Sink).unwrap();
     assert_eq!(warning.log_source(), recipient.path().to_string());
     assert_eq!(warning.log_class(), log_class);
+    assert_eq!(dropped_warning(&Dropped::new("boom", "full", None, recipient)).log_class(), log_class);
   }
 }
 

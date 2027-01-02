@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::extension::{Extension, ExtensionError, ExtensionId};
 use fraktor_actor_kernel::kernel::actor::logging::LogEvent;
-use fraktor_actor_kernel::kernel::actor::{dead_letter::DeadLetter, UnhandledMessage};
+use fraktor_actor_kernel::kernel::actor::{dead_letter::DeadLetter, Dropped, UnhandledMessage};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 
@@ -113,6 +113,7 @@ impl ExtensionId for EventFilterListenerId {
     let stream = system.event_stream();
     stream.subscribe(Some(listener.clone()), EventClass::of::<DeadLetter>());
     stream.subscribe(Some(listener.clone()), EventClass::of::<UnhandledMessage>());
+    stream.subscribe(Some(listener.clone()), EventClass::of::<Dropped>());
     stream.subscribe(Some(listener), EventClass::of::<dyn LogEvent>());
     Ok(EventFilterListener { bindings })
   }

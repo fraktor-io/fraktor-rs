@@ -190,10 +190,11 @@ impl TestKitBase {
   ///
   /// Mirrors `TestKitBase.remainingOrDefault`: a wait inside `within` uses the
   /// time the scope has left when that is shorter than the wait it asked for.
-  /// Only `expect_no_message`, `receive_one`, and `drive_for` call this, which
-  /// is what `expectMsg` and the no-message check rely on; `await_assert` and
-  /// `eventually` take the `max` they are given and do not use the scope's
-  /// remaining time. Nothing is clamped outside a scope.
+  /// Only `expect_no_message` and `receive_one_settling` call this, which
+  /// is what `expectMsg` and the no-message check rely on; `receive_while`,
+  /// `await_assert`, `eventually`, and `await_cond` take the `max` they are
+  /// given and do not use the scope's remaining time. Nothing is clamped outside
+  /// a scope.
   fn clamp(&self, max: Duration) -> Duration {
     match *self.scope.borrow() {
       | Some(deadline) => max.min(deadline.saturating_duration_since(Instant::now())),
@@ -394,9 +395,9 @@ impl TestKitBase {
   /// from taking messages that are already queued: a wait with no time left
   /// still takes a queued message, as `pollFirst` does in Pekko's `receiveOne`.
   ///
-  /// Pekko's `receiveOne` inside `receiveWhile` does not shorten its wait to
-  /// the `within` deadline; the port's `receive_one` does, so a `max` longer
-  /// than the scope ends at the end of the scope.
+  /// A `max` that is given counts alone, also when the enclosing `within` ends
+  /// before it: `receiveWhile` and its `receiveOne` do not look at the scope
+  /// then (`TestKit.scala:275-280,788-795,844-852`).
   pub(crate) fn receive_while<T>(
     &mut self,
     limits: ReceiveWhile,
@@ -421,7 +422,7 @@ impl TestKitBase {
       if let Some(idle) = limits.idle_limit() {
         wait = wait.min(idle);
       }
-      let mut received = self.receive_one_settling(wait, &mut budget);
+      let mut received = self.receive_one_unclamped(wait, &mut budget);
       let Some(value) = received.as_ref().and_then(|received| pick(received.message())) else {
         // Either nothing came, or `pick` leaves the message to the next wait.
         if let Some(received) = received.take() {
@@ -595,10 +596,11 @@ impl TestKitBase {
 
   /// Runs `assertion` until it stops failing or `max` has passed.
   ///
-  /// Mirrors `TestKitBase.awaitAssert`: the last failure is thrown again when
-  /// the deadline arrives just after a failed attempt, and the successful
-  /// value is returned otherwise. Messages that arrive between attempts are
-  /// delivered, so a probe can observe what the driven actors send.
+  /// Mirrors `TestKitBase.awaitAssert`: the last failure is thrown again, without
+  /// another wait, when the next wait would reach the deadline
+  /// (`TestKit.scala:344-354`), and the successful value is returned otherwise.
+  /// Messages that arrive between attempts are delivered, so a probe can observe
+  /// what the driven actors send.
   pub(crate) fn await_assert<T>(&mut self, max: Duration, interval: Duration, assertion: impl FnMut() -> T) -> T {
     let mut assertion = DropOneByOne(Some(assertion));
     let assertion = assertion.as_mut().expect("nobody else takes the function");
@@ -609,7 +611,6 @@ impl TestKitBase {
         | Ok(value) => return value,
         | Err(failure) => {
           let failure = UserValue::new(failure);
-          self.drive_for(POLL_INTERVAL);
           if Instant::now() + interval >= stop {
             panic::resume_unwind(failure.into_inner());
           }
@@ -692,9 +693,11 @@ impl TestKitBase {
     deadline.saturating_duration_since(Instant::now())
   }
 
-  /// Delivers messages of the system for `max`, stopping at the deadline.
+  /// Delivers messages of the system for `max`.
+  ///
+  /// Stands for the `Thread.sleep` of `awaitAssert` and `awaitCond`, which a
+  /// `within` scope does not shorten (`TestKit.scala:309,352`).
   pub(crate) fn drive_for(&mut self, max: Duration) {
-    let max = self.clamp(max);
     let finish = Instant::now() + max;
     loop {
       if !self.system.run_one() {
@@ -746,7 +749,12 @@ impl TestKitBase {
   /// budget across its waits, so messages that keep arriving after the
   /// deadline cannot keep it settling.
   fn receive_one_settling(&mut self, max: Duration, budget: &mut usize) -> DropOneByOne<Option<ReceivedMessage>> {
-    let max = self.clamp(max);
+    self.receive_one_unclamped(self.clamp(max), budget)
+  }
+
+  /// Does what [`receive_one_settling`](Self::receive_one_settling) does, and
+  /// waits for `max` whatever a `within` scope has left.
+  fn receive_one_unclamped(&mut self, max: Duration, budget: &mut usize) -> DropOneByOne<Option<ReceivedMessage>> {
     self.last_was_no_msg = false;
     let deadline = Instant::now().checked_add(max);
     loop {
