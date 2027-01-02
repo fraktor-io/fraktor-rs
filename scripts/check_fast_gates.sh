@@ -142,8 +142,8 @@ if selected docs; then
     uv run python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv
   queue_task "docs" "tools/license-headers/check_changed_origins.py" \
     uv run --with pyyaml python3 tools/license-headers/check_changed_origins.py
-  queue_task "docs" "scripts/check_pekko_differences.py" \
-    uv run --with pyyaml python3 scripts/check_pekko_differences.py
+  queue_task "docs" "xtask pekko-differences" \
+    cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- pekko-differences
   queue_task "docs" "scripts/quint_lean_inventory.py" \
     uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 4
   queue_task "docs" "scripts/check_lean_axioms_isolation.py" \
@@ -229,8 +229,8 @@ if selected ledger; then
     uv run --with pyyaml python3 ledger/tools/report_ledger_1to1.py check
   queue_task "ledger" "ledger/tools/spec_port_gaps_guard.py" \
     uv run python3 ledger/tools/spec_port_gaps_guard.py
-  queue_task "ledger" "scripts/check_pekko_differences.py" \
-    uv run --with pyyaml python3 scripts/check_pekko_differences.py
+  queue_task "ledger" "xtask pekko-differences" \
+    cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- pekko-differences
   queue_task "ledger" "xtask goal-complete-gate --check-docs" \
     cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs
 fi

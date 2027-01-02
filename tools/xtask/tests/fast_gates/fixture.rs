@@ -26,7 +26,7 @@ pub fn require_call(log: &str, call: &str) {
 pub const GATES: [(&str, &str); 6] = [
   ("public-api", "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- public-api-coverage"),
   ("python", "uv run --with pyyaml python3 scripts/local_rust_pause_guard_test.py"),
-  ("ledger", "uv run --with pyyaml python3 scripts/check_pekko_differences.py"),
+  ("ledger", "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- pekko-differences"),
   (
     "license",
     "uv run python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv",

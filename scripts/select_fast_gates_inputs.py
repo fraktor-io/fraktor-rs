@@ -108,7 +108,6 @@ GATE_INPUTS = {
         "scripts/check_crate_packaging*.py",
         "tools/xtask/crate-boundary-domain/*",
         "tools/xtask/xtask/src/crate_layout.rs",
-        "scripts/check_pekko_differences*.py",
         "scripts/check_public_hygiene*.py",
         "scripts/check_cargo_*.py",
         "scripts/check_ignored_tests*.py",
@@ -187,9 +186,11 @@ GATE_INPUTS = {
         "tools/pekko-source/*",
         ".github/workflows/*",
         ".gitignore",
-        # The Scala-case reader and goal-complete-gate in xtask (#1183, #2150).
+        # The Scala-case reader, goal-complete-gate and pekko-differences in xtask (#1183, #2150, #2164).
         "tools/xtask/ledger-scala-cases-domain/*",
         "tools/xtask/xtask/src/goal_complete_gate*",
+        "tools/xtask/check-domain/src/pekko_differences.rs",
+        "tools/xtask/xtask/src/pekko_differences*",
         "tools/xtask/xtask/src/ledger_scala_cases.rs",
         "tools/xtask/xtask/src/main.rs",
         "tools/xtask/xtask/Cargo.toml",
@@ -404,7 +405,6 @@ SLOW_TEST_INPUTS = {
         "Cargo.toml",
         "*/Cargo.toml",
         "ledger/tools/*",
-        "scripts/check_pekko_differences.py",
         "scripts/check_ignored_tests.py",
         "scripts/retry_backoff.py",
         "scripts/check_direct_spin_mutex.py",

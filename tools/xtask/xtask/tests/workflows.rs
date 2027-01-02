@@ -219,6 +219,7 @@ fn only_xtask_checkers_run_as_cargo() {
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs";
   let src_hygiene = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- src-hygiene";
   let lean_kernel_targets = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-kernel-targets";
+  let pekko_differences = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- pekko-differences";
   let lean_omega = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-omega";
   let typed_context = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- typed-actor-context-tests";
   let install = "cargo install --locked --debug --path tools/xtask/xtask --bin xtask \\";
@@ -241,6 +242,7 @@ fn only_xtask_checkers_run_as_cargo() {
     spec_kind,
     qnt_spec_lint,
     size_cap,
+    pekko_differences,
     goal_complete_gate,
     r"cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask -- --exact \",
     &format!(r#"queue_task "public-api" "xtask public-api-coverage" {public_api}"#),
@@ -256,6 +258,7 @@ fn only_xtask_checkers_run_as_cargo() {
     &format!(r#"queue_task "itf-cache-size-cap" "xtask itf-cache size-cap" {size_cap}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
+    pekko_differences,
     goal_complete_gate,
     src_hygiene,
     typed_context,
@@ -3484,7 +3487,7 @@ PY
         '[ "$1" = install ] && exit 0' '[ "$1" = test ] && exit 0' '[ "$1" = metadata ] && exec "$REAL_CARGO" "$@"' '[ "$1" = run ] || exit 1' \
         'while [ "$1" != -- ]; do shift; done' 'shift' '[ "$1" = public-api-coverage ] && exit 0' \
         '[ "$1" = goal-complete-gate ] && exit 0' '[ "$1" = src-hygiene ] && exit 0' \
-        '[ "$1" = merge-group-split ] && exit 0' '[ "$1" = spec-kind ] && exit 0' \
+        '[ "$1" = pekko-differences ] && exit 0' '[ "$1" = merge-group-split ] && exit 0' '[ "$1" = spec-kind ] && exit 0' \
         '[ "$1" = qnt-spec-lint ] && exit 0' '[ "$1" = typed-actor-context-tests ] && exit 0' 'exec "$XTASK" "$@"' > .git/bin/cargo
       printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
       chmod +x .git/bin/{cargo,uv}

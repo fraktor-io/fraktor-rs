@@ -1,0 +1,25 @@
+{
+  "rust_paths": [
+    "tools/xtask/check-domain/src/pekko_differences.rs",
+    "tools/xtask/xtask/src/pekko_differences.rs",
+    "tools/xtask/xtask/src/pekko_differences/yaml.rs"
+  ],
+  "src_dir": "tooling",
+  "lean_paths": [
+    "tools/lean/tooling/PekkoDifferences.lean",
+    "tools/lean/tooling/PekkoDifferences/*"
+  ],
+  "axioms_file": "tooling/PekkoDifferences/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/check-domain",
+    "start_from": "crate::pekko_differences::place_fault,crate::pekko_differences::is_entry_name,crate::pekko_differences::child_verdict,crate::pekko_differences::field_fault,crate::pekko_differences::standing_fault,crate::pekko_differences::is_temporary_category,crate::pekko_differences::is_closed_status,crate::pekko_differences::is_open_status,crate::pekko_differences::_::exactly,crate::pekko_differences::referenced_issues,crate::pekko_differences::temporary_fault,crate::pekko_differences::is_conflict,crate::pekko_differences::run_verdict,crate::pekko_differences::exit_code",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "PekkoDifferences.llbc",
+    "aeneas_flags": ["-loops-to-rec", "-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/PekkoDifferences/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/PekkoDifferences/Funs.lean"}
+    ]
+  }
+}
