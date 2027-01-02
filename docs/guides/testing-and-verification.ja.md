@@ -117,6 +117,15 @@ MBT のレイヤ別定義基準（案 B）・成立条件・`mbt-replays/*.json`
   - **名前つきの `run` を 1 本ずつ再生する。** `TestConfig` に `max_samples: Some(1)` を指定し、実行例を 1 つにする。短い決まった手順で、壊した規則がただ 1 通りに現れるときに選ぶ。
 - **残る制約**：再生が落ちたとき、最初に報告される実行例は機械で変わりうる。正しい仕様でも同じである。原因を決める前に、すべての実行例の結果を見る。
 
+### キャッシュした ITF トレースを手元にそろえる
+
+キャッシュを使う再生（`FRAKTOR_MBT_MODE=cache`）は `itf-cache/traces/` を読む。各トレースの SHA-256 は `itf-cache/manifests/` に記録してある。次のコマンドは `cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache <コマンド>` で実行する。すべてのオプションは「[ITF トレースのキャッシュ](../../tools/xtask/README.ja.md#itf-トレースのキャッシュ)」にある。
+
+- **トレースが足りない**：`fetch` を実行する。認証情報がなければ公開ミラーから取る。どの取得元にもないトレースを Quint で作るなら `--generate-missing` を、何も送信しないなら `--offline` を付ける。
+- **`[HASH_MISMATCH]` が出た**：手元のトレースか取得したトレースが、記録したものと違う。コマンドは代わりのファイルを書いていない。通すためにハッシュを書き換えてはならない。仕様を変えたのなら `generate` で項目を作り直す。そうでなければ手元のファイルを消して `fetch` を実行する。
+- **仕様を書き換えた変異を加える**：`generate --mutant-edits <json-path> <entry-id>` を実行する。書き換えは項目の `mutant_edits` に残るので、仕様を手で直さなくても同じトレースを作れる。`--mutant-spec` は、文字列の置き換えでは表せない変異だけに使う。
+- **トレースが大きい**：`size-cap` は 1 MiB を超えるトレースを失敗にする。段数か標本数を減らして小さくする。新しいトレースの行は一覧に加えられない。
+
 ### Quint の目安と CI の打ち切りを確認する
 
 - `quint-verify/<仕様名>.json` の `timeout_sec` は 1 仕様の執筆時の目安で、未指定なら 60 秒。シャードで実行する検証は目安の 80%（既定では 48 秒）を超えると警告し、120 秒と登録値の大きいほうで打ち切る。Full は `full_max_steps` と `full_timeout_sec` を使い、未指定時は `max_steps` と `timeout_sec` に戻る。Full の警告は打ち切り時間の半分を超えたときに出る。[Quint Verify](../../.github/workflows/quint-verify.yml)・[時間の警告の定義](../../scripts/quint_time_margin.py)
