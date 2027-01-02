@@ -67,7 +67,7 @@ pub(crate) fn load_lean_targets(files: &BTreeSet<String>) -> Result<BTreeMap<Str
   Ok(targets)
 }
 
-fn glob_matches(pattern: &str, text: &str) -> bool {
+pub(crate) fn glob_matches(pattern: &str, text: &str) -> bool {
   let pat: Vec<char> = pattern.chars().collect();
   let txt: Vec<char> = text.chars().collect();
   let (mut pi, mut ti) = (0usize, 0usize);
@@ -122,21 +122,27 @@ fn names_module(pattern: &str, module: &str) -> bool {
   pattern.strip_prefix(module).is_some_and(|rest| rest.starts_with(['/', '.']))
 }
 
+/// The patterns in `lean_paths` of a target with its modules in `base` that list its own files.
 /// Several targets can share one `src_dir`, so a target owns its whole `src_dir` only when it
 /// lists it as `<src_dir>/*`. The shared files its `lean_paths` also list are not its own.
+pub(crate) fn own_lean_patterns<'a>(
+  base: &str,
+  modules: impl Iterator<Item = &'a str>,
+  lean_paths: &'a [String],
+) -> impl Iterator<Item = &'a str> {
+  let whole_dir = format!("{base}/*");
+  let modules: Vec<String> = modules.map(|module| format!("{base}/{}", module.replace('.', "/"))).collect();
+  lean_paths
+    .iter()
+    .map(String::as_str)
+    .filter(move |pattern| *pattern == whole_dir || modules.iter().any(|module| names_module(pattern, module)))
+}
+
 /// Paths are compared as written: a `src_dir` such as `./product` owns nothing, so its files are
 /// reported as files without an owner.
 pub(crate) fn target_owns_lean_file(target: &LeanTarget, rel_path: &str) -> bool {
-  let whole_dir = lean_rel_path(&target.src_dir, "*");
-  let modules: Vec<String> = [&target.name]
-    .into_iter()
-    .chain(&target.roots)
-    .map(|module| lean_rel_path(&target.src_dir, &module.replace('.', "/")))
-    .collect();
-  target
-    .lean_paths
-    .iter()
-    .filter(|pattern| **pattern == whole_dir || modules.iter().any(|module| names_module(pattern, module)))
+  let modules = [&target.name].into_iter().chain(&target.roots).map(String::as_str);
+  own_lean_patterns(&lean_rel_path(&target.src_dir, ""), modules, &target.lean_paths)
     .any(|pattern| glob_matches(pattern, rel_path))
 }
 

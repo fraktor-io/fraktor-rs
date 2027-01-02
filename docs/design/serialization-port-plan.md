@@ -641,6 +641,6 @@ W5（#67）は P2 のとおり、`SerializationSettings::with_serialize_creators
 - kernel の `no_std`：各段で `cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf` を通す。
 - 依存の向き：`scripts/check_crate_dependencies.py` を通す。domain は依存なしのまま、W7 で adaptor-std に外部の crate を足すなら判断 J7 の承認を PR に書く。
 - 構造の規約：`tools/syn-check`（1型1ファイル、`mod-file`、`module-wiring`、`use-placement`、`tests-location`、`port-adaptor-boundary`、`cfg-std-forbid`、`lock-callback`）の例外を 0 にする。
-- Lean：`sorry` 0。証明を足す段で、その対象を `tools/lean/targets/<Name>.json` に登録する。`tools/lean/lakefile.lean` はこのファイルから対象を宣言し、`scripts/check_lean_targets.py` は lakefile への直書きを落とすので、ほかに登録する場所は無い（`docs/guides/lean-aeneas.md` §1）。
+- Lean：`sorry` 0。証明を足す段で、その対象を `tools/lean/targets/<Name>.json` に登録する。`tools/lean/lakefile.lean` はこのファイルから対象を宣言し、`xtask lean-targets` は lakefile への直書きを落とすので、ほかに登録する場所は無い（`docs/guides/lean-aeneas.md` §1）。
 - Quint と MBT：1 対 1、登録は 1 件 1 ファイル、合格条件の 4 点（§5.2）。
 - 台帳：各段の PR で、そのノードの `cases` を実数で書く。除外の候補は承認が出るまで書かない。

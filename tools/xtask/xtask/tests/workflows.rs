@@ -208,6 +208,7 @@ fn only_xtask_checkers_run_as_cargo() {
   let domain_primitives =
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check";
   let lean_layout = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-layout";
+  let lean_targets = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- lean-targets";
   let merge_group_split = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-split";
   let mbt_replay_policy = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy";
   let spec_kind = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind .";
@@ -232,6 +233,7 @@ fn only_xtask_checkers_run_as_cargo() {
     veil,
     domain_primitives,
     lean_layout,
+    lean_targets,
     merge_group_split,
     mbt_replay_policy,
     spec_kind,
@@ -244,6 +246,7 @@ fn only_xtask_checkers_run_as_cargo() {
     &format!(r#"queue_task "veil" "xtask veil check" {veil}"#),
     &format!(r#"queue_task "domain-primitives" "xtask domain-primitives check" {domain_primitives}"#),
     &format!(r#"queue_task "lean-layout" "xtask lean-layout" {lean_layout}"#),
+    &format!(r#"queue_task "lean-targets" "xtask lean-targets" {lean_targets}"#),
     &format!(r#"queue_task "merge-group-split" "xtask merge-group-split" {merge_group_split}"#),
     &format!(r#"queue_task "mbt" "xtask mbt-replay-policy" {mbt_replay_policy}"#),
     &format!(r#"queue_task "spec-kind" "xtask spec-kind" {spec_kind}"#),
@@ -3447,7 +3450,7 @@ PY
       printf '[package]\nname = "demo-domain"\nversion = "0.1.0"\nedition = "2021"\n' > crates/demo-domain/Cargo.toml
       printf 'pub mod seed;\n' > crates/demo-domain/src/lib.rs
       printf 'pub struct Seed;\n' > crates/demo-domain/src/seed.rs
-      touch tools/lean/lakefile.lean
+      touch tools/lean/{lakefile.lean,lean-toolchain,lake-manifest.json}
       printf 'import Seed.Spec\nimport Seed.Proofs\n' > tools/lean/product/Seed.lean
       printf 'namespace Seed.Spec\ndef ok : Bool := true\nend Seed.Spec\n' > tools/lean/product/Seed/Spec.lean
       printf 'namespace Seed.Proofs\ntheorem ok_refines : True := trivial\nend Seed.Proofs\n' > tools/lean/product/Seed/Proofs.lean
@@ -3456,6 +3459,7 @@ PY
       printf '{"name":"Seed","rust":{"file":"crates/demo-domain/src/seed.rs","type":"demo_domain::Seed"},"constraint":"seed","lean_predicate":{"file":"tools/lean/product/Seed/Spec.lean","symbol":"Seed.Spec.ok"},"correspondence_theorem":{"file":"tools/lean/product/Seed/Proofs.lean","symbol":"Seed.Proofs.ok_refines"}}\n' > ledger/domain-primitives/seed.json
       echo 'jobs: {}' > .github/workflows/ci.yml
       echo 'jobs: {}' > .github/workflows/main-pr-ci.yml
+      cp "$REPO/.github/workflows/lean-verify.yml" .github/workflows/
       files=(tools/xtask/{xtask/src/check_workflows.rs,workflows-domain/src/lib.rs,workflows-domain/src/contract.rs,Cargo.lock})
       touch "${files[@]}"
       cp "$REPO/Makefile.toml" .

@@ -168,7 +168,7 @@ bash scripts/check_pr.sh [--all]   (Mac ホスト側・札の外)
 
 1. **常時起動＋`changes`＋`gate` 型へ変更（`paths:` 漏れ防止）**：
    - 現行 `lean-verify.yml` の `on.pull_request.paths:`（13 件の静的列挙）を廃止し、`quint-verify.yml` と同型の `changes` → `verify`（条件付き）→ `Lean Verify Gate`（常時実行・必須チェック名）構成にする。
-   - 対象の一覧は `tools/lean/targets/<Name>.json` に対象ごとに 1 ファイルで置き、Rust ソースパス・Charon `--start-from`・生成先・`lakefile.lean` ターゲットをそのファイルで管理する。`scripts/check_lean_targets.py` を `check_fast_gates.sh` に入れ、`tools/lean/targets/*.json` と `lakefile.lean`・`lean-verify.yml` の食い違いを機械的に落とす。
+   - 対象の一覧は `tools/lean/targets/<Name>.json` に対象ごとに 1 ファイルで置き、Rust ソースパス・Charon `--start-from`・生成先・`lakefile.lean` ターゲットをそのファイルで管理する。`xtask lean-targets` を `check_fast_gates.sh` に入れ、`tools/lean/targets/*.json` と `lakefile.lean`・`lean-verify.yml` の食い違いを機械的に落とす。
 2. **80% 枠見積り（GitHub 提供 `ubuntu-24.04` 使用時の最悪見積り）**：
    - GitHub 無料枠上限：20 並列 × 60 分 = `1,200 スロット×分/時`、80% 目標 = `960 スロット×分/時`（`docs/design/merge-queue-heavy-jobs.md:121`）。
    - `lean-verify.yml` 直近 5 回実測：`6.0〜8.1 分`（中央値 `6.7 分`、warm cache）。
@@ -233,6 +233,6 @@ Under the finalized #1353 policy, implementation verification (Aeneas/Charon) ru
 |---|---|---|---|
 | **事前疎通** | 自前 ARM64 ランナーで Aeneas aarch64 ミラー＋Lean 4＋Veil (`cvc5-Linux-arm64-static`) を 1 回実測 | PR legacy-2045 窓計測完了 | 実機ログで ARM64 可否を確定 |
 | **第 1 段** | `scripts/check_pr.sh`、`scripts/select_formal_targets.py`、`tools/lean/targets/*.json`、`scripts/check_pr_formal_gate_test.py` | なし（`.github/workflows/` 非変更） | 負の対照 3 件（壊した `.qnt`・壊した `.lean`・道具不在 exit 2）＋ `check_workflows_check_pr.py` |
-| **第 2a 段** | `.github/workflows/lean-verify.yml`、`scripts/check_lean_targets.py`、ブランチ保護（`Lean Verify Gate` 必須化） | PR legacy-2045 計測完了＋事前疎通結果 | 変更 PR で実行・非変更 PR で即通過・`sorry` 混入で失敗 |
+| **第 2a 段** | `.github/workflows/lean-verify.yml`、`xtask lean-targets`、ブランチ保護（`Lean Verify Gate` 必須化） | PR legacy-2045 計測完了＋事前疎通結果 | 変更 PR で実行・非変更 PR で即通過・`sorry` 混入で失敗 |
 | **第 2b 段** | `.github/workflows/bug-pr-mbt.yml`、`scripts/bug_pr_mbt.py`（または `pr_formal_evidence.py`）の `--enforce` 必須化 | 第 2a 段完了 | 厳格 4 類と `file:line` の単体テスト＋負の対照 |
 | **Stage 3a / 3b** | `tools/lean-veil/`, `quint-verify/*.json` `veil` schema, `xtask veil check\|hourly\|run`, hourly `veil-verify` job in `lean-verify.yml` (`ubuntu-24.04`, `main` only) | Stages 1–2a complete | Pilot `dead_letter_warning_subscription.qnt` with `--backend veil` / `--proofs` (0 `sorry`, no `--trust-smt`), negative controls, toolchain guard, and `check-workflows` drift tests (remaining 31 vertical slices tracked in #1837) |
