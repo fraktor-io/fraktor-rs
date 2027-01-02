@@ -17,6 +17,7 @@
 //! The settings that `TestKitExtension` exposes to a test.
 
 use core::time::Duration;
+use std::time::Instant;
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
@@ -93,6 +94,13 @@ impl TestKitSettings {
   /// Returns `fraktor.test.filter-leeway`.
   pub fn test_event_filter_leeway(&self) -> Duration {
     self.test_event_filter_leeway
+  }
+
+  /// Returns the dilated leeway of the event filters, or the plain one when a
+  /// clock cannot reach the end of the dilated one.
+  pub(crate) fn dilated_event_filter_leeway(&self) -> Duration {
+    let dilated = self.dilated(self.test_event_filter_leeway);
+    Instant::now().checked_add(dilated).map_or(self.test_event_filter_leeway, |_| dilated)
   }
 
   /// Returns `fraktor.test.default-timeout`, the implicit timeout of

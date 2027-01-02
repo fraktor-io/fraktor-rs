@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::drop_one_by_one::DropOneByOne;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::UserValue;
 
-use crate::event_filter::{install_listener, EventFilter, EventFilterListenerScope, EventSinkRegistry};
+use crate::event_filter::{install_listener, EventFilter, EventSinkRegistry};
 use crate::fraktorspec::fraktor_spec_hooks::FraktorSpecHooks;
 use crate::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use crate::test_kit::expected_messages::ClassOf;
@@ -382,9 +382,10 @@ impl FraktorSpec {
   /// armed in slice order and evaluated in reverse (LIFO) order, with
   /// only the first matching filter counting each event (later filters
   /// in `filters` take precedence over earlier ones). The body runs on
-  /// this spec, the system is driven to idle, and each filter's count
-  /// is compared with its own occurrences before all of them are
-  /// disarmed. A filter built without
+  /// this spec, and the system is driven to idle. Then the filters are
+  /// awaited one behind the other, within one leeway for all of them, and
+  /// each count is compared with the filter's own occurrences before all
+  /// of them are disarmed. A filter built without
   /// [`with_occurrences`](EventFilter::with_occurrences) carries
   /// `usize::MAX`, which checks no count.
   ///
@@ -395,30 +396,8 @@ impl FraktorSpec {
   pub fn filter_events<R>(&mut self, filters: &[EventFilter], body: impl FnOnce(&mut Self) -> R) -> R {
     let body = UserValue::new(body);
     let registry = self.event_registry();
-    let base_leeway = self.test_kit_settings().test_event_filter_leeway();
-    let leeway = self.test_kit_settings().dilated(base_leeway);
-    let system_uid = self.system().uid();
-    let _listener = EventFilterListenerScope::enter(self.system_mut(), &registry);
-    registry.with_armed_filters(filters, system_uid, leeway, |ids| {
-      // The outcome belongs to this call until it returns.
-      let mut outcome = DropOneByOne(Some(body.into_inner()(self)));
-      self.system_mut().run_until_idle();
-      if !registry.all_satisfied(filters, ids) {
-        let now = Instant::now();
-        let deadline = now.checked_add(leeway).or_else(|| now.checked_add(base_leeway)).unwrap_or(now);
-        while Instant::now() < deadline {
-          if !self.system_mut().run_one() {
-            let left = deadline.saturating_duration_since(Instant::now());
-            self.system_mut().await_envelope(left.min(Duration::from_millis(10)));
-          }
-          if registry.all_satisfied(filters, ids) {
-            break;
-          }
-        }
-        self.system_mut().run_until_idle();
-      }
-      outcome.take().expect("nobody else takes the outcome")
-    })
+    let leeway = self.test_kit_settings().dilated_event_filter_leeway();
+    registry.with_filters((self, Self::system_mut), filters, leeway, |spec| body.into_inner()(spec))
   }
 
   /// Declares that exception type `child` is a subtype of `parent` for

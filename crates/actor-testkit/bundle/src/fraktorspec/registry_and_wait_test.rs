@@ -84,13 +84,18 @@ impl Reader {
 
 /// An event of the test that runs `on_level` once, as the registry asks for its level.
 pub(super) struct Asked<F> {
+  text: &'static str,
   on_level: Cell<Option<F>>,
   mdc: Mdc,
 }
 
 impl<F> Asked<F> {
   pub(super) fn new(on_level: F) -> Self {
-    Self { on_level: Cell::new(Some(on_level)), mdc: empty_mdc() }
+    Self::saying("asked", on_level)
+  }
+
+  pub(super) fn saying(text: &'static str, on_level: F) -> Self {
+    Self { text, on_level: Cell::new(Some(on_level)), mdc: empty_mdc() }
   }
 }
 
@@ -111,7 +116,7 @@ impl<F: FnOnce()> LogEvent for Asked<F> {
   }
 
   fn message(&self) -> Option<&str> {
-    Some("asked")
+    Some(self.text)
   }
 
   fn mdc(&self) -> &Mdc {
