@@ -193,6 +193,9 @@ Where jobs run across `X64` and `ARM64` or multiple shards, caches are isolated 
 **Shared `sccache` pilot**:
 `check-lints`, `check-lints-build`, `kernel-no-std` and `no-std-reentry` in `ci.yml` compile through `sccache` with an S3 bucket on the LAN of the self-hosted runners (`.github/actions/sccache-s3`). The action turns the cache on only on a self-hosted runner that has both `SCCACHE_S3_*` secrets, the `sccache` binary, an endpoint that answers, and a server that starts. In every other case (a fork pull request, a GitHub-hosted runner, an unreachable endpoint) it prints a notice, leaves `RUSTC_WRAPPER` unset, and the job builds as before. The credentials reach only the step that starts the server. `main-pr-ci.yml` passes the two secrets by name. When the cache is on, the job prints `sccache --show-stats` to its log and summary. `sccache` does not cache `clippy-driver`, so `cargo clippy` gains only on dependencies. `xtask check-workflows` keeps the pilot to these four jobs.
 
+**ITF traces from the cache (#4112)**:
+Before their first test, `check-tests-workspace`, `merge-group-tests`, `itf-mbt`, and `kernel-no-std` in `ci.yml` call `.github/actions/itf-cache-fetch`. Its step `xtask itf-cache fetch` hashes the local traces and downloads only those that the checkout lacks. While the traces are in Git it finds all of them and sends no request. A missing trace comes from the S3-compatible bucket, or from the prerelease `itf-cache-v1` when the bucket does not answer or the run has no secrets, as in a fork pull request. A trace that no source has fails the job. `main-pr-ci.yml` passes the address and the two read-only keys by name (`ITF_CACHE_S3_ENDPOINT`, `ITF_CACHE_S3_ACCESS_KEY_ID`, `ITF_CACHE_S3_SECRET_ACCESS_KEY`). The action builds `xtask` before any step has a secret, and masks the address and its bare host before the fetch. `itf-cache-verify` still checks the committed traces and fetches nothing. `xtask check-workflows` pins the action, its callers, and their secrets, and rejects a write key of the bucket in `ci.yml` and `main-pr-ci.yml`.
+
 On a self-hosted runner, the `Lean proofs` job of `lean-verify.yml` first looks for Lean Layer 1 on the runner host, mounted read-only at `/opt/lean-layer1/<key>`. It uses that copy only when the key, derived from the architecture, the Aeneas pins, `lean-toolchain` and `lake-manifest.json`, and the content digest both match, and otherwise restores the Layer 1 cache as before (#1336).
 
 The `Lean proofs` job of `lean-verify.yml` sets `LEAN_NUM_THREADS` to the whole CPUs of its cgroup quota, and leaves it unset when the job has no quota (#1336).
@@ -278,7 +281,7 @@ Quint Net opens one issue for each failed job and reason, and later failures wit
 | `Lean Clean Kernel Check` | Not reported | Weekly audit from a clean cache. `Lean Verify` reports a broken proof first. Left out of the approved scope of #2235. |
 | `Per-crate isolated check` | Not reported | Nightly audit of feature unification. Left out of the approved scope of #2235, so look at the Actions page. |
 | `Quint Net` | Not reported | It cannot report its own failure. Every sweep reads the runs and issues again. |
-| `ITF cache publish` | Not reported | No check reads the published traces while they are in Git (#4112). Report it once a job fetches them. |
+| `ITF cache publish` | Not reported | The jobs that fetch traces find all of them in Git and download none (#4112). Report it once the traces leave Git. |
 
 Every other workflow runs only for pull requests, for a release tag, or when a person or another workflow starts it, and its result appears there. `quint_net_test.rs` fails when a workflow that starts by itself on `main` is neither reported nor in this table.
 
