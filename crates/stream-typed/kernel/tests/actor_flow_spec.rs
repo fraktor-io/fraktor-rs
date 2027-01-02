@@ -18,6 +18,7 @@
 
 extern crate fraktor_actor;
 use std::{
+  any::type_name,
   fmt::Debug,
   sync::{
     atomic::{AtomicBool, Ordering},
@@ -172,6 +173,35 @@ fn produce_asked_elements_in_order() {
   kit.shutdown_test_kit();
 }
 
+/// A question that a narrowed reference turns into the one of its actor.
+struct Whisper(String, ActorRef<String>);
+
+impl From<Whisper> for Asking {
+  fn from(Whisper(text, to): Whisper) -> Self {
+    Self(text.to_uppercase(), to)
+  }
+}
+
+// `ActorFlow.scala:39-44` asks `ref.toClassic`, which takes what the typed reference takes. A narrowed reference
+// converts the question on its way.
+#[test]
+fn a_narrowed_target_gets_converted_questions() {
+  let mut kit = ActorTestKit::new("ActorFlowNarrowed");
+  let target = kit.spawn(Behaviors::receive_message(|Asking(s, to): Asking| {
+    to.tell(format!("{s}!!!"));
+    Behaviors::same()
+  }));
+  let narrowed = target.narrow::<Whisper>();
+  let within = Timeout::new(dilated(Duration::from_millis(500)));
+  let plain = ActorFlow::ask(2, &narrowed, within, Whisper).unwrap();
+  let replies = collect(&kit, vec!["hello".to_owned(); 2], plain, || {});
+  let contextual = ActorFlow::ask_with_context(2, &narrowed, within, Whisper).unwrap();
+  let pairs = collect(&kit, indexed_inputs(), contextual, || {});
+  kit.shutdown_test_kit();
+  assert_eq!(replies.unwrap(), ["HELLO!!!"; 2]);
+  assert_eq!(pairs.unwrap(), Vec::from_iter((0..3).map(|n| ("HELLO!!!".to_owned(), n))));
+}
+
 #[test]
 fn signal_ask_timeout_failure() {
   let mut kit = ActorTestKit::new("ActorFlowTimeout");
@@ -179,6 +209,8 @@ fn signal_ask_timeout_failure() {
   let flow = ActorFlow::ask(4, &target, Timeout::new(dilated(Duration::from_millis(10))), Asking).unwrap();
   let err = collect(&kit, (1..=5).map(|i| format!("{i} nope")).collect(), flow, || {}).unwrap_err();
   assert!(err.starts_with("Ask timed out on [Actor"), "{err}");
+  // `AskSupport.scala:730-735` names the class of the question, not the envelope that carries it.
+  assert!(err.contains(&format!("Message of type [{}].", type_name::<Asking>())), "{err}");
   kit.shutdown_test_kit();
 }
 #[test]

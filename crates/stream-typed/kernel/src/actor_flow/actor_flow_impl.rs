@@ -16,11 +16,12 @@
 
 use super::ActorFlow;
 use alloc::string::ToString;
-use core::any::TypeId;
+use core::any::{type_name, TypeId};
 
 use fraktor_actor_kernel::kernel::{
+  actor::actor_ref::ActorRef as ClassicActorRef,
   message::Message,
-  pattern::{AskError, StatusReply},
+  pattern::{AskError, AskFuture, StatusReply},
   routing::TimeoutError,
   timing::timeout::Timeout,
   UserValue,
@@ -34,6 +35,8 @@ use fraktor_stream_kernel::kernel::{
   operators::{MapErrorStage, MapStage},
   traversal::NotUsed,
 };
+
+use crate::classic_target::ClassicTarget;
 
 type ContextFlow<I, A, C> = GraphFlow<(I, C), (A, C), NotUsed>;
 
@@ -53,6 +56,24 @@ fn read_status_reply<A: Clone + 'static>(reply: Message) -> Option<StatusReply<A
     | Ok(answer) => Some(answer),
     | Err(shared) => StatusReply::typed_from_message(&UserValue::new(shared)),
   }
+}
+
+/// Asks `target` what `make` makes, as the classic `ask` does (`ActorFlow.scala:44`, `AskSupport.scala:401-417`).
+///
+/// The question goes out as the typed reference sends it, because a narrowed one converts it. A failure names
+/// the type of the question, and not the envelope around it.
+fn ask_target<Q: Send + Sync + 'static>(
+  target: &ClassicTarget<Q>,
+  make: impl FnOnce(ClassicActorRef) -> Q,
+  timeout: Timeout,
+) -> AskFuture {
+  let classic = target.classic();
+  // No actor gets this question, so nothing has to convert it.
+  if timeout.duration().is_zero() || classic.is_terminated() {
+    return classic.ask_with_reply_to(make, timeout);
+  }
+  let build = |to: ClassicActorRef| (target.message(make(to.clone())), to);
+  classic.ask_with_reply_to_via(timeout, type_name::<Q>(), build, |(question, to)| classic.tell(question, to))
 }
 
 impl ActorFlow {
@@ -161,14 +182,14 @@ impl ActorFlow {
   ) -> Result<GraphFlow<T, O, NotUsed>, StreamError> {
     // The conversion of the target may panic, and so may the drop of `make` that it unwinds through.
     let make = UserValue::new(make);
-    let actor =
-      target.classic_ref().ok_or_else(|| StreamError::from_message("ActorFlow requires a classic actor address"))?;
-    let watch = WatchStage::<T>::new(actor.clone());
+    let target = ClassicTarget::try_of(target.clone())
+      .map_err(|_| StreamError::from_message("ActorFlow requires a classic actor address"))?;
+    let watch = WatchStage::<T>::new(target.classic().clone());
     let ask = MapAsyncStage::new(parallelism, move |input| {
       let (element, context) = split(input);
       // The reply and the context lie side by side until the reply is read.
       let context = UserValue::new(context);
-      let future = StreamError::catching(|| actor.ask_with_reply_to(|to| make(element, to.to_typed()), timeout))?;
+      let future = StreamError::catching(|| ask_target(&target, |to| make(element, to.to_typed()), timeout))?;
       Ok(async move {
         let reply = future.await.map_err(|error| match error {
           | AskError::AskTimedOut(cause) => StreamError::from_error(TimeoutError::new(cause.to_string())),

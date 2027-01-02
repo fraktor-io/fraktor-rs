@@ -37,13 +37,20 @@ impl<M> ClassicTarget<M> {
   ///
   /// Panics if no classic actor is behind `typed`.
   pub(crate) fn of(typed: ActorRef<M>) -> Self {
-    let typed = UserValue::new(typed);
-    let Some(classic) = typed.classic_ref() else {
+    Self::try_of(typed).unwrap_or_else(|typed| {
       // `Debug` runs code of the implementation, and a panic in it must not meet this one.
       let refusal = format!("Only adapted classic ActorRefs permissible ({:?})", *typed);
       panic!("{refusal}");
-    };
-    Self { typed, classic }
+    })
+  }
+
+  /// Converts `typed` as [`Self::of`] does, or hands it back if no classic actor is behind it.
+  pub(crate) fn try_of(typed: ActorRef<M>) -> Result<Self, UserValue<ActorRef<M>>> {
+    let typed = UserValue::new(typed);
+    match typed.classic_ref() {
+      | Some(classic) => Ok(Self { typed, classic }),
+      | None => Err(typed),
+    }
   }
 
   /// The actor that the stage watches and sends to.
