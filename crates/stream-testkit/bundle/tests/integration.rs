@@ -141,6 +141,7 @@ mod panicking_drop_test;
 mod partition_hub_release_spec;
 mod port_ops_test;
 mod probe_time_factor_test;
+mod push_before_closing_event_test;
 mod receive_within_test;
 mod resizable_multi_reader_ring_buffer_spec;
 mod restart_spec;

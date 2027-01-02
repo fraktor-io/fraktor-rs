@@ -46,9 +46,7 @@ impl GraphInterpreter {
     };
     self.connections[conn_id].set_port_state(transition.state);
     self.connections[conn_id].deliver_slot();
-    if transition.enqueue {
-      self.enqueue_raw(conn_id);
-    }
+    self.closing_push = transition.enqueue.then_some(conn_id);
     if let Some(mut hook) = self.push_hook.take() {
       if execution_host().catch(&mut || hook(conn_id)).is_err() {
         // Isolate instrumentation hook panic so delivery and chasing continue.
@@ -56,25 +54,39 @@ impl GraphInterpreter {
       self.push_hook = Some(hook);
     }
     if let Some((stage_id, in_idx)) = self.connections[conn_id].in_owner() {
-      if self.stages[stage_id].is_finalized() {
-        return;
-      }
-      if self.stages[stage_id].is_inlet_cancel_deferred(in_idx) {
-        // `EagerTerminateInput` ignores the push, and the element stays available to `grab` until
-        // the timer cancels the inlet (`GraphStage.scala:142-145,775-788`).
-        self.active_stage = Some(stage_id);
-        return;
-      }
-      if self.stages[stage_id].is_reading(in_idx) {
-        self.active_silent_stop = false;
-        let inlet = InletId::new(in_idx);
-        self.run_without_handler(stage_id, |cx| {
-          cx.reading_mut(inlet).take().map_or(Ok(()), |reading| reading.on_push(cx, inlet))
-        });
-        return;
-      }
-      self.active_silent_stop = self.stages[stage_id].silent_stop_on_push();
-      self.run_in_handler(stage_id, in_idx, |mut handler, cx| handler.on_push(cx));
+      self.push_to_stage(stage_id, in_idx);
+    }
+    // For a push that ran no code of a stage. Otherwise the end of the port event has done it.
+    self.enqueue_closing_push();
+  }
+
+  fn push_to_stage(&mut self, stage_id: usize, in_idx: usize) {
+    if self.stages[stage_id].is_finalized() {
+      return;
+    }
+    if self.stages[stage_id].is_inlet_cancel_deferred(in_idx) {
+      // `EagerTerminateInput` ignores the push, and the element stays available to `grab` until
+      // the timer cancels the inlet (`GraphStage.scala:142-145,775-788`).
+      self.active_stage = Some(stage_id);
+      return;
+    }
+    if self.stages[stage_id].is_reading(in_idx) {
+      self.active_silent_stop = false;
+      let inlet = InletId::new(in_idx);
+      self.run_without_handler(stage_id, |cx| {
+        cx.reading_mut(inlet).take().map_or(Ok(()), |reading| reading.on_push(cx, inlet))
+      });
+      return;
+    }
+    self.active_silent_stop = self.stages[stage_id].silent_stop_on_push();
+    self.run_in_handler(stage_id, in_idx, |mut handler, cx| handler.on_push(cx));
+  }
+
+  /// Puts the connection whose push has just been processed back in the queue if it still has to deliver its closing
+  /// event, so that this event comes behind everything that the push caused (`GraphInterpreter.scala:688-692`).
+  pub(super) fn enqueue_closing_push(&mut self) {
+    if let Some(conn_id) = self.closing_push.take() {
+      self.enqueue_raw(conn_id);
     }
   }
 
