@@ -68,6 +68,11 @@ path = "tests/lent_message_clone_test.rs"
 required-features = ["std"]
 
 [[test]]
+name = "timer_message_clone_test"
+path = "tests/timer_message_clone_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "typed_message_drop_test"
 path = "tests/typed_message_drop_test.rs"
 required-features = ["std"]

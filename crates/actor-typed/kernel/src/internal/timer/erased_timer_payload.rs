@@ -19,13 +19,25 @@
 use alloc::{boxed::Box, sync::Arc};
 use core::any::{Any, TypeId};
 
+use fraktor_actor_kernel::kernel::UserValue;
+
 /// Holds a scheduled timer message with its cloning function so one
 /// [`ActorTimers`](crate::internal::timer::actor::ActorTimers) instance can serve
 /// both outer and inner message types in a heterogeneous interceptor stack.
-#[derive(Clone)]
+///
+/// Pekko hands over the one object that the timer keeps (`TimerSchedulerImpl.scala:162-187`,
+/// `ActorAdapter.scala:130-139`), and the garbage collector fails nobody. Here a payload may be the last
+/// one to hold the message while `Clone` of the user unwinds, or beside a fresh copy. So the message keeps
+/// the panic of its drop inside (#4240).
 pub(crate) struct ErasedTimerPayload {
-  message: Arc<dyn Any + Send + Sync>,
+  message: UserValue<Arc<dyn Any + Send + Sync>>,
   clone_message: fn(&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>,
+}
+
+impl Clone for ErasedTimerPayload {
+  fn clone(&self) -> Self {
+    Self::new(Arc::clone(&self.message), self.clone_message)
+  }
 }
 
 impl ErasedTimerPayload {
@@ -33,7 +45,7 @@ impl ErasedTimerPayload {
     message: Arc<dyn Any + Send + Sync>,
     clone_message: fn(&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>,
   ) -> Self {
-    Self { message, clone_message }
+    Self { message: UserValue::new(message), clone_message }
   }
 
   /// Returns the inner message type when `value` is a type-erased container
