@@ -229,12 +229,13 @@ scenarios:
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala:323-346
   SCN-PDM-010:
-    # Lean 4: tools/lean/product/PersistenceKernelDomain/Proofs.lean persist_starts_only_from_ready, stopped_is_terminal, stop_request_is_kept, command_gate_spec.
+    # Lean 4: tools/lean/product/PersistenceKernelDomain/Proofs.lean persist_starts_only_from_ready, stopped_is_terminal, stop_request_is_kept, stop_waits_for_the_stash, completed_work_drains_the_stash, command_gate_spec.
     quint_runs:
     - persistence_effector_contract::recoverThenPersistTest
     - persistence_effector_contract::fullStashOverflowsTest
     - persistence_effector_contract::stopDuringRecoveryTest
     - persistence_effector_contract::stopDuringWriteTest
+    - persistence_effector_contract::stopAfterReadOnlyCommandsTest
     - persistence_effector_contract::stopWhileReadyTest
     - persistence_effector_contract::illegalEventChangesNothingTest
     - persistence_effector_contract::persistOutsideReadyIsRefusedTest
@@ -242,11 +243,14 @@ scenarios:
     - persistence_effector_contract::writeStartsOnlyWhenReady
     - persistence_effector_contract::stoppedIsTerminal
     - persistence_effector_contract::stopIsNeverLost
-    - persistence_effector_contract::stopWaitsOnlyForInFlightWork
+    - persistence_effector_contract::stopWaitsOnlyForWork
+    - persistence_effector_contract::stopWaitsForTheStash
+    - persistence_effector_contract::everyAdmittedCommandIsAccountedFor
     - persistence_effector_contract::stashIsBounded
     quint_actions:
     - persistence_effector_contract::stepEvent
     - persistence_effector_contract::takeCommand
+    - persistence_effector_contract::unstash
     mbt_replays:
     - mbt-replays/persistence-effector.json
     rust_tests:
@@ -395,6 +399,24 @@ negative_control_runs:
     - mbt-replays/persistence-effector-mutants.json
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:758-765
+  persistence_effector_contract::mutantStopSkipsTheStashTest:
+    ears_ids:
+    - EARS-PDM-016
+    breaks:
+    - persistence_effector_contract::stopWaitsForTheStash
+    mbt_replays:
+    - mbt-replays/persistence-effector-early-stop-mutants.json
+    pekko_sources:
+    - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:1020-1023
+  persistence_effector_contract::mutantStopDropsTheStashTest:
+    ears_ids:
+    - EARS-PDM-016
+    breaks:
+    - persistence_effector_contract::everyAdmittedCommandIsAccountedFor
+    mbt_replays:
+    - mbt-replays/persistence-effector-early-stop-mutants.json
+    pekko_sources:
+    - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:1020-1023
   persistence_effector_contract::mutantStashWhileStoppingTest:
     ears_ids:
     - EARS-PDM-016
