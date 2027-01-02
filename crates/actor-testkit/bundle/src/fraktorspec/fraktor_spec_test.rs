@@ -38,6 +38,8 @@ use crate::test_kit_extension::TestTimeFactor;
 
 mod dead_letter_warning_subscription_mbt_test;
 mod event_filter_intercept_mbt_test;
+mod given_function_drop_mbt_test;
+mod given_function_drop_test;
 
 use core::fmt;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
